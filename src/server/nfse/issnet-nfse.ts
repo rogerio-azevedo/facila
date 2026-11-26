@@ -17,6 +17,7 @@ import {
 } from "open-nfse";
 
 import { resolveIssnetCodMunicipioEmissao } from "@/lib/nfse-issnet";
+import { normalizeNfseXmlForParse } from "@/lib/nfse-normalize";
 import { IssuerCertificateProvider } from "@/server/nfse/certificate-provider";
 import { buildIbsCbsFromProfile } from "@/server/nfse/build-ibs-cbs";
 import {
@@ -114,41 +115,6 @@ function extractChaveAcesso(xml: string): string | undefined {
 function extractNfseXml(xml: string): string | undefined {
   const match = /<(?:\w+:)?NFSe\b[^>]*>[\s\S]*<\/(?:\w+:)?NFSe>/i.exec(xml);
   return match?.[0]?.trim();
-}
-
-/**
- * O ISSNet costuma aninhar `<Signature>` em `<DPS>`; o parser nacional
- * exige `<Signature>` como filho direto de `<NFSe>`.
- */
-function normalizeNfseXmlForParse(xml: string): string {
-  const trimmed = xml.trim();
-
-  if (!/<(?:\w+:)?NFSe\b/i.test(trimmed) || !/<\/(?:\w+:)?NFSe>\s*$/i.test(trimmed)) {
-    return trimmed;
-  }
-
-  const hasRootSignature = /<(?:\w+:)?NFSe\b[^>]*>[\s\S]*<\/(?:\w+:)?infNFSe>\s*<(?:\w+:)?Signature\b/i.test(
-    trimmed,
-  );
-
-  if (hasRootSignature) {
-    return trimmed;
-  }
-
-  const signatureMatch =
-    /<(?:\w+:)?Signature\b[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/09\/xmldsig#"[\s\S]*?<\/(?:\w+:)?Signature>/i.exec(
-      trimmed,
-    ) ?? /<(?:\w+:)?Signature\b[\s\S]*?<\/(?:\w+:)?Signature>/i.exec(trimmed);
-
-  if (!signatureMatch) {
-    return trimmed;
-  }
-
-  const signatureXml = signatureMatch[0];
-  const withoutClosing = trimmed.replace(/<\/(?:\w+:)?NFSe>\s*$/i, "");
-  const bodyWithoutNestedSignature = withoutClosing.replace(signatureXml, "");
-
-  return `${bodyWithoutNestedSignature}${signatureXml}</NFSe>`;
 }
 
 function throwIssnetRejection(mensagens: NfseMensagemRetorno[], idDps?: string): never {

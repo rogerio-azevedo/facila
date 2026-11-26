@@ -119,9 +119,15 @@ export function AccountReceivableNfseSection({
                 <Link href={`/api/service-invoices/${activeInvoice.id}/file?kind=nfse`}>XML NFS-e</Link>
               </Button>
             ) : null}
-            {activeInvoice.danfseKey ? (
+            {activeInvoice.danfseKey || activeInvoice.nfseXmlKey ? (
               <Button asChild size="sm" variant="outline">
-                <Link href={`/api/service-invoices/${activeInvoice.id}/file?kind=danfse`}>DANFSe</Link>
+                <a
+                  href={`/api/service-invoices/${activeInvoice.id}/file?kind=danfse`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  DANFSe
+                </a>
               </Button>
             ) : null}
             {activeInvoice.dpsXmlKey ? (

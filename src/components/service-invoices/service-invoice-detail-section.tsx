@@ -140,9 +140,15 @@ export function ServiceInvoiceDetailSection({
             <Link href={`/api/service-invoices/${invoice.id}/file?kind=nfse`}>XML NFS-e</Link>
           </Button>
         ) : null}
-        {invoice.danfseKey ? (
+        {invoice.danfseKey || invoice.nfseXmlKey ? (
           <Button asChild size="sm" variant="outline">
-            <Link href={`/api/service-invoices/${invoice.id}/file?kind=danfse`}>DANFSe</Link>
+            <a
+              href={`/api/service-invoices/${invoice.id}/file?kind=danfse`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              DANFSe
+            </a>
           </Button>
         ) : null}
         {invoice.dpsXmlKey ? (

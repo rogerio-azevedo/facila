@@ -17,7 +17,10 @@ import {
   type NFSe,
 } from "open-nfse";
 
-import { generateModernDanfse } from "@/server/nfse/danfse-generator";
+import {
+  buildDanfseStorageFilename,
+  generateModernDanfse,
+} from "@/server/nfse/danfse-generator";
 
 import {
   getPrimaryAddressForClient,
@@ -237,12 +240,15 @@ async function persistAuthorizedInvoice(params: {
   accountReceivableId: string;
   issuerId: string;
   issuerServiceProfileId: string;
+  environment: "homologacao" | "producao";
   accessKey: string;
   dpsXml?: string;
   nfseXml: string;
   nfse: NFSe;
 }) {
-  const danfseBuffer = await generateModernDanfse(params.nfse);
+  const danfseBuffer = await generateModernDanfse(params.nfse, {
+    ambiente: params.environment,
+  });
 
   const [dpsXmlKey, nfseXmlKey, danfseKey] = await Promise.all([
     params.dpsXml
@@ -267,7 +273,7 @@ async function persistAuthorizedInvoice(params: {
       companyId: params.companyId,
       serviceInvoiceId: params.serviceInvoiceId,
       kind: "danfse",
-      filename: "danfse.pdf",
+      filename: buildDanfseStorageFilename(false),
       body: danfseBuffer,
       contentType: "application/pdf",
     }),
@@ -353,6 +359,7 @@ export async function recoverPersistFailedEmission(accountReceivableId: string) 
     accountReceivableId,
     issuerId,
     issuerServiceProfileId,
+    environment,
     accessKey,
     nfseXml,
     nfse,
@@ -588,6 +595,7 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       accountReceivableId: account.id,
       issuerId: issuer.id,
       issuerServiceProfileId: profile.id,
+      environment: issuer.environment,
       accessKey: nfseResult.chaveAcesso,
       nfseXml: nfseResult.xmlNfse,
       nfse: nfseResult.nfse,

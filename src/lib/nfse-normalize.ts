@@ -86,3 +86,37 @@ export function resolveEmissionCompetenceDate(
 
   return new Date(Date.UTC(competence.year, competence.month, 1, 12, 0, 0, 0));
 }
+
+/**
+ * O ISSNet/Nota Control costuma aninhar `<Signature>` em `<DPS>`; o parser nacional
+ * (`parseNfseXml` da open-nfse) exige `<Signature>` como filho direto de `<NFSe>`.
+ */
+export function normalizeNfseXmlForParse(xml: string): string {
+  const trimmed = xml.trim();
+
+  if (!/<(?:\w+:)?NFSe\b/i.test(trimmed) || !/<\/(?:\w+:)?NFSe>\s*$/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  const hasRootSignature =
+    /<(?:\w+:)?NFSe\b[^>]*>[\s\S]*<\/(?:\w+:)?infNFSe>\s*<(?:\w+:)?Signature\b/i.test(trimmed);
+
+  if (hasRootSignature) {
+    return trimmed;
+  }
+
+  const signatureMatch =
+    /<(?:\w+:)?Signature\b[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/09\/xmldsig#"[\s\S]*?<\/(?:\w+:)?Signature>/i.exec(
+      trimmed,
+    ) ?? /<(?:\w+:)?Signature\b[\s\S]*?<\/(?:\w+:)?Signature>/i.exec(trimmed);
+
+  if (!signatureMatch) {
+    return trimmed;
+  }
+
+  const signatureXml = signatureMatch[0];
+  const withoutClosing = trimmed.replace(/<\/(?:\w+:)?NFSe>\s*$/i, "");
+  const bodyWithoutNestedSignature = withoutClosing.replace(signatureXml, "");
+
+  return `${bodyWithoutNestedSignature}${signatureXml}</NFSe>`;
+}
