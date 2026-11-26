@@ -6,6 +6,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   Loader2Icon,
+  MapPinIcon,
   PencilIcon,
   SearchIcon,
   SparklesIcon,
@@ -216,6 +217,7 @@ export function IssuerForm({
   const [formState, setFormState] = useState<IssuerFormState>({});
   const [cnaeComboboxKey, setCnaeComboboxKey] = useState(0);
   const [geocodeError, setGeocodeError] = useState<string | null>(null);
+  const [editingMunicipality, setEditingMunicipality] = useState(false);
   const [cnpjLookupFeedback, setCnpjLookupFeedback] = useState<{
     tone: "success" | "error";
     text: string;
@@ -242,14 +244,27 @@ export function IssuerForm({
           ibge?: string;
         }) => {
           if (cep.erro) return;
+          const ibgeDigits = (cep.ibge ?? "").replace(/\D/g, "");
+          const cityLabel = cep.localidade && cep.uf ? `${cep.localidade}/${cep.uf}` : "";
           setAddress((cur) => ({
             ...cur,
             street: cur.street || cep.logradouro || "",
             neighborhood: cur.neighborhood || cep.bairro || "",
             city: cur.city || cep.localidade || "",
             state: cur.state || cep.uf || "",
-            codMunicipioIbge: cur.codMunicipioIbge || cep.ibge || "",
+            codMunicipioIbge: cur.codMunicipioIbge || ibgeDigits,
           }));
+          if (ibgeDigits.length === 7) {
+            setIssuer((cur) =>
+              cur.codMunicipioIbge
+                ? cur
+                : {
+                    ...cur,
+                    codMunicipioIbge: ibgeDigits,
+                    municipalityLabel: cur.municipalityLabel || cityLabel,
+                  },
+            );
+          }
         },
       )
       .catch(() => undefined);
@@ -305,6 +320,10 @@ export function IssuerForm({
         codMunicipioIbge: data.address.codMunicipioIbge || prev.codMunicipioIbge,
       }));
 
+      if (data.codMunicipioIbge) {
+        setEditingMunicipality(false);
+      }
+
       let serviceReadyCount = 0;
 
       if (isCreateMode && data.cnaes.length > 0) {
@@ -342,6 +361,7 @@ export function IssuerForm({
       }
 
       const regimeLabel = OP_SIMP_NAC_LABELS[data.opSimpNac];
+      const municipalityPart = data.municipalityLabel ? ` · ${data.municipalityLabel}` : "";
       const cnaeSummary =
         isCreateMode && data.cnaes.length > 0
           ? ` ${data.cnaes.length} CNAE(s) importado(s) e ${serviceReadyCount} tributação(ões) de serviço pré-calculada(s).`
@@ -349,7 +369,7 @@ export function IssuerForm({
 
       setCnpjLookupFeedback({
         tone: "success",
-        text: `Dados carregados da Receita Federal — ${data.legalName} (${data.statusText} · ${regimeLabel}).${cnaeSummary}`,
+        text: `Dados carregados da Receita Federal — ${data.legalName} (${data.statusText} · ${regimeLabel}${municipalityPart}).${cnaeSummary}`,
       });
     });
   }
@@ -502,13 +522,16 @@ export function IssuerForm({
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     startTransition(async () => {
+      const resolvedIbge =
+        issuer.codMunicipioIbge.replace(/\D/g, "") || address.codMunicipioIbge.replace(/\D/g, "");
+
       const issuerFields = {
         legalName: issuer.legalName,
         tradeName: issuer.tradeName,
         cnpj: issuer.cnpj.replace(/\D/g, ""),
         municipalRegistration: issuer.municipalRegistration,
         stateRegistration: issuer.stateRegistration,
-        codMunicipioIbge: issuer.codMunicipioIbge,
+        codMunicipioIbge: resolvedIbge,
         email: issuer.email,
         phone: issuer.phone,
         opSimpNac: issuer.opSimpNac,
@@ -543,7 +566,7 @@ export function IssuerForm({
         address: {
           ...address,
           postalCode: address.postalCode.replace(/\D/g, ""),
-          codMunicipioIbge: address.codMunicipioIbge.replace(/\D/g, ""),
+          codMunicipioIbge: address.codMunicipioIbge.replace(/\D/g, "") || resolvedIbge,
           latitude: coords.lat,
           longitude: coords.lng,
           ownerType: "issuer" as const,
@@ -621,7 +644,7 @@ export function IssuerForm({
             </div>
             <p className="text-xs text-muted-foreground">
               {isCreateMode
-                ? "Digite o CNPJ para preencher razão social, endereço, Simples Nacional e CNAEs automaticamente."
+                ? "Digite o CNPJ para preencher razão social, município emissor (IBGE), endereço, Simples Nacional e CNAEs automaticamente."
                 : "Use o botão para sincronizar dados cadastrais públicos da Receita Federal."}
             </p>
             {cnpjLookupFeedback ? (
@@ -645,20 +668,6 @@ export function IssuerForm({
             ))}
           </div>
 
-          <div className="space-y-2 md:col-span-2">
-            <AsyncCombobox
-              label="Município emissor (IBGE)"
-              placeholder="Busque por cidade ou código IBGE"
-              value={issuer.codMunicipioIbge}
-              displayValue={issuer.municipalityLabel}
-              searchAction={searchMunicipalitiesCombobox}
-              onSelect={(option) => {
-                updateIssuerField("codMunicipioIbge", option.value);
-                updateIssuerField("municipalityLabel", option.label);
-              }}
-              error={issuerErrors?.codMunicipioIbge?.[0]}
-            />
-          </div>
           <div className="space-y-2">
             <Label htmlFor="legalName">Razão social</Label>
             <Input
@@ -1072,6 +1081,81 @@ export function IssuerForm({
               required
             />
           </div>
+
+          <div className="md:col-span-2">
+            {editingMunicipality || Boolean(issuerErrors?.codMunicipioIbge?.length) ? (
+              <div className="space-y-2 rounded-md border bg-muted/30 p-3">
+                <AsyncCombobox
+                  label="Município emissor (IBGE)"
+                  placeholder="Busque por cidade ou código IBGE"
+                  value={issuer.codMunicipioIbge}
+                  displayValue={issuer.municipalityLabel}
+                  searchAction={searchMunicipalitiesCombobox}
+                  onSelect={(option) => {
+                    updateIssuerField("codMunicipioIbge", option.value);
+                    updateIssuerField("municipalityLabel", option.label);
+                    setAddress((cur) => ({
+                      ...cur,
+                      codMunicipioIbge: cur.codMunicipioIbge || option.value,
+                    }));
+                    setEditingMunicipality(false);
+                  }}
+                  error={issuerErrors?.codMunicipioIbge?.[0]}
+                />
+                {issuer.codMunicipioIbge && !issuerErrors?.codMunicipioIbge?.length ? (
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => setEditingMunicipality(false)}
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : issuer.codMunicipioIbge ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 text-foreground">
+                  <MapPinIcon className="size-3.5 shrink-0 text-primary" />
+                  <span className="text-muted-foreground">Município emissor (NFS-e):</span>
+                  <span className="font-medium">
+                    {issuer.municipalityLabel || issuer.codMunicipioIbge}
+                  </span>
+                  <span className="font-mono text-muted-foreground">
+                    · IBGE {issuer.codMunicipioIbge}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setEditingMunicipality(true)}
+                >
+                  Alterar
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                <div className="flex items-center gap-1.5">
+                  <MapPinIcon className="size-3.5 shrink-0" />
+                  <span>
+                    Município emissor (IBGE) preenchido automaticamente pelo CNPJ ou CEP.
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setEditingMunicipality(true)}
+                >
+                  Selecionar manualmente
+                </Button>
+              </div>
+            )}
+          </div>
+
           <div className="md:col-span-2">
             <Button type="button" variant="outline" onClick={handleGeocode} disabled={geocoding}>
               {geocoding ? "Localizando..." : "Localizar no mapa"}

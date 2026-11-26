@@ -3,7 +3,7 @@ import "server-only";
 import { buildCnaeTaxSuggestion, type CnaeTaxSuggestion } from "@/lib/cnae-tax-intelligence";
 import { digitsOnly, isValidCnpj } from "@/lib/validate-document";
 import { ensureCnaeCode } from "@/server/dal/cnae-codes";
-import { getMunicipalityByIbge } from "@/server/dal/municipalities";
+import { findMunicipalityByNameAndUf, getMunicipalityByIbge } from "@/server/dal/municipalities";
 import {
   getNationalServiceCodeByCode,
   searchNationalServiceCodes,
@@ -360,7 +360,16 @@ export async function lookupPublicCnpj(
   const regApTribSn: "1" | "" = opSimpNac === "3" ? "1" : "";
 
   const [municipality, enrichedCnaes] = await Promise.all([
-    raw.ibgeCode.length === 7 ? getMunicipalityByIbge(raw.ibgeCode) : Promise.resolve(null),
+    (async () => {
+      if (raw.ibgeCode.length === 7) {
+        const byIbge = await getMunicipalityByIbge(raw.ibgeCode);
+        if (byIbge) return byIbge;
+      }
+      if (raw.city && raw.state) {
+        return findMunicipalityByNameAndUf(raw.city, raw.state);
+      }
+      return null;
+    })(),
     Promise.all(
       raw.cnaes
         .filter((item) => item.code.length === 7)
