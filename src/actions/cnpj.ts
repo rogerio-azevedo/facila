@@ -19,7 +19,7 @@ export type LookupCnpjActionResult =
 
 export async function lookupCnpjAction(rawCnpj: string): Promise<LookupCnpjActionResult> {
   const ctx = await requireCompanyContext();
-  if (!can(ctx, "issuers:read")) {
+  if (!can(ctx, "issuers:read") && !can(ctx, "clients:read")) {
     throw new ForbiddenError();
   }
 

@@ -12,7 +12,7 @@ export type MunicipalityRecord = typeof municipalities.$inferSelect;
 
 export async function searchMunicipalities(input: MunicipalitySearchInput) {
   const ctx = await requireCompanyContext();
-  if (!can(ctx, "issuers:read")) {
+  if (!can(ctx, "issuers:read") && !can(ctx, "clients:read")) {
     throw new ForbiddenError();
   }
 

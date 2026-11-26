@@ -79,12 +79,21 @@ export const clientSchema = z
       });
     }
   })
-  .transform((data) => ({
-    ...data,
-    tradeName: data.tradeName || undefined,
-    stateRegistration: data.stateRegistration || undefined,
-    municipalRegistration: data.municipalRegistration || undefined,
-  }));
+  .transform((data) => {
+    const isIndividual = data.personType === "individual";
+    const icmsTaxpayerIndicator = isIndividual ? "non_taxpayer" : data.icmsTaxpayerIndicator;
+
+    return {
+      ...data,
+      icmsTaxpayerIndicator,
+      tradeName: isIndividual ? undefined : data.tradeName || undefined,
+      stateRegistration:
+        isIndividual || icmsTaxpayerIndicator !== "taxpayer"
+          ? undefined
+          : data.stateRegistration || undefined,
+      municipalRegistration: isIndividual ? undefined : data.municipalRegistration || undefined,
+    };
+  });
 
 export type ClientInput = z.infer<typeof clientSchema>;
 

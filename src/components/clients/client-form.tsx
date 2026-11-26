@@ -1,13 +1,19 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState, useTransition } from "react";
+import { CheckCircle2Icon, Loader2Icon, MapPinIcon, SearchIcon } from "lucide-react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import {
   createClientWithAddressAction,
   updateClientWithAddressAction,
 } from "@/actions/clients";
+import { lookupCnpjAction } from "@/actions/cnpj";
 import { geocodeAddressAction } from "@/actions/geocode";
+import {
+  AsyncCombobox,
+  searchMunicipalitiesCombobox,
+} from "@/components/issuers/async-combobox";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,6 +31,7 @@ import {
   formatCpf,
   formatPhone,
 } from "@/lib/format-document";
+import { isValidCnpj } from "@/lib/validate-document";
 import type { ClientFormState } from "@/schemas/clients";
 
 const AddressMap = dynamic(
@@ -92,14 +99,28 @@ const defaultAddress: AddressFields = {
 
 const BRAZIL_CENTER = { lat: -15.78, lng: -47.92 };
 
+function formatClientDocument(
+  raw: string | undefined,
+  personType: ClientFields["personType"],
+): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  return personType === "individual" ? formatCpf(digits) : formatCnpj(digits);
+}
+
 export function ClientForm({ mode, clientId, initialClient, initialAddress }: ClientFormProps) {
+  const initialPersonType = initialClient?.personType ?? defaultClient.personType;
   const [client, setClient] = useState<ClientFields>({
     ...defaultClient,
     ...initialClient,
+    personType: initialPersonType,
+    document: formatClientDocument(initialClient?.document, initialPersonType),
+    phone: initialClient?.phone ? formatPhone(initialClient.phone) : "",
   });
   const [address, setAddress] = useState<AddressFields>({
     ...defaultAddress,
     ...initialAddress,
+    postalCode: initialAddress?.postalCode ? formatCep(initialAddress.postalCode) : "",
   });
   const [coords, setCoords] = useState<{ lat: number; lng: number }>(() => ({
     lat: initialAddress?.latitude ?? BRAZIL_CENTER.lat,
@@ -108,8 +129,18 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
   const [flyTarget, setFlyTarget] = useState<{ lat: number; lng: number } | null>(null);
   const [formState, setFormState] = useState<ClientFormState>({});
   const [geocodeError, setGeocodeError] = useState<string | null>(null);
+  const [editingMunicipality, setEditingMunicipality] = useState(false);
+  const [cnpjLookupFeedback, setCnpjLookupFeedback] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [lookingUpCnpj, startCnpjLookup] = useTransition();
   const [pending, startTransition] = useTransition();
   const [geocoding, startGeocode] = useTransition();
+  const lastAutoLookupCnpjRef = useRef<string>("");
+
+  const isIndividual = client.personType === "individual";
+  const isOrganization = !isIndividual;
 
   useEffect(() => {
     const zip = address.postalCode.replace(/\D/g, "");
@@ -118,17 +149,27 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
     const controller = new AbortController();
     fetch(`https://viacep.com.br/ws/${zip}/json/`, { signal: controller.signal })
       .then((res) => res.json())
-      .then((cep: { erro?: boolean; logradouro?: string; bairro?: string; localidade?: string; uf?: string; ibge?: string }) => {
-        if (cep.erro) return;
-        setAddress((cur) => ({
-          ...cur,
-          street: cur.street || cep.logradouro || "",
-          neighborhood: cur.neighborhood || cep.bairro || "",
-          city: cur.city || cep.localidade || "",
-          state: cur.state || cep.uf || "",
-          codMunicipioIbge: cur.codMunicipioIbge || cep.ibge || "",
-        }));
-      })
+      .then(
+        (cep: {
+          erro?: boolean;
+          logradouro?: string;
+          bairro?: string;
+          localidade?: string;
+          uf?: string;
+          ibge?: string;
+        }) => {
+          if (cep.erro) return;
+          const ibgeDigits = (cep.ibge ?? "").replace(/\D/g, "");
+          setAddress((cur) => ({
+            ...cur,
+            street: cur.street || cep.logradouro || "",
+            neighborhood: cur.neighborhood || cep.bairro || "",
+            city: cur.city || cep.localidade || "",
+            state: cur.state || cep.uf || "",
+            codMunicipioIbge: cur.codMunicipioIbge || ibgeDigits,
+          }));
+        },
+      )
       .catch(() => undefined);
 
     return () => controller.abort();
@@ -142,11 +183,114 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
     setAddress((prev) => ({ ...prev, [key]: value }));
   }
 
+  function runCnpjLookup(rawCnpj: string) {
+    const digits = rawCnpj.replace(/\D/g, "");
+    if (!isValidCnpj(digits)) {
+      setCnpjLookupFeedback({
+        tone: "error",
+        text: "Digite um CNPJ válido com 14 dígitos para consultar.",
+      });
+      return;
+    }
+
+    lastAutoLookupCnpjRef.current = digits;
+    setCnpjLookupFeedback(null);
+
+    startCnpjLookup(async () => {
+      const result = await lookupCnpjAction(digits);
+
+      if (!result.success) {
+        setCnpjLookupFeedback({ tone: "error", text: result.message });
+        return;
+      }
+
+      const data = result.data;
+      const suggestedDisplayName = data.tradeName || data.legalName;
+
+      setClient((prev) => ({
+        ...prev,
+        document: formatCnpj(data.cnpj),
+        legalName: data.legalName || prev.legalName,
+        tradeName: data.tradeName || prev.tradeName,
+        name: prev.name || suggestedDisplayName,
+        email: prev.email || data.email,
+        phone: prev.phone || (data.phone ? formatPhone(data.phone) : ""),
+      }));
+
+      setAddress((prev) => ({
+        ...prev,
+        postalCode: data.address.postalCode ? formatCep(data.address.postalCode) : prev.postalCode,
+        street: data.address.street || prev.street,
+        number: data.address.number || prev.number,
+        complement: data.address.complement || prev.complement,
+        neighborhood: data.address.neighborhood || prev.neighborhood,
+        city: data.address.city || prev.city,
+        state: data.address.state || prev.state,
+        codMunicipioIbge: data.address.codMunicipioIbge || prev.codMunicipioIbge,
+      }));
+
+      if (data.address.codMunicipioIbge) {
+        setEditingMunicipality(false);
+      }
+
+      const municipalityPart = data.municipalityLabel ? ` · ${data.municipalityLabel}` : "";
+      setCnpjLookupFeedback({
+        tone: "success",
+        text: `Dados carregados da Receita Federal — ${data.legalName} (${data.statusText}${municipalityPart}).`,
+      });
+    });
+  }
+
+  function handlePersonTypeChange(nextType: ClientFields["personType"]) {
+    setCnpjLookupFeedback(null);
+    lastAutoLookupCnpjRef.current = "";
+
+    setClient((prev) => {
+      const digits = prev.document.replace(/\D/g, "");
+      const formattedDoc = nextType === "individual" ? formatCpf(digits) : formatCnpj(digits);
+
+      if (nextType === "individual") {
+        return {
+          ...prev,
+          personType: nextType,
+          document: formattedDoc,
+          tradeName: "",
+          icmsTaxpayerIndicator: "non_taxpayer",
+          stateRegistration: "",
+          municipalRegistration: "",
+        };
+      }
+
+      return {
+        ...prev,
+        personType: nextType,
+        document: formattedDoc,
+      };
+    });
+  }
+
   function handleDocumentChange(raw: string) {
     const digits = raw.replace(/\D/g, "");
-    const formatted =
-      client.personType === "individual" ? formatCpf(digits) : formatCnpj(digits);
+    const formatted = isIndividual ? formatCpf(digits) : formatCnpj(digits);
     updateClientField("document", formatted);
+
+    if (
+      isOrganization &&
+      mode === "create" &&
+      digits.length === 14 &&
+      isValidCnpj(digits) &&
+      digits !== lastAutoLookupCnpjRef.current
+    ) {
+      runCnpjLookup(digits);
+    }
+  }
+
+  function handleIcmsIndicatorChange(nextIndicator: ClientFields["icmsTaxpayerIndicator"]) {
+    setClient((prev) => ({
+      ...prev,
+      icmsTaxpayerIndicator: nextIndicator,
+      stateRegistration: nextIndicator === "taxpayer" ? prev.stateRegistration : "",
+    }));
   }
 
   function handleGeocode() {
@@ -174,10 +318,23 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     startTransition(async () => {
+      const effectiveDisplayName =
+        client.name.trim() ||
+        (isOrganization ? client.tradeName.trim() : "") ||
+        client.legalName.trim();
+
       const payload = {
         client: {
           ...client,
+          name: effectiveDisplayName,
           document: client.document.replace(/\D/g, ""),
+          tradeName: isIndividual ? "" : client.tradeName,
+          icmsTaxpayerIndicator: isIndividual ? "non_taxpayer" : client.icmsTaxpayerIndicator,
+          stateRegistration:
+            isIndividual || client.icmsTaxpayerIndicator !== "taxpayer"
+              ? ""
+              : client.stateRegistration,
+          municipalRegistration: isIndividual ? "" : client.municipalRegistration,
         },
         address: {
           ...address,
@@ -202,21 +359,21 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
 
   const clientErrors = formState.errors?.client;
   const addressErrors = formState.errors?.address;
+  const municipalityLabel =
+    address.city && address.state ? `${address.city}/${address.state}` : "";
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Dados fiscais</CardTitle>
+          <CardTitle>Dados do cliente</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="personType">Tipo de pessoa</Label>
             <Select
               value={client.personType}
-              onValueChange={(v) =>
-                updateClientField("personType", v as ClientFields["personType"])
-              }
+              onValueChange={(v) => handlePersonTypeChange(v as ClientFields["personType"])}
             >
               <SelectTrigger id="personType">
                 <SelectValue />
@@ -227,36 +384,63 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
               </SelectContent>
             </Select>
           </div>
+
           <div className="space-y-2">
-            <Label htmlFor="document">{client.personType === "individual" ? "CPF" : "CNPJ"}</Label>
-            <Input
-              id="document"
-              value={client.document}
-              onChange={(e) => handleDocumentChange(e.target.value)}
-              required
-            />
+            <Label htmlFor="document">{isIndividual ? "CPF" : "CNPJ"}</Label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="document"
+                value={client.document}
+                onChange={(e) => handleDocumentChange(e.target.value)}
+                placeholder={isIndividual ? "000.000.000-00" : "00.000.000/0000-00"}
+                required
+              />
+              {isOrganization ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  disabled={lookingUpCnpj || client.document.replace(/\D/g, "").length !== 14}
+                  onClick={() => runCnpjLookup(client.document)}
+                >
+                  {lookingUpCnpj ? (
+                    <>
+                      <Loader2Icon className="size-4 animate-spin" />
+                      Consultando…
+                    </>
+                  ) : (
+                    <>
+                      <SearchIcon className="size-4" />
+                      Buscar CNPJ
+                    </>
+                  )}
+                </Button>
+              ) : null}
+            </div>
             {clientErrors?.document?.map((err) => (
               <p key={err} className="text-sm text-destructive">
                 {err}
               </p>
             ))}
           </div>
+
+          {isOrganization && cnpjLookupFeedback ? (
+            <div
+              className={
+                cnpjLookupFeedback.tone === "success"
+                  ? "flex items-start gap-2 rounded-md border border-success/30 bg-success-soft px-3 py-2 text-xs text-success md:col-span-2"
+                  : "rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive md:col-span-2"
+              }
+            >
+              {cnpjLookupFeedback.tone === "success" ? (
+                <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0" />
+              ) : null}
+              <span>{cnpjLookupFeedback.text}</span>
+            </div>
+          ) : null}
+
           <div className="space-y-2">
-            <Label htmlFor="name">Nome de exibição</Label>
-            <Input
-              id="name"
-              value={client.name}
-              onChange={(e) => updateClientField("name", e.target.value)}
-              required
-            />
-            {clientErrors?.name?.map((err) => (
-              <p key={err} className="text-sm text-destructive">
-                {err}
-              </p>
-            ))}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="legalName">Razão social / nome completo</Label>
+            <Label htmlFor="legalName">{isIndividual ? "Nome completo" : "Razão social"}</Label>
             <Input
               id="legalName"
               value={client.legalName}
@@ -269,7 +453,8 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
               </p>
             ))}
           </div>
-          {client.personType === "organization" && (
+
+          {isOrganization ? (
             <div className="space-y-2">
               <Label htmlFor="tradeName">Nome fantasia</Label>
               <Input
@@ -278,44 +463,70 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
                 onChange={(e) => updateClientField("tradeName", e.target.value)}
               />
             </div>
-          )}
+          ) : null}
+
           <div className="space-y-2">
-            <Label htmlFor="icmsTaxpayerIndicator">Indicador ICMS</Label>
-            <Select
-              value={client.icmsTaxpayerIndicator}
-              onValueChange={(v) =>
-                updateClientField(
-                  "icmsTaxpayerIndicator",
-                  v as ClientFields["icmsTaxpayerIndicator"],
-                )
+            <Label htmlFor="name">Nome de exibição (opcional)</Label>
+            <Input
+              id="name"
+              value={client.name}
+              onChange={(e) => updateClientField("name", e.target.value)}
+              placeholder={
+                isIndividual
+                  ? "Se vazio, usa o nome completo"
+                  : "Se vazio, usa o nome fantasia ou razão social"
               }
-            >
-              <SelectTrigger id="icmsTaxpayerIndicator">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="non_taxpayer">Não contribuinte</SelectItem>
-                <SelectItem value="taxpayer">Contribuinte ICMS</SelectItem>
-                <SelectItem value="exempt">Isento de IE</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="stateRegistration">Inscrição estadual</Label>
-            <Input
-              id="stateRegistration"
-              value={client.stateRegistration}
-              onChange={(e) => updateClientField("stateRegistration", e.target.value)}
             />
+            {clientErrors?.name?.map((err) => (
+              <p key={err} className="text-sm text-destructive">
+                {err}
+              </p>
+            ))}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="municipalRegistration">Inscrição municipal</Label>
-            <Input
-              id="municipalRegistration"
-              value={client.municipalRegistration}
-              onChange={(e) => updateClientField("municipalRegistration", e.target.value)}
-            />
-          </div>
+
+          {isOrganization ? (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="municipalRegistration">Inscrição municipal</Label>
+                <Input
+                  id="municipalRegistration"
+                  value={client.municipalRegistration}
+                  onChange={(e) => updateClientField("municipalRegistration", e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="icmsTaxpayerIndicator">Indicador ICMS</Label>
+                <Select
+                  value={client.icmsTaxpayerIndicator}
+                  onValueChange={(v) =>
+                    handleIcmsIndicatorChange(v as ClientFields["icmsTaxpayerIndicator"])
+                  }
+                >
+                  <SelectTrigger id="icmsTaxpayerIndicator">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="non_taxpayer">Não contribuinte</SelectItem>
+                    <SelectItem value="taxpayer">Contribuinte ICMS</SelectItem>
+                    <SelectItem value="exempt">Isento de IE</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {client.icmsTaxpayerIndicator === "taxpayer" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="stateRegistration">Inscrição estadual</Label>
+                  <Input
+                    id="stateRegistration"
+                    value={client.stateRegistration}
+                    onChange={(e) => updateClientField("stateRegistration", e.target.value)}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
           <div className="space-y-2">
             <Label htmlFor="email">E-mail de cobrança</Label>
             <Input
@@ -330,12 +541,14 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
               </p>
             ))}
           </div>
+
           <div className="space-y-2">
             <Label htmlFor="phone">Telefone</Label>
             <Input
               id="phone"
               value={client.phone}
               onChange={(e) => updateClientField("phone", formatPhone(e.target.value))}
+              placeholder="(00) 00000-0000"
             />
           </div>
         </CardContent>
@@ -353,6 +566,7 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
                 id="postalCode"
                 value={address.postalCode}
                 onChange={(e) => updateAddressField("postalCode", formatCep(e.target.value))}
+                placeholder="00000-000"
                 required
               />
               {addressErrors?.postalCode?.map((err) => (
@@ -406,7 +620,7 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
                 </p>
               ))}
             </div>
-            <div className="space-y-2">
+            <div className="space-y-2 md:col-span-2">
               <Label htmlFor="city">Cidade</Label>
               <Input
                 id="city"
@@ -425,21 +639,81 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
                 required
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="codMunicipioIbge">Código IBGE</Label>
-              <Input
-                id="codMunicipioIbge"
-                value={address.codMunicipioIbge}
-                onChange={(e) => updateAddressField("codMunicipioIbge", e.target.value)}
-                required
-              />
-              {addressErrors?.codMunicipioIbge?.map((err) => (
-                <p key={err} className="text-sm text-destructive">
-                  {err}
-                </p>
-              ))}
-            </div>
           </div>
+
+          {editingMunicipality || Boolean(addressErrors?.codMunicipioIbge?.length) ? (
+            <div className="space-y-2 rounded-md border bg-muted/30 p-3">
+              <AsyncCombobox
+                label="Município (IBGE)"
+                placeholder="Busque por cidade ou código IBGE"
+                value={address.codMunicipioIbge}
+                displayValue={municipalityLabel}
+                searchAction={searchMunicipalitiesCombobox}
+                onSelect={(option) => {
+                  const [selectedCity, selectedUf] = option.label.split("/");
+                  setAddress((cur) => ({
+                    ...cur,
+                    codMunicipioIbge: option.value,
+                    city: cur.city || selectedCity?.trim() || "",
+                    state: cur.state || selectedUf?.trim().toUpperCase() || "",
+                  }));
+                  setEditingMunicipality(false);
+                }}
+                error={addressErrors?.codMunicipioIbge?.[0]}
+              />
+              {address.codMunicipioIbge && !addressErrors?.codMunicipioIbge?.length ? (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setEditingMunicipality(false)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : address.codMunicipioIbge ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 text-foreground">
+                <MapPinIcon className="size-3.5 shrink-0 text-primary" />
+                <span className="text-muted-foreground">Município (IBGE):</span>
+                <span className="font-medium">
+                  {municipalityLabel || address.codMunicipioIbge}
+                </span>
+                <span className="font-mono text-muted-foreground">
+                  · IBGE {address.codMunicipioIbge}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setEditingMunicipality(true)}
+              >
+                Alterar
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              <div className="flex items-center gap-1.5">
+                <MapPinIcon className="size-3.5 shrink-0" />
+                <span>
+                  Código IBGE preenchido automaticamente pelo CEP
+                  {isOrganization ? " ou CNPJ" : ""}.
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setEditingMunicipality(true)}
+              >
+                Selecionar manualmente
+              </Button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" onClick={handleGeocode} disabled={geocoding}>
@@ -469,7 +743,7 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
         </p>
       ))}
       {formState.success && (
-        <p className="text-sm text-muted-foreground">Cliente atualizado com sucesso.</p>
+        <p className="text-sm text-success">Cliente atualizado com sucesso.</p>
       )}
 
       <Button type="submit" disabled={pending}>
