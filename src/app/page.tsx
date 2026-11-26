@@ -15,11 +15,29 @@ import { SegmentsMarquee } from "@/components/marketing/segments-marquee";
 import { SiteFooter } from "@/components/marketing/site-footer";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { Versus } from "@/components/marketing/versus";
+import { LANDING_DESCRIPTION, LANDING_TITLE, SITE_NAME } from "@/lib/site-metadata";
 
 export const metadata: Metadata = {
-  title: "Facila — Todas as notas do mês em um clique",
-  description:
-    "Faturamento em lote para contratos recorrentes, emissão automática de NFS-e no Padrão Nacional e controle financeiro. Simples, sem treinamento e sem ERP complicado.",
+  title: {
+    absolute: LANDING_TITLE,
+  },
+  description: LANDING_DESCRIPTION,
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    url: "/",
+    siteName: SITE_NAME,
+    title: LANDING_TITLE,
+    description: LANDING_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: LANDING_TITLE,
+    description: LANDING_DESCRIPTION,
+  },
 };
 
 const FAQ_JSON_LD = JSON.stringify({
