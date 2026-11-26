@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   experimental: {
     authInterrupts: true,
     taint: true,
+    optimizePackageImports: ["lucide-react"],
   },
 };
 

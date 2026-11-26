@@ -123,7 +123,7 @@ export async function registerAction(
 }
 
 export async function loginWithGoogleAction() {
-  await signIn("google", { redirectTo: "/" });
+  await signIn("google", { redirectTo: "/dashboard" });
 }
 
 export async function logoutAction() {

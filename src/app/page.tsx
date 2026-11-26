@@ -1,17 +1,58 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 
-import { auth } from "@/server/auth";
+import { BatchStory } from "@/components/marketing/batch-story";
+import { Faq } from "@/components/marketing/faq";
+import { FAQ_ITEMS } from "@/components/marketing/faq-data";
+import { FeaturesBento } from "@/components/marketing/features-bento";
+import { FinalCta } from "@/components/marketing/final-cta";
+import { instrumentSerif } from "@/components/marketing/fonts";
+import { GetStarted } from "@/components/marketing/get-started";
+import { Hero } from "@/components/marketing/hero";
+import { LandingMotion } from "@/components/marketing/landing-motion";
+import { NoErpBand } from "@/components/marketing/no-erp-band";
+import { PainStory } from "@/components/marketing/pain-story";
+import { SegmentsMarquee } from "@/components/marketing/segments-marquee";
+import { SiteFooter } from "@/components/marketing/site-footer";
+import { SiteHeader } from "@/components/marketing/site-header";
+import { Versus } from "@/components/marketing/versus";
 
-export default async function HomePage() {
-  const session = await auth();
+export const metadata: Metadata = {
+  title: "Facila — Todas as notas do mês em um clique",
+  description:
+    "Faturamento em lote para contratos recorrentes, emissão automática de NFS-e no Padrão Nacional e controle financeiro. Simples, sem treinamento e sem ERP complicado.",
+};
 
-  if (!session?.user) {
-    redirect("/login");
-  }
+const FAQ_JSON_LD = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: FAQ_ITEMS.map((item) => ({
+    "@type": "Question",
+    name: item.question,
+    acceptedAnswer: { "@type": "Answer", text: item.answer },
+  })),
+}).replace(/</g, "\\u003c");
 
-  if (session.user.platformRole === "super_admin" && !session.user.isActingAs) {
-    redirect("/platform/companies");
-  }
-
-  redirect("/dashboard");
+export default function HomePage() {
+  return (
+    <div className={`${instrumentSerif.variable} flex min-h-screen flex-col bg-background text-foreground`}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: FAQ_JSON_LD }} />
+      <LandingMotion>
+        <SiteHeader />
+        <main className="flex-1">
+          <Hero />
+          <SegmentsMarquee />
+          <PainStory />
+          <Versus />
+          <BatchStory />
+          <FeaturesBento />
+          <NoErpBand />
+          <div className="h-28 bg-background sm:h-40" aria-hidden />
+          <GetStarted />
+          <Faq />
+          <FinalCta />
+        </main>
+        <SiteFooter />
+      </LandingMotion>
+    </div>
+  );
 }

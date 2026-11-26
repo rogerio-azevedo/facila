@@ -16,8 +16,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Facila ERP",
-  description: "Gestão de clientes, contratos e financeiro",
+  title: "Facila — Faturamento em lote, contratos e NFS-e",
+  description:
+    "Faturamento em lote, emissão automática de NFS-e, gestão de contratos recorrentes e controle financeiro sem complicação.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

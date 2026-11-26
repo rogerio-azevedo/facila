@@ -6,7 +6,16 @@
 
 :root {
   --navy: #003366;
+  --navy-deep: #002244;
+  --ink: #000f1f;
+  --ink-soft: #071d36;
+  --glow: #64b5ff;
+  --mint: #5eead4;
   --sky: #b3e5fc;
+  --success: #00897b;
+  --success-soft: #e6f4f1;
+  --warning: #d97706;
+  --warning-soft: #fef3c7;
   --background: #f7f9fb;
   --foreground: #1d2732;
   --card: #ffffff;
@@ -43,7 +52,17 @@
 
 @theme inline {
   --color-navy: var(--navy);
+  --color-navy-deep: var(--navy-deep);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-glow: var(--glow);
+  --color-mint: var(--mint);
+  --font-display: var(--font-instrument-serif), Georgia, serif;
   --color-sky: var(--sky);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -93,7 +112,7 @@
   }
 
   html {
-    @apply font-sans;
+    @apply font-sans scroll-smooth;
   }
 
   body {
@@ -101,6 +120,99 @@
     font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
     letter-spacing: 0;
   }
+}
+
+/* ---------- Landing (marketing) ---------- */
+
+@theme {
+  --animate-marquee: marquee 38s linear infinite;
+  --animate-aurora: aurora 18s ease-in-out infinite alternate;
+  --animate-aurora-slow: aurora 26s ease-in-out infinite alternate-reverse;
+  --animate-spin-slow: spin 22s linear infinite;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-shimmer: shimmer 2.6s linear infinite;
+  --animate-fade-up: fade-up 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-rise: rise 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-word-up: word-up 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  /* Entradas em CSS puro: rodam no primeiro paint, antes da hidratação (LCP). */
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+      filter: blur(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+      filter: blur(0);
+    }
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(80px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes word-up {
+    from {
+      transform: translateY(115%) rotate(5deg);
+    }
+    to {
+      transform: none;
+    }
+  }
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+
+  @keyframes aurora {
+    0% {
+      transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    }
+    50% {
+      transform: translate3d(6%, -4%, 0) scale(1.15) rotate(12deg);
+    }
+    100% {
+      transform: translate3d(-6%, 5%, 0) scale(0.95) rotate(-8deg);
+    }
+  }
+
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+}
+
+/* Lenis gerencia o scroll suave; evita conflito com scroll-behavior nativo. */
+html.lenis {
+  scroll-behavior: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
