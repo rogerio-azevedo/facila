@@ -170,8 +170,7 @@ function MunicipalCadastroActivityRow({
     <li
       className={cn(
         "rounded-lg border p-4",
-        (showAsRegistered) &&
-          "border-emerald-200 bg-emerald-50/40 dark:border-emerald-900 dark:bg-emerald-950/20",
+        showAsRegistered && "border-success/30 bg-success-soft/50",
       )}
     >
       <div className="mb-4 space-y-1">
@@ -188,7 +187,7 @@ function MunicipalCadastroActivityRow({
           <p className="text-sm text-muted-foreground">{activity.xTribMun}</p>
         ) : null}
         {hasSuccess ? (
-          <p className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
+          <p className="inline-flex items-center gap-1 text-xs text-success">
             <CheckIcon className="size-3.5" />
             {row.successCount} tributação(ões) criada(s) nesta atividade
           </p>
@@ -198,13 +197,13 @@ function MunicipalCadastroActivityRow({
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] lg:items-end">
         <div className="space-y-2">
           <CnaeCombobox
-            label="CNAE da empresa"
+            label="Atividade (CNAE)"
             value={row.cnaeCode}
             displayValue={row.cnaeLabel}
             onSelect={(option) => onCnaeSelect(rowKey, option)}
           />
           {showAsRegistered ? (
-            <p className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
+            <p className="inline-flex items-center gap-1 text-xs text-success">
               <CheckIcon className="size-3.5 shrink-0" />
               <span>
                 Já cadastrado
@@ -215,8 +214,8 @@ function MunicipalCadastroActivityRow({
         </div>
 
         <AsyncCombobox
-          label="Cód. tributação nacional (cTribNac)"
-          placeholder="Buscar código LC 116"
+          label="Código de serviço (LC 116)"
+          placeholder="Buscar código ou descrição"
           value={row.nationalServiceCode}
           displayValue={row.nationalServiceLabel}
           searchAction={searchNationalServiceCombobox}
@@ -234,7 +233,7 @@ function MunicipalCadastroActivityRow({
         <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
           {requirePTotTribSn ? (
             <div className="space-y-2">
-              <Label htmlFor={`p-tot-trib-sn-${rowKey}`}>pTotTribSN (%)</Label>
+              <Label htmlFor={`p-tot-trib-sn-${rowKey}`}>Alíquota Simples (%)</Label>
               <Input
                 id={`p-tot-trib-sn-${rowKey}`}
                 type="number"
@@ -274,19 +273,22 @@ export function MunicipalCadastroActivitiesDialog({
   refreshOnClose = false,
 }: MunicipalCadastroActivitiesDialogProps) {
   const [rowStates, setRowStates] = useState<Record<string, ActivityRowState>>({});
-  const [initializingRows, setInitializingRows] = useState(false);
+  const [initializedActivities, setInitializedActivities] = useState<
+    MunicipalCadastroActivity[] | null
+  >(null);
   const [savingRowKey, setSavingRowKey] = useState<string | null>(null);
   const [createdCount, setCreatedCount] = useState(0);
   const [, startTransition] = useTransition();
 
+  const initializingRows =
+    open && activities.length > 0 && initializedActivities !== activities;
+
   useEffect(() => {
     if (!open || activities.length === 0) {
-      setInitializingRows(false);
       return;
     }
 
     let cancelled = false;
-    setInitializingRows(true);
 
     async function initializeRows() {
       const entries = await Promise.all(
@@ -309,7 +311,7 @@ export function MunicipalCadastroActivitiesDialog({
 
       if (!cancelled) {
         setRowStates(Object.fromEntries(entries));
-        setInitializingRows(false);
+        setInitializedActivities(activities);
       }
     }
 
@@ -327,6 +329,7 @@ export function MunicipalCadastroActivitiesDialog({
     if (!nextOpen) {
       setCreatedCount(0);
       setRowStates({});
+      setInitializedActivities(null);
     }
     onOpenChange(nextOpen);
   }

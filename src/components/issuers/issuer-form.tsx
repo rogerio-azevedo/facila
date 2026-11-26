@@ -1,14 +1,23 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { PencilIcon } from "lucide-react";
-import { useEffect, useState, useTransition } from "react";
+import {
+  CheckCircle2Icon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  Loader2Icon,
+  PencilIcon,
+  SearchIcon,
+  SparklesIcon,
+} from "lucide-react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
+import { lookupCnpjAction, type PublicCnpjCnae } from "@/actions/cnpj";
+import { geocodeAddressAction } from "@/actions/geocode";
 import {
   createIssuerWithAddressAction,
   updateIssuerWithAddressAction,
 } from "@/actions/issuers";
-import { geocodeAddressAction } from "@/actions/geocode";
 import {
   AsyncCombobox,
   CnaeCombobox,
@@ -16,6 +25,7 @@ import {
 } from "@/components/issuers/async-combobox";
 import {
   buildProfileFormForCnae,
+  emptyProfileForm,
   IssuerServiceProfileDialog,
   profileFormToInput,
   type ProfileFormState,
@@ -31,12 +41,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { classifyCnaeServiceEligibility } from "@/lib/cnae-tax-intelligence";
+import {
+  formatCnaeCode,
+  formatCnaeDescription,
+  formatCnaeLine,
+  stripCnaeCodePrefix,
+} from "@/lib/format-cnae";
 import { formatCep, formatCnpj, formatPhone } from "@/lib/format-document";
-import { formatCnaeLine, stripCnaeCodePrefix } from "@/lib/format-cnae";
 import {
   REG_AP_TRIB_SN_OPTIONS,
   REG_ESP_TRIB_OPTIONS,
 } from "@/lib/nfse-tributacao-options";
+import { isValidCnpj } from "@/lib/validate-document";
 import type { IssuerFormState } from "@/schemas/issuers";
 
 const AddressMap = dynamic(
@@ -80,6 +97,8 @@ type CnaeSelection = {
   code: string;
   label: string;
   isPrimary: boolean;
+  isService: boolean;
+  nonServiceReason?: string;
 };
 
 type IssuerFormProps = {
@@ -87,7 +106,7 @@ type IssuerFormProps = {
   issuerId?: string;
   initialIssuer?: Partial<IssuerFields>;
   initialAddress?: Partial<AddressFields> & { latitude?: number; longitude?: number };
-  initialCnaes?: CnaeSelection[];
+  initialCnaes?: Array<{ code: string; label: string; isPrimary: boolean }>;
   showSimplesFields?: boolean;
 };
 
@@ -125,19 +144,67 @@ const defaultAddress: AddressFields = {
 
 const BRAZIL_CENTER = { lat: -15.78, lng: -47.92 };
 
+const OP_SIMP_NAC_LABELS: Record<"1" | "2" | "3", string> = {
+  "1": "Regime Normal",
+  "2": "MEI",
+  "3": "Simples Nacional (ME/EPP)",
+};
+
+function draftProfileFromPublicCnae(item: PublicCnpjCnae): ProfileFormState {
+  const s = item.taxSuggestion;
+  const cleanName = formatCnaeDescription(stripCnaeCodePrefix(item.code, item.description));
+  const cnaeLabel = formatCnaeLine(item.code, cleanName);
+
+  return {
+    ...emptyProfileForm,
+    name: cleanName.slice(0, 120),
+    cnaeCode: item.code,
+    cnaeLabel,
+    nationalServiceCode: s.nationalServiceCode,
+    nationalServiceLabel:
+      s.nationalServiceCode && s.nationalServiceDescription
+        ? `${s.nationalServiceCode} — ${s.nationalServiceDescription}`
+        : s.nationalServiceCode,
+    nbsCode: s.nbsCode,
+    issRate: s.suggestedIssRate.toFixed(2),
+    pTotTribSn: s.suggestedPTotTribSn !== undefined ? s.suggestedPTotTribSn.toFixed(2) : "",
+    isDefault: item.isPrimary,
+    suggestionHint: s.simplesAnexoExplanation,
+  };
+}
+
 export function IssuerForm({
   mode,
   issuerId,
   initialIssuer,
   initialAddress,
   initialCnaes = [],
-  showSimplesFields = false,
 }: IssuerFormProps) {
   const isCreateMode = mode === "create";
-  const [issuer, setIssuer] = useState<IssuerFields>({ ...defaultIssuer, ...initialIssuer });
-  const [address, setAddress] = useState<AddressFields>({ ...defaultAddress, ...initialAddress });
-  const [cnaes, setCnaes] = useState<CnaeSelection[]>(initialCnaes);
+  const [issuer, setIssuer] = useState<IssuerFields>({
+    ...defaultIssuer,
+    ...initialIssuer,
+    cnpj: initialIssuer?.cnpj ? formatCnpj(initialIssuer.cnpj) : "",
+    phone: initialIssuer?.phone ? formatPhone(initialIssuer.phone) : "",
+  });
+  const [address, setAddress] = useState<AddressFields>({
+    ...defaultAddress,
+    ...initialAddress,
+    postalCode: initialAddress?.postalCode ? formatCep(initialAddress.postalCode) : "",
+  });
+  const [cnaes, setCnaes] = useState<CnaeSelection[]>(() =>
+    initialCnaes.map((item) => {
+      const eligibility = classifyCnaeServiceEligibility(item.code, item.label);
+      return {
+        ...item,
+        isService: eligibility.isService,
+        nonServiceReason: eligibility.reason,
+      };
+    }),
+  );
   const [draftProfiles, setDraftProfiles] = useState<Record<string, ProfileFormState>>({});
+  const [selectedProfileCodes, setSelectedProfileCodes] = useState<Record<string, boolean>>({});
+  const [showNonServiceCnaes, setShowNonServiceCnaes] = useState(false);
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
   const [editingCnae, setEditingCnae] = useState<CnaeSelection | null>(null);
   const [profileDialogForm, setProfileDialogForm] = useState<ProfileFormState | null>(null);
@@ -149,8 +216,14 @@ export function IssuerForm({
   const [formState, setFormState] = useState<IssuerFormState>({});
   const [cnaeComboboxKey, setCnaeComboboxKey] = useState(0);
   const [geocodeError, setGeocodeError] = useState<string | null>(null);
+  const [cnpjLookupFeedback, setCnpjLookupFeedback] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [lookingUpCnpj, startCnpjLookup] = useTransition();
   const [pending, startTransition] = useTransition();
   const [geocoding, startGeocode] = useTransition();
+  const lastAutoLookupCnpjRef = useRef<string>("");
 
   useEffect(() => {
     const zip = address.postalCode.replace(/\D/g, "");
@@ -159,24 +232,169 @@ export function IssuerForm({
     const controller = new AbortController();
     fetch(`https://viacep.com.br/ws/${zip}/json/`, { signal: controller.signal })
       .then((res) => res.json())
-      .then((cep: { erro?: boolean; logradouro?: string; bairro?: string; localidade?: string; uf?: string; ibge?: string }) => {
-        if (cep.erro) return;
-        setAddress((cur) => ({
-          ...cur,
-          street: cur.street || cep.logradouro || "",
-          neighborhood: cur.neighborhood || cep.bairro || "",
-          city: cur.city || cep.localidade || "",
-          state: cur.state || cep.uf || "",
-          codMunicipioIbge: cur.codMunicipioIbge || cep.ibge || "",
-        }));
-      })
+      .then(
+        (cep: {
+          erro?: boolean;
+          logradouro?: string;
+          bairro?: string;
+          localidade?: string;
+          uf?: string;
+          ibge?: string;
+        }) => {
+          if (cep.erro) return;
+          setAddress((cur) => ({
+            ...cur,
+            street: cur.street || cep.logradouro || "",
+            neighborhood: cur.neighborhood || cep.bairro || "",
+            city: cur.city || cep.localidade || "",
+            state: cur.state || cep.uf || "",
+            codMunicipioIbge: cur.codMunicipioIbge || cep.ibge || "",
+          }));
+        },
+      )
       .catch(() => undefined);
 
     return () => controller.abort();
   }, [address.postalCode]);
 
+  function runCnpjLookup(rawCnpj: string) {
+    const digits = rawCnpj.replace(/\D/g, "");
+    if (!isValidCnpj(digits)) {
+      setCnpjLookupFeedback({
+        tone: "error",
+        text: "Digite um CNPJ válido com 14 dígitos para consultar.",
+      });
+      return;
+    }
+
+    lastAutoLookupCnpjRef.current = digits;
+    setCnpjLookupFeedback(null);
+
+    startCnpjLookup(async () => {
+      const result = await lookupCnpjAction(digits);
+
+      if (!result.success) {
+        setCnpjLookupFeedback({ tone: "error", text: result.message });
+        return;
+      }
+
+      const data = result.data;
+
+      setIssuer((prev) => ({
+        ...prev,
+        cnpj: formatCnpj(data.cnpj),
+        legalName: data.legalName || prev.legalName,
+        tradeName: data.tradeName || prev.tradeName,
+        email: data.email || prev.email,
+        phone: data.phone ? formatPhone(data.phone) : prev.phone,
+        codMunicipioIbge: data.codMunicipioIbge || prev.codMunicipioIbge,
+        municipalityLabel: data.municipalityLabel || prev.municipalityLabel,
+        opSimpNac: data.opSimpNac,
+        regApTribSn: data.opSimpNac === "3" ? prev.regApTribSn || "1" : "",
+      }));
+
+      setAddress((prev) => ({
+        ...prev,
+        postalCode: data.address.postalCode ? formatCep(data.address.postalCode) : prev.postalCode,
+        street: data.address.street || prev.street,
+        number: data.address.number || prev.number,
+        complement: data.address.complement || prev.complement,
+        neighborhood: data.address.neighborhood || prev.neighborhood,
+        city: data.address.city || prev.city,
+        state: data.address.state || prev.state,
+        codMunicipioIbge: data.address.codMunicipioIbge || prev.codMunicipioIbge,
+      }));
+
+      let serviceReadyCount = 0;
+
+      if (isCreateMode && data.cnaes.length > 0) {
+        const nextCnaes: CnaeSelection[] = data.cnaes.map((item) => ({
+          code: item.code,
+          label: formatCnaeDescription(stripCnaeCodePrefix(item.code, item.description)),
+          isPrimary: item.isPrimary,
+          isService: item.taxSuggestion.isService,
+          nonServiceReason: item.taxSuggestion.nonServiceReason,
+        }));
+
+        const nextDrafts: Record<string, ProfileFormState> = {};
+        const nextSelected: Record<string, boolean> = {};
+        let assignedDefault = false;
+
+        for (const item of data.cnaes) {
+          if (!item.taxSuggestion.isService) continue;
+          const draft = draftProfileFromPublicCnae(item);
+          if (!assignedDefault && (item.isPrimary || Boolean(draft.nationalServiceCode))) {
+            draft.isDefault = true;
+            assignedDefault = true;
+          } else {
+            draft.isDefault = false;
+          }
+          nextDrafts[item.code] = draft;
+          if (draft.nationalServiceCode) {
+            nextSelected[item.code] = true;
+            serviceReadyCount += 1;
+          }
+        }
+
+        setCnaes(nextCnaes);
+        setDraftProfiles(nextDrafts);
+        setSelectedProfileCodes(nextSelected);
+      }
+
+      const regimeLabel = OP_SIMP_NAC_LABELS[data.opSimpNac];
+      const cnaeSummary =
+        isCreateMode && data.cnaes.length > 0
+          ? ` ${data.cnaes.length} CNAE(s) importado(s) e ${serviceReadyCount} tributação(ões) de serviço pré-calculada(s).`
+          : "";
+
+      setCnpjLookupFeedback({
+        tone: "success",
+        text: `Dados carregados da Receita Federal — ${data.legalName} (${data.statusText} · ${regimeLabel}).${cnaeSummary}`,
+      });
+    });
+  }
+
+  function handleCnpjChange(rawValue: string) {
+    const formatted = formatCnpj(rawValue);
+    updateIssuerField("cnpj", formatted);
+
+    if (isCreateMode) {
+      const digits = rawValue.replace(/\D/g, "");
+      if (digits.length === 14 && isValidCnpj(digits) && digits !== lastAutoLookupCnpjRef.current) {
+        runCnpjLookup(digits);
+      }
+    }
+  }
+
   function updateIssuerField<K extends keyof IssuerFields>(key: K, value: IssuerFields[K]) {
     setIssuer((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function handleOpSimpNacChange(nextOp: IssuerFields["opSimpNac"]) {
+    setIssuer((prev) => ({
+      ...prev,
+      opSimpNac: nextOp,
+      regApTribSn: nextOp === "3" ? prev.regApTribSn || "1" : "",
+    }));
+
+    if (isCreateMode) {
+      setDraftProfiles((prev) => {
+        const updated: Record<string, ProfileFormState> = {};
+        for (const [code, profile] of Object.entries(prev)) {
+          updated[code] = {
+            ...profile,
+            pTotTribSn:
+              nextOp === "3"
+                ? profile.pTotTribSn || "6.00"
+                : nextOp === "1"
+                  ? ""
+                  : profile.pTotTribSn,
+            issRate: nextOp === "2" ? "0.00" : profile.issRate === "0.00" ? "2.00" : profile.issRate,
+          };
+        }
+        return updated;
+      });
+    }
   }
 
   function updateAddressField<K extends keyof AddressFields>(key: K, value: AddressFields[K]) {
@@ -184,15 +402,15 @@ export function IssuerForm({
   }
 
   function addCnae(option: { value: string; label: string; description?: string }) {
+    const description = formatCnaeDescription(
+      stripCnaeCodePrefix(option.value, option.description ?? option.label),
+    );
+    const eligibility = classifyCnaeServiceEligibility(option.value, description);
+
     setCnaes((prev) => {
       if (prev.some((item) => item.code === option.value)) {
         return prev;
       }
-
-      const description = stripCnaeCodePrefix(
-        option.value,
-        option.description ?? option.label,
-      );
 
       return [
         ...prev,
@@ -200,10 +418,24 @@ export function IssuerForm({
           code: option.value,
           label: description,
           isPrimary: prev.length === 0,
+          isService: eligibility.isService,
+          nonServiceReason: eligibility.reason,
         },
       ];
     });
     setCnaeComboboxKey((current) => current + 1);
+
+    if (isCreateMode) {
+      void buildProfileFormForCnae(
+        { code: option.value, label: description, isPrimary: cnaes.length === 0 },
+        issuer.opSimpNac,
+      ).then((suggested) => {
+        setDraftProfiles((prev) => ({ ...prev, [option.value]: suggested }));
+        if (eligibility.isService && suggested.nationalServiceCode) {
+          setSelectedProfileCodes((prev) => ({ ...prev, [option.value]: true }));
+        }
+      });
+    }
   }
 
   function setPrimaryCnae(code: string) {
@@ -223,6 +455,11 @@ export function IssuerForm({
       delete next[code];
       return next;
     });
+    setSelectedProfileCodes((prev) => {
+      const next = { ...prev };
+      delete next[code];
+      return next;
+    });
   }
 
   async function openCnaeTributacao(cnae: CnaeSelection) {
@@ -235,13 +472,9 @@ export function IssuerForm({
       return;
     }
 
-    const initialForm = await buildProfileFormForCnae(cnae);
+    const initialForm = await buildProfileFormForCnae(cnae, issuer.opSimpNac);
     setProfileDialogForm(initialForm);
     setProfileDialogOpen(true);
-  }
-
-  function hasTributacaoConfigured(cnaeCode: string) {
-    return Boolean(draftProfiles[cnaeCode]);
   }
 
   function handleGeocode() {
@@ -269,12 +502,38 @@ export function IssuerForm({
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     startTransition(async () => {
-      const { municipalityLabel: _municipalityLabel, ...issuerFields } = issuer;
+      const issuerFields = {
+        legalName: issuer.legalName,
+        tradeName: issuer.tradeName,
+        cnpj: issuer.cnpj.replace(/\D/g, ""),
+        municipalRegistration: issuer.municipalRegistration,
+        stateRegistration: issuer.stateRegistration,
+        codMunicipioIbge: issuer.codMunicipioIbge,
+        email: issuer.email,
+        phone: issuer.phone,
+        opSimpNac: issuer.opSimpNac,
+        regApTribSn: issuer.regApTribSn,
+        regEspTrib: issuer.regEspTrib,
+        incentivadorCultural: issuer.incentivadorCultural,
+        dpsSeries: issuer.dpsSeries,
+        nextDpsNumber: issuer.nextDpsNumber.trim() === "" ? 1 : issuer.nextDpsNumber,
+        environment: issuer.environment,
+        status: issuer.status,
+        isDefault: issuer.isDefault,
+      };
+
+      const selectedProfiles = isCreateMode
+        ? Object.entries(draftProfiles)
+            .filter(
+              ([code, profile]) =>
+                selectedProfileCodes[code] && Boolean(profile.nationalServiceCode),
+            )
+            .map(([, profile]) => profileFormToInput(profile))
+        : [];
+
       const payload = {
         issuer: {
           ...issuerFields,
-          cnpj: issuer.cnpj.replace(/\D/g, ""),
-          nextDpsNumber: issuer.nextDpsNumber.trim() === "" ? 1 : issuer.nextDpsNumber,
           ...(isCreateMode
             ? {
                 cnaes: cnaes.map((item) => ({ code: item.code, isPrimary: item.isPrimary })),
@@ -290,13 +549,7 @@ export function IssuerForm({
           ownerType: "issuer" as const,
           type: "main" as const,
         },
-        ...(isCreateMode
-          ? {
-              serviceProfiles: Object.values(draftProfiles).map((item) =>
-                profileFormToInput(item),
-              ),
-            }
-          : {}),
+        ...(isCreateMode ? { serviceProfiles: selectedProfiles } : {}),
       };
 
       if (isCreateMode) {
@@ -317,6 +570,9 @@ export function IssuerForm({
     ...Object.values(addressErrors ?? {}).flatMap((messages) => messages ?? []),
   ];
 
+  const serviceCnaes = cnaes.filter((item) => item.isService);
+  const nonServiceCnaes = cnaes.filter((item) => !item.isService);
+
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {validationMessages.length > 0 ? (
@@ -326,11 +582,69 @@ export function IssuerForm({
           ))}
         </div>
       ) : null}
+
       <Card>
         <CardHeader>
           <CardTitle>Dados do emissor</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
+          {/* CNPJ primeiro com preenchimento automático pelo cartão CNPJ */}
+          <div className="space-y-2 md:col-span-2">
+            <Label htmlFor="cnpj">CNPJ</Label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="cnpj"
+                value={issuer.cnpj}
+                onChange={(e) => handleCnpjChange(e.target.value)}
+                placeholder="00.000.000/0000-00"
+                className="sm:max-w-xs"
+                required
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={lookingUpCnpj || issuer.cnpj.replace(/\D/g, "").length !== 14}
+                onClick={() => runCnpjLookup(issuer.cnpj)}
+              >
+                {lookingUpCnpj ? (
+                  <>
+                    <Loader2Icon className="size-4 animate-spin" />
+                    Consultando Receita…
+                  </>
+                ) : (
+                  <>
+                    <SearchIcon className="size-4" />
+                    {isCreateMode ? "Buscar dados do CNPJ" : "Atualizar pelo CNPJ"}
+                  </>
+                )}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {isCreateMode
+                ? "Digite o CNPJ para preencher razão social, endereço, Simples Nacional e CNAEs automaticamente."
+                : "Use o botão para sincronizar dados cadastrais públicos da Receita Federal."}
+            </p>
+            {cnpjLookupFeedback ? (
+              <div
+                className={
+                  cnpjLookupFeedback.tone === "success"
+                    ? "flex items-start gap-2 rounded-md border border-success/30 bg-success-soft px-3 py-2 text-xs text-success"
+                    : "rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                }
+              >
+                {cnpjLookupFeedback.tone === "success" ? (
+                  <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0" />
+                ) : null}
+                <span>{cnpjLookupFeedback.text}</span>
+              </div>
+            ) : null}
+            {issuerErrors?.cnpj?.map((err) => (
+              <p key={err} className="text-sm text-destructive">
+                {err}
+              </p>
+            ))}
+          </div>
+
           <div className="space-y-2 md:col-span-2">
             <AsyncCombobox
               label="Município emissor (IBGE)"
@@ -363,20 +677,6 @@ export function IssuerForm({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="cnpj">CNPJ</Label>
-            <Input
-              id="cnpj"
-              value={issuer.cnpj}
-              onChange={(e) => updateIssuerField("cnpj", formatCnpj(e.target.value))}
-              required
-            />
-            {issuerErrors?.cnpj?.map((err) => (
-              <p key={err} className="text-sm text-destructive">
-                {err}
-              </p>
-            ))}
-          </div>
-          <div className="space-y-2">
             <Label htmlFor="municipalRegistration">Inscrição municipal</Label>
             <Input
               id="municipalRegistration"
@@ -405,13 +705,13 @@ export function IssuerForm({
             <Label htmlFor="opSimpNac">Simples Nacional</Label>
             <Select
               value={issuer.opSimpNac}
-              onValueChange={(value) => updateIssuerField("opSimpNac", value as IssuerFields["opSimpNac"])}
+              onValueChange={(value) => handleOpSimpNacChange(value as IssuerFields["opSimpNac"])}
             >
               <SelectTrigger id="opSimpNac">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="1">Não optante</SelectItem>
+                <SelectItem value="1">Não optante (Regime Normal)</SelectItem>
                 <SelectItem value="2">MEI</SelectItem>
                 <SelectItem value="3">ME/EPP</SelectItem>
               </SelectContent>
@@ -419,7 +719,7 @@ export function IssuerForm({
           </div>
           {issuer.opSimpNac === "3" ? (
             <div className="space-y-2">
-              <Label htmlFor="regApTribSn">Reg. apuração Simples Nacional</Label>
+              <Label htmlFor="regApTribSn">Apuração do Simples Nacional</Label>
               <Select
                 value={issuer.regApTribSn || ""}
                 onValueChange={(value) =>
@@ -490,7 +790,7 @@ export function IssuerForm({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="nextDpsNumber">Próximo RPS</Label>
+            <Label htmlFor="nextDpsNumber">Próximo número RPS</Label>
             <Input
               id="nextDpsNumber"
               type="number"
@@ -532,81 +832,174 @@ export function IssuerForm({
       {isCreateMode ? (
         <Card>
           <CardHeader>
-            <CardTitle>CNAEs</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <SparklesIcon className="size-4 text-primary" />
+              Serviços e tributações (calculados pelos CNAEs)
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Adicione os CNAEs do emissor e configure a tributação de cada um pelo botão editar.
-              Após salvar, a gestão fica na seção Tributações.
+              Ao consultar o CNPJ, importamos os CNAEs e já calculamos o enquadramento fiscal dos
+              serviços automaticamente. Marque os serviços que deseja emitir e clique em{" "}
+              <strong>Ajustar</strong> se quiser alterar alguma alíquota.
             </p>
+
             <CnaeCombobox
               key={cnaeComboboxKey}
-              label="Adicionar CNAE"
+              label="Adicionar outro CNAE manualmente"
               value=""
               onSelect={addCnae}
               error={issuerErrors?.cnaes?.[0]}
             />
-            {cnaes.length > 0 ? (
-              <div className="overflow-hidden rounded-md border">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b bg-muted/40 text-left text-muted-foreground">
-                      <th className="px-3 py-2 font-medium">CNAE</th>
-                      <th className="px-3 py-2 font-medium w-28 text-center">Principal</th>
-                      <th className="px-3 py-2 font-medium w-32 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cnaes.map((item) => (
-                      <tr key={item.code} className="border-b last:border-0">
-                        <td className="px-3 py-2">
-                          <div className="flex flex-col gap-1">
-                            <span>{formatCnaeLine(item.code, item.label)}</span>
-                            {hasTributacaoConfigured(item.code) ? (
-                              <span className="text-xs text-muted-foreground">Tributação configurada</span>
-                            ) : (
-                              <span className="text-xs text-amber-700">Tributação pendente</span>
-                            )}
+
+            {serviceCnaes.length > 0 ? (
+              <div className="space-y-2.5">
+                {serviceCnaes.map((item) => {
+                  const draft = draftProfiles[item.code];
+                  const isReady = Boolean(draft?.nationalServiceCode);
+                  const isSelected = Boolean(selectedProfileCodes[item.code]);
+
+                  return (
+                    <div
+                      key={item.code}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3.5"
+                    >
+                      <div className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          checked={isSelected}
+                          disabled={!isReady}
+                          onChange={(e) =>
+                            setSelectedProfileCodes((prev) => ({
+                              ...prev,
+                              [item.code]: e.target.checked,
+                            }))
+                          }
+                          aria-label={`Criar tributação automática para ${item.label}`}
+                        />
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-foreground">
+                              {item.label}
+                            </span>
+                            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs text-secondary-foreground">
+                              {formatCnaeCode(item.code)}
+                            </span>
+                            {item.isPrimary ? (
+                              <span className="rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground">
+                                Principal
+                              </span>
+                            ) : null}
                           </div>
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <input
-                            type="radio"
-                            name="primary-cnae"
-                            checked={item.isPrimary}
-                            onChange={() => setPrimaryCnae(item.code)}
-                            aria-label={`Marcar ${formatCnaeLine(item.code, item.label)} como principal`}
-                          />
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Editar tributação do CNAE ${formatCnaeLine(item.code, item.label)}`}
-                              onClick={() => void openCnaeTributacao(item)}
-                            >
-                              <PencilIcon />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => removeCnae(item.code)}
-                            >
-                              Remover
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+
+                          {isReady && draft ? (
+                            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-success">
+                              <CheckCircle2Icon className="size-3.5 shrink-0" />
+                              <span>
+                                Pronto · LC 116 {draft.nationalServiceCode} · ISS{" "}
+                                {Number(draft.issRate).toFixed(2)}%
+                                {draft.pTotTribSn ? ` · Simples ${Number(draft.pTotTribSn).toFixed(2)}%` : ""}
+                              </span>
+                            </p>
+                          ) : (
+                            <p className="text-xs text-warning">
+                              Clique em Ajustar para escolher o código de serviço (LC 116).
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {!item.isPrimary ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => setPrimaryCnae(item.code)}
+                          >
+                            Principal
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => void openCnaeTributacao(item)}
+                        >
+                          <PencilIcon className="size-3" />
+                          Ajustar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          className="text-muted-foreground"
+                          onClick={() => removeCnae(item.code)}
+                        >
+                          Remover
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">Nenhum CNAE adicionado.</p>
-            )}
+            ) : cnaes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Informe o CNPJ acima para carregar os CNAEs automaticamente ou adicione manualmente.
+              </p>
+            ) : null}
+
+            {nonServiceCnaes.length > 0 ? (
+              <div className="rounded-lg border border-dashed bg-muted/30 px-4 py-3">
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+                  onClick={() => setShowNonServiceCnaes((prev) => !prev)}
+                >
+                  <span>
+                    {nonServiceCnaes.length}{" "}
+                    {nonServiceCnaes.length === 1
+                      ? "atividade de comércio/alimentação (não precisa de tributação NFS-e)"
+                      : "atividades de comércio/alimentação (não precisam de tributação NFS-e)"}
+                  </span>
+                  {showNonServiceCnaes ? (
+                    <ChevronUpIcon className="size-4" />
+                  ) : (
+                    <ChevronDownIcon className="size-4" />
+                  )}
+                </button>
+
+                {showNonServiceCnaes ? (
+                  <ul className="mt-3 space-y-2 border-t pt-3 text-xs">
+                    {nonServiceCnaes.map((item) => (
+                      <li
+                        key={item.code}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <span className="font-medium text-foreground">
+                            {formatCnaeCode(item.code)} — {item.label}
+                          </span>
+                          {item.nonServiceReason ? (
+                            <p className="text-muted-foreground">{item.nonServiceReason}</p>
+                          ) : null}
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          className="text-muted-foreground"
+                          onClick={() => removeCnae(item.code)}
+                        >
+                          Remover
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
@@ -641,6 +1034,14 @@ export function IssuerForm({
               value={address.number}
               onChange={(e) => updateAddressField("number", e.target.value)}
               required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="complement">Complemento</Label>
+            <Input
+              id="complement"
+              value={address.complement}
+              onChange={(e) => updateAddressField("complement", e.target.value)}
             />
           </div>
           <div className="space-y-2">
@@ -711,6 +1112,7 @@ export function IssuerForm({
           onOpenChange={setProfileDialogOpen}
           initialForm={profileDialogForm}
           lockCnae={Boolean(editingCnae)}
+          opSimpNac={issuer.opSimpNac}
           showSimplesFields={issuer.opSimpNac !== "1"}
           requirePTotTribSn={issuer.opSimpNac === "3"}
           onDraftSave={(form) => {
@@ -721,6 +1123,12 @@ export function IssuerForm({
               ...prev,
               [editingCnae.code]: form,
             }));
+            if (form.nationalServiceCode) {
+              setSelectedProfileCodes((prev) => ({
+                ...prev,
+                [editingCnae.code]: true,
+              }));
+            }
           }}
         />
       ) : null}

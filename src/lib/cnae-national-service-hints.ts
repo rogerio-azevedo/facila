@@ -1,9 +1,14 @@
 import hints from "@/data/cnae-national-service-hints.json";
 
+export type SimplesAnexo = "III" | "IV" | "V" | "III/V";
+
 export type CnaeNationalServiceHint = {
   cnaePrefix: string;
   nationalServiceCode: string;
   label: string;
+  simplesAnexo?: SimplesAnexo;
+  suggestedPTotTribSn?: number;
+  suggestedIssRate?: number;
 };
 
 const hintList = hints as CnaeNationalServiceHint[];

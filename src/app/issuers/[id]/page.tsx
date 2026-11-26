@@ -52,6 +52,7 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
       <IssuerServiceProfilesSection
         issuerId={issuer.id}
         codMunicipioIbge={issuer.codMunicipioIbge}
+        opSimpNac={issuer.opSimpNac as "1" | "2" | "3"}
         profiles={profiles}
         showSimplesFields={issuer.opSimpNac !== "1"}
         requirePTotTribSn={issuer.opSimpNac === "3"}

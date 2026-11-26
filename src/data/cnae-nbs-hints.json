@@ -1,17 +1,27 @@
 [
-  {
-    "cnaePrefix": "9511",
-    "nbsCode": "120017100",
-    "label": "Manutenção e reparação de equipamentos de informática"
-  },
-  {
-    "cnaePrefix": "9521",
-    "nbsCode": "120018100",
-    "label": "Manutenção e reparação de eletroeletrônicos domésticos"
-  },
-  {
-    "cnaePrefix": "6911",
-    "nbsCode": "113012000",
-    "label": "Serviços de representação e consultoria jurídica em outras áreas do direito"
-  }
+  { "cnaePrefix": "9602501", "nbsCode": "122021000", "label": "Serviços de cabeleireiros, manicure e pedicure" },
+  { "cnaePrefix": "9602502", "nbsCode": "122022000", "label": "Serviços de estética e cuidados com a beleza" },
+  { "cnaePrefix": "9602", "nbsCode": "122021000", "label": "Serviços de cuidados com a beleza" },
+  { "cnaePrefix": "8599", "nbsCode": "122051900", "label": "Treinamento em desenvolvimento profissional e gerencial" },
+  { "cnaePrefix": "6201", "nbsCode": "115021000", "label": "Desenvolvimento de software sob encomenda" },
+  { "cnaePrefix": "6202", "nbsCode": "115021000", "label": "Desenvolvimento de programas de computador" },
+  { "cnaePrefix": "6203", "nbsCode": "115022000", "label": "Licenciamento de programas de computador" },
+  { "cnaePrefix": "6204", "nbsCode": "115012000", "label": "Consultoria em tecnologia da informação" },
+  { "cnaePrefix": "6209", "nbsCode": "115071000", "label": "Suporte técnico em tecnologia da informação" },
+  { "cnaePrefix": "6311", "nbsCode": "115023000", "label": "Tratamento de dados e hospedagem na internet" },
+  { "cnaePrefix": "6911", "nbsCode": "113012000", "label": "Serviços de representação e consultoria jurídica" },
+  { "cnaePrefix": "6920", "nbsCode": "113021000", "label": "Serviços de contabilidade e escrituração" },
+  { "cnaePrefix": "7020", "nbsCode": "113031000", "label": "Serviços de consultoria em gestão empresarial" },
+  { "cnaePrefix": "7111", "nbsCode": "114021000", "label": "Serviços de arquitetura" },
+  { "cnaePrefix": "7112", "nbsCode": "114031000", "label": "Serviços de engenharia" },
+  { "cnaePrefix": "7311", "nbsCode": "114051000", "label": "Serviços de publicidade e propaganda" },
+  { "cnaePrefix": "7319", "nbsCode": "114051000", "label": "Serviços de marketing e publicidade" },
+  { "cnaePrefix": "7410", "nbsCode": "114061000", "label": "Serviços de design especializado" },
+  { "cnaePrefix": "7420", "nbsCode": "114071000", "label": "Serviços fotográficos" },
+  { "cnaePrefix": "8121", "nbsCode": "118051000", "label": "Serviços de limpeza em prédios e domicílios" },
+  { "cnaePrefix": "8211", "nbsCode": "118011000", "label": "Serviços combinados de escritório e apoio administrativo" },
+  { "cnaePrefix": "8630504", "nbsCode": "123012000", "label": "Serviços odontológicos" },
+  { "cnaePrefix": "8630", "nbsCode": "123011000", "label": "Serviços médicos ambulatoriais" },
+  { "cnaePrefix": "9511", "nbsCode": "120017100", "label": "Manutenção e reparação de equipamentos de informática" },
+  { "cnaePrefix": "9521", "nbsCode": "120018100", "label": "Manutenção e reparação de eletroeletrônicos domésticos" }
 ]

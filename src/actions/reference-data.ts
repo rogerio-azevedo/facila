@@ -5,6 +5,7 @@ import { municipalitySearchSchema, referenceCodeSearchSchema } from "@/schemas/m
 import { formatCnaeLine } from "@/lib/format-cnae";
 import { suggestNationalServiceCodeForCnae } from "@/lib/cnae-national-service-hints";
 import { suggestNbsCodeForCnae } from "@/lib/cnae-nbs-hints";
+import { resolveEnrichedCnaeSuggestion } from "@/server/cnpj/lookup-cnpj";
 import { ensureCnaeCode, getCnaeCodeByCode, searchCnaeCodes } from "@/server/dal/cnae-codes";
 import { searchMunicipalities } from "@/server/dal/municipalities";
 import {
@@ -75,6 +76,20 @@ export async function suggestNationalServiceCodeForCnaeAction(cnaeCode: string) 
     ...hint,
     description: row.description,
   };
+}
+
+export async function suggestTaxProfileForCnaeAction(params: {
+  cnaeCode: string;
+  cnaeDescription?: string;
+  opSimpNac?: "1" | "2" | "3";
+}) {
+  const digits = params.cnaeCode.replace(/\D/g, "");
+  const cnaeRow = digits.length === 7 ? await getCnaeCodeByCode(digits) : null;
+  return resolveEnrichedCnaeSuggestion({
+    code: digits,
+    description: params.cnaeDescription ?? cnaeRow?.description ?? "",
+    opSimpNac: params.opSimpNac,
+  });
 }
 
 function parseMunicipalActivityDescription(cTribMun: string, xTribMun?: string): string {

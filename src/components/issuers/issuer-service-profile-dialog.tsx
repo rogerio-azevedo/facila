@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { ChevronDownIcon, ChevronUpIcon, SparklesIcon } from "lucide-react";
+import { useState, useTransition } from "react";
 
 import { saveIssuerServiceProfileAction } from "@/actions/issuer-service-profiles";
 import {
   searchNationalServiceCodesAction,
-  suggestNationalServiceCodeForCnaeAction,
+  suggestTaxProfileForCnaeAction,
 } from "@/actions/reference-data";
 import { AsyncCombobox, CnaeCombobox } from "@/components/issuers/async-combobox";
 import { Button } from "@/components/ui/button";
@@ -26,9 +27,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCnaeLine } from "@/lib/format-cnae";
-import { parsePercent } from "@/lib/parse-percent";
-import { resolveProfileFormNbsCode, suggestNbsCodeForCnae } from "@/lib/cnae-nbs-hints";
+import { resolveProfileFormNbsCode } from "@/lib/cnae-nbs-hints";
+import { formatCnaeLine, stripCnaeCodePrefix } from "@/lib/format-cnae";
 import { formatNbsCode, isDerivedNbsCode, normalizeNbsCode } from "@/lib/format-nbs";
 import {
   FIN_NFSE_OPTIONS,
@@ -36,6 +36,7 @@ import {
   IND_FINAL_OPTIONS,
   ISSQN_CST_OPTIONS,
 } from "@/lib/nfse-tributacao-options";
+import { parsePercent } from "@/lib/parse-percent";
 import type { IssuerServiceProfileInput } from "@/schemas/issuer-service-profiles";
 import type { IssuerServiceProfileListItem } from "@/server/dal/issuer-service-profiles";
 
@@ -58,6 +59,7 @@ export type ProfileFormState = {
   finNfse: string;
   indFinal: string;
   isDefault: boolean;
+  suggestionHint?: string;
 };
 
 export const emptyProfileForm: ProfileFormState = {
@@ -67,7 +69,7 @@ export const emptyProfileForm: ProfileFormState = {
   cnaeLabel: "",
   nationalServiceCode: "",
   nationalServiceLabel: "",
-  issRate: "3.0000",
+  issRate: "2.00",
   issRetained: false,
   issqnCst: "000",
   municipalTaxCode: "",
@@ -89,7 +91,7 @@ export function profileToForm(profile: IssuerServiceProfileListItem): ProfileFor
     cnaeLabel: formatCnaeLine(profile.cnaeCode, profile.cnaeDescription ?? profile.cnaeCode),
     nationalServiceCode: profile.nationalServiceCode,
     nationalServiceLabel: profile.nationalServiceCode,
-    issRate: profile.issRate,
+    issRate: Number(profile.issRate).toFixed(2),
     issRetained: profile.issRetained,
     issqnCst: profile.issqnCst,
     municipalTaxCode: profile.municipalTaxCode ?? "",
@@ -98,7 +100,7 @@ export function profileToForm(profile: IssuerServiceProfileListItem): ProfileFor
       profile.nationalServiceCode,
       profile.cnaeCode,
     ),
-    pTotTribSn: profile.pTotTribSn ?? "",
+    pTotTribSn: profile.pTotTribSn != null ? Number(profile.pTotTribSn).toFixed(2) : "",
     cClassTrib: profile.cClassTrib ?? "000001",
     cIndOp: profile.cIndOp ?? "050101",
     indDest: profile.indDest ?? "0",
@@ -114,7 +116,7 @@ export function profileFormToInput(form: ProfileFormState): IssuerServiceProfile
     description: form.description,
     cnaeCode: form.cnaeCode,
     nationalServiceCode: form.nationalServiceCode,
-    issRate: Number(form.issRate),
+    issRate: Number(form.issRate.replace(",", ".")),
     issRetained: form.issRetained,
     issqnCst: form.issqnCst,
     municipalTaxCode: form.municipalTaxCode,
@@ -136,7 +138,7 @@ export function buildProfileFormFromCadastroActivity(activity: {
 }): ProfileFormState {
   const issRate =
     activity.pAliq && !Number.isNaN(Number(activity.pAliq))
-      ? Number(activity.pAliq).toFixed(4)
+      ? Number(activity.pAliq).toFixed(2)
       : emptyProfileForm.issRate;
 
   return {
@@ -147,35 +149,48 @@ export function buildProfileFormFromCadastroActivity(activity: {
   };
 }
 
-export async function buildProfileFormForCnae(cnae: {
-  code: string;
-  label: string;
-  isPrimary?: boolean;
-}): Promise<ProfileFormState> {
-  const cnaeLabel = formatCnaeLine(cnae.code, cnae.label);
-  const base: ProfileFormState = {
-    ...emptyProfileForm,
-    name: cnaeLabel,
+export async function buildProfileFormForCnae(
+  cnae: {
+    code: string;
+    label: string;
+    isPrimary?: boolean;
+  },
+  opSimpNac?: "1" | "2" | "3",
+): Promise<ProfileFormState> {
+  const cleanDescription = stripCnaeCodePrefix(cnae.code, cnae.label);
+  const cnaeLabel = formatCnaeLine(cnae.code, cleanDescription);
+  const suggestion = await suggestTaxProfileForCnaeAction({
     cnaeCode: cnae.code,
-    cnaeLabel,
-    municipalTaxCode: "",
-    isDefault: cnae.isPrimary ?? false,
-  };
-
-  const suggestion = await suggestNationalServiceCodeForCnaeAction(cnae.code);
+    cnaeDescription: cleanDescription,
+    opSimpNac,
+  });
 
   return {
-    ...base,
-    nationalServiceCode: suggestion?.nationalServiceCode ?? "",
+    ...emptyProfileForm,
+    name: cleanDescription.slice(0, 120),
+    cnaeCode: cnae.code,
+    cnaeLabel,
+    nationalServiceCode: suggestion.nationalServiceCode,
     nationalServiceLabel:
-      suggestion && "description" in suggestion && suggestion.description
-        ? `${suggestion.nationalServiceCode} — ${suggestion.description}`
-        : (suggestion?.nationalServiceCode ?? ""),
+      suggestion.nationalServiceCode && suggestion.nationalServiceDescription
+        ? `${suggestion.nationalServiceCode} — ${suggestion.nationalServiceDescription}`
+        : suggestion.nationalServiceCode,
+    issRate: suggestion.suggestedIssRate.toFixed(2),
+    pTotTribSn:
+      suggestion.suggestedPTotTribSn !== undefined
+        ? suggestion.suggestedPTotTribSn.toFixed(2)
+        : "",
     nbsCode: resolveProfileFormNbsCode(
-      undefined,
-      suggestion?.nationalServiceCode ?? "",
+      suggestion.nbsCode,
+      suggestion.nationalServiceCode,
       cnae.code,
     ),
+    isDefault: cnae.isPrimary ?? false,
+    suggestionHint:
+      suggestion.simplesAnexoExplanation ??
+      (suggestion.nationalServiceCode
+        ? "Enquadramento LC 116 preenchido automaticamente a partir do CNAE."
+        : undefined),
   };
 }
 
@@ -187,55 +202,61 @@ type IssuerServiceProfileDialogProps = {
   profile?: IssuerServiceProfileListItem | null;
   initialForm?: ProfileFormState | null;
   lockCnae?: boolean;
+  opSimpNac?: "1" | "2" | "3";
   showSimplesFields?: boolean;
   requirePTotTribSn?: boolean;
   onDraftSave?: (form: ProfileFormState) => void;
   onSaved?: () => void;
 };
 
-export function IssuerServiceProfileDialog({
+export function IssuerServiceProfileDialog(props: IssuerServiceProfileDialogProps) {
+  const { open, onOpenChange, profile = null, initialForm = null, profileId = null } = props;
+  const formKey = `${profileId ?? profile?.id ?? "new"}:${initialForm?.cnaeCode ?? ""}:${open ? "open" : "closed"}`;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {open ? <IssuerServiceProfileDialogBody key={formKey} {...props} /> : null}
+    </Dialog>
+  );
+}
+
+function IssuerServiceProfileDialogBody({
   issuerId,
   profileId = null,
-  open,
   onOpenChange,
   profile = null,
   initialForm = null,
   lockCnae = false,
+  opSimpNac,
   showSimplesFields = false,
   requirePTotTribSn = false,
   onDraftSave,
   onSaved,
 }: IssuerServiceProfileDialogProps) {
-  const [form, setForm] = useState<ProfileFormState>(emptyProfileForm);
+  const [form, setForm] = useState<ProfileFormState>(() =>
+    initialForm ?? (profile ? profileToForm(profile) : emptyProfileForm),
+  );
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
+  const resolvedOpSimpNac: "1" | "2" | "3" =
+    opSimpNac ?? (requirePTotTribSn ? "3" : showSimplesFields ? "2" : "1");
 
-    if (initialForm) {
-      setForm(initialForm);
-      setMessage(null);
-      return;
-    }
+  async function handleCnaeSelect(option: { value: string; label: string; description?: string }) {
+    const next = await buildProfileFormForCnae(
+      { code: option.value, label: option.description ?? option.label },
+      resolvedOpSimpNac,
+    );
 
-    setForm(profile ? profileToForm(profile) : emptyProfileForm);
-    setMessage(null);
-  }, [open, profile, initialForm]);
-
-  async function handleCnaeSelect(option: { value: string; label: string }) {
-    const next = await buildProfileFormForCnae({ code: option.value, label: option.label });
     setForm((prev) => ({
       ...next,
       name: prev.name || next.name,
       description: prev.description,
-      issRate: prev.issRate,
       issRetained: prev.issRetained,
       issqnCst: prev.issqnCst,
       municipalTaxCode: prev.municipalTaxCode || next.municipalTaxCode,
-      pTotTribSn: prev.pTotTribSn,
+      pTotTribSn: prev.pTotTribSn || next.pTotTribSn,
       cClassTrib: prev.cClassTrib || next.cClassTrib,
       cIndOp: prev.cIndOp || next.cIndOp,
       indDest: prev.indDest,
@@ -282,92 +303,26 @@ export function IssuerServiceProfileDialog({
   const isEditing = Boolean(profileId ?? profile?.id ?? initialForm);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEditing ? "Editar tributação" : "Nova tributação"}</DialogTitle>
+          <DialogTitle>{isEditing ? "Ajustar tributação" : "Nova tributação"}</DialogTitle>
           <DialogDescription>
-            Configure os atributos fiscais deste CNAE para emissão de NFS-e.
+            Escolha o CNAE do serviço para calcularmos o código nacional e as alíquotas
+            automaticamente.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2 md:col-span-2">
-            <Label htmlFor="profile-name">Nome da tributação</Label>
-            <Input
-              id="profile-name"
-              value={form.name}
-              onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
-              required
-            />
-          </div>
-
-          <AsyncCombobox
-            label="Cód. tributação nacional (cTribNac)"
-            placeholder="Buscar código LC 116"
-            value={form.nationalServiceCode}
-            displayValue={form.nationalServiceLabel}
-            searchAction={async (query) => {
-              const rows = await searchNationalServiceCodesAction({ q: query, limit: 20 });
-              return rows.map((row) => ({
-                value: row.code,
-                label: row.code,
-                description: row.description,
-              }));
-            }}
-            onSelect={(option) => {
-              setForm((prev) => {
-                const nbsFromOption = normalizeNbsCode(option.nbsCode);
-                const keepNbs =
-                  prev.nbsCode &&
-                  !isDerivedNbsCode(prev.nbsCode, option.value);
-
-                return {
-                  ...prev,
-                  nationalServiceCode: option.value,
-                  nationalServiceLabel: option.description
-                    ? `${option.value} — ${option.description}`
-                    : option.value,
-                  nbsCode: keepNbs
-                    ? prev.nbsCode
-                    : nbsFromOption && !isDerivedNbsCode(nbsFromOption, option.value)
-                      ? nbsFromOption
-                      : resolveProfileFormNbsCode(undefined, option.value, prev.cnaeCode),
-                };
-              });
-            }}
-          />
-
-          <div className="space-y-2">
-            <Label htmlFor="municipal-tax-code">Cód. tributação municipal ISS (cTribMun)</Label>
-            <Input
-              id="municipal-tax-code"
-              value={form.municipalTaxCode}
-              onChange={(event) =>
-                setForm((prev) => ({
-                  ...prev,
-                  municipalTaxCode: event.target.value.replace(/\D/g, "").slice(0, 7),
-                }))
-              }
-              placeholder="Ex.: 7, 1402 ou 6201501"
-              inputMode="numeric"
-              maxLength={7}
-            />
-            <p className="text-xs text-muted-foreground">
-              Código ISS retornado pela prefeitura. Em Cuiabá pode vir no formato CNAE (7 dígitos).
-              Na emissão nacional, só códigos de até 3 dígitos entram no XML; demais ficam omitidos.
-            </p>
-          </div>
-
+          {/* 1. CNAE primeiro — ele calcula o resto automaticamente */}
           {lockCnae ? (
             <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="cnae-code">CNAE do serviço</Label>
+              <Label htmlFor="cnae-code">Atividade (CNAE)</Label>
               <Input id="cnae-code" value={form.cnaeLabel || form.cnaeCode} readOnly />
             </div>
           ) : (
             <div className="md:col-span-2">
               <CnaeCombobox
-                label="CNAE do serviço"
+                label="Atividade (CNAE)"
                 value={form.cnaeCode}
                 displayValue={form.cnaeLabel}
                 onSelect={handleCnaeSelect}
@@ -375,30 +330,59 @@ export function IssuerServiceProfileDialog({
             </div>
           )}
 
+          {form.suggestionHint ? (
+            <div className="flex items-center gap-2 rounded-md border bg-accent/60 px-3 py-2 text-xs text-accent-foreground md:col-span-2">
+              <SparklesIcon className="size-3.5 shrink-0 text-primary" />
+              <span>{form.suggestionHint}</span>
+            </div>
+          ) : null}
+
           <div className="space-y-2 md:col-span-2">
-            <Label htmlFor="nbs-code">NBS (cNBS)</Label>
+            <Label htmlFor="profile-name">Nome do serviço</Label>
             <Input
-              id="nbs-code"
-              value={form.nbsCode}
-              onChange={(event) =>
-                setForm((prev) => ({
-                  ...prev,
-                  nbsCode: event.target.value.replace(/\D/g, "").slice(0, 9),
-                }))
-              }
-              placeholder="Ex.: 120018100"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={9}
+              id="profile-name"
+              value={form.name}
+              onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+              placeholder="Ex.: Consultoria empresarial ou Serviços de beleza"
+              required
             />
-            {nbsDisplay ? (
-              <p className="text-xs text-muted-foreground">Formato NBS: {nbsDisplay}</p>
-            ) : null}
-            <p className="text-xs text-muted-foreground">
-              Obrigatório para enviar informações IBS/CBS na DPS. Use o código oficial da tabela
-              NBS (9 dígitos). Para reparação de eletroeletrônicos (CNAE 9521), use{" "}
-              <strong>120018100</strong>.
-            </p>
+          </div>
+
+          <div className="md:col-span-2">
+            <AsyncCombobox
+              label="Código de serviço (LC 116 / Padrão Nacional)"
+              placeholder="Busque pelo código ou descrição do serviço"
+              value={form.nationalServiceCode}
+              displayValue={form.nationalServiceLabel}
+              searchAction={async (query) => {
+                const rows = await searchNationalServiceCodesAction({ q: query, limit: 20 });
+                return rows.map((row) => ({
+                  value: row.code,
+                  label: row.code,
+                  description: row.description,
+                }));
+              }}
+              onSelect={(option) => {
+                setForm((prev) => {
+                  const nbsFromOption = normalizeNbsCode(option.nbsCode);
+                  const keepNbs =
+                    prev.nbsCode && !isDerivedNbsCode(prev.nbsCode, option.value);
+
+                  return {
+                    ...prev,
+                    nationalServiceCode: option.value,
+                    nationalServiceLabel: option.description
+                      ? `${option.value} — ${option.description}`
+                      : option.value,
+                    nbsCode: keepNbs
+                      ? prev.nbsCode
+                      : nbsFromOption && !isDerivedNbsCode(nbsFromOption, option.value)
+                        ? nbsFromOption
+                        : resolveProfileFormNbsCode(undefined, option.value, prev.cnaeCode),
+                  };
+                });
+              }}
+            />
           </div>
 
           <div className="space-y-2">
@@ -406,160 +390,242 @@ export function IssuerServiceProfileDialog({
             <Input
               id="iss-rate"
               type="number"
-              step="0.0001"
+              step="0.01"
               min="0"
               max="100"
               value={form.issRate}
               onChange={(event) => setForm((prev) => ({ ...prev, issRate: event.target.value }))}
               required
             />
+            <p className="text-xs text-muted-foreground">
+              Alíquota de ISS da atividade no seu município (geralmente 2% a 5%).
+            </p>
           </div>
 
           {showSimplesFields ? (
             <div className="space-y-2">
               <Label htmlFor="p-tot-trib-sn">
-                % Total tributos SN (pTotTribSN)
+                Alíquota do Simples Nacional (%)
                 {requirePTotTribSn ? " *" : null}
               </Label>
               <Input
                 id="p-tot-trib-sn"
                 type="number"
-                step="0.0001"
+                step="0.01"
                 min="0"
                 max="100"
                 value={form.pTotTribSn}
-                onChange={(event) => setForm((prev) => ({ ...prev, pTotTribSn: event.target.value }))}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, pTotTribSn: event.target.value }))
+                }
                 required={requirePTotTribSn}
               />
-              {requirePTotTribSn ? (
-                <p className="text-xs text-muted-foreground">
-                  Obrigatório para ME/EPP. Informe a alíquota efetiva total de tributos do Simples
-                  (ex.: 6,00).
-                </p>
-              ) : null}
+              <p className="text-xs text-muted-foreground">
+                Alíquota efetiva aproximada do Simples (ex.: 6,00% no Anexo III). Confira no
+                último PGDAS-D se tiver dúvida.
+              </p>
             </div>
           ) : null}
 
-          <div className="space-y-2">
-            <Label htmlFor="issqn-cst">CST</Label>
-            <Select
-              value={form.issqnCst}
-              onValueChange={(value) => setForm((prev) => ({ ...prev, issqnCst: value }))}
-            >
-              <SelectTrigger id="issqn-cst">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ISSQN_CST_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="c-class-trib">Classificação tributária (cClassTrib)</Label>
-            <Input
-              id="c-class-trib"
-              value={form.cClassTrib}
-              onChange={(event) => setForm((prev) => ({ ...prev, cClassTrib: event.target.value }))}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="c-ind-op">Código indicador da operação (cIndOp)</Label>
-            <Input
-              id="c-ind-op"
-              value={form.cIndOp}
-              onChange={(event) => setForm((prev) => ({ ...prev, cIndOp: event.target.value }))}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="ind-dest">indDest</Label>
-            <Select
-              value={form.indDest}
-              onValueChange={(value) => setForm((prev) => ({ ...prev, indDest: value }))}
-            >
-              <SelectTrigger id="ind-dest">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {IND_DEST_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="fin-nfse">finNFSe</Label>
-            <Select
-              value={form.finNfse}
-              onValueChange={(value) => setForm((prev) => ({ ...prev, finNfse: value }))}
-            >
-              <SelectTrigger id="fin-nfse">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FIN_NFSE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="ind-final">indFinal</Label>
-            <Select
-              value={form.indFinal}
-              onValueChange={(value) => setForm((prev) => ({ ...prev, indFinal: value }))}
-            >
-              <SelectTrigger id="ind-final">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {IND_FINAL_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
           <div className="space-y-2 md:col-span-2">
-            <Label htmlFor="profile-description">Descrição padrão do serviço (opcional)</Label>
+            <Label htmlFor="profile-description">Descrição padrão na nota (opcional)</Label>
             <Input
               id="profile-description"
               value={form.description}
-              onChange={(event) => setForm((prev) => ({ ...prev, description: event.target.value }))}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, description: event.target.value }))
+              }
+              placeholder="Texto sugerido automaticamente ao emitir NFS-e com este perfil"
             />
           </div>
 
-          <label className="flex items-center gap-2 text-sm md:col-span-2">
-            <input
-              type="checkbox"
-              checked={form.issRetained}
-              onChange={(event) => setForm((prev) => ({ ...prev, issRetained: event.target.checked }))}
-            />
-            ISS retido pelo tomador
-          </label>
+          <div className="flex flex-wrap gap-x-6 gap-y-2 md:col-span-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.issRetained}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, issRetained: event.target.checked }))
+                }
+              />
+              ISS retido pelo tomador
+            </label>
 
-          <label className="flex items-center gap-2 text-sm md:col-span-2">
-            <input
-              type="checkbox"
-              checked={form.isDefault}
-              onChange={(event) => setForm((prev) => ({ ...prev, isDefault: event.target.checked }))}
-            />
-            Definir como tributação padrão deste emissor
-          </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.isDefault}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, isDefault: event.target.checked }))
+                }
+              />
+              Usar como tributação padrão
+            </label>
+          </div>
+
+          {/* Configurações fiscais avançadas recolhidas por padrão */}
+          <div className="rounded-lg border bg-muted/30 md:col-span-2">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+            >
+              <span>
+                Configurações fiscais avançadas (NBS, IBS/CBS e código municipal)
+                {!showAdvanced ? (
+                  <span className="ml-2 font-normal text-muted-foreground">
+                    · {form.nbsCode ? `NBS ${form.nbsCode}` : "Padrão automático"} · CST{" "}
+                    {form.issqnCst}
+                  </span>
+                ) : null}
+              </span>
+              {showAdvanced ? (
+                <ChevronUpIcon className="size-4 shrink-0" />
+              ) : (
+                <ChevronDownIcon className="size-4 shrink-0" />
+              )}
+            </button>
+
+            {showAdvanced ? (
+              <div className="grid gap-4 border-t px-4 py-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="nbs-code">NBS (cNBS)</Label>
+                  <Input
+                    id="nbs-code"
+                    value={form.nbsCode}
+                    onChange={(event) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        nbsCode: event.target.value.replace(/\D/g, "").slice(0, 9),
+                      }))
+                    }
+                    placeholder="Ex.: 122021000"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={9}
+                  />
+                  {nbsDisplay ? (
+                    <p className="text-xs text-muted-foreground">Formato: {nbsDisplay}</p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="municipal-tax-code">Código ISS municipal (cTribMun)</Label>
+                  <Input
+                    id="municipal-tax-code"
+                    value={form.municipalTaxCode}
+                    onChange={(event) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        municipalTaxCode: event.target.value.replace(/\D/g, "").slice(0, 7),
+                      }))
+                    }
+                    placeholder="Opcional"
+                    inputMode="numeric"
+                    maxLength={7}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="issqn-cst">CST ISSQN</Label>
+                  <Select
+                    value={form.issqnCst}
+                    onValueChange={(value) => setForm((prev) => ({ ...prev, issqnCst: value }))}
+                  >
+                    <SelectTrigger id="issqn-cst">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ISSQN_CST_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="c-class-trib">Classificação IBS/CBS (cClassTrib)</Label>
+                  <Input
+                    id="c-class-trib"
+                    value={form.cClassTrib}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, cClassTrib: event.target.value }))
+                    }
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="c-ind-op">Indicador de operação (cIndOp)</Label>
+                  <Input
+                    id="c-ind-op"
+                    value={form.cIndOp}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, cIndOp: event.target.value }))
+                    }
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="ind-dest">Destinatário (indDest)</Label>
+                  <Select
+                    value={form.indDest}
+                    onValueChange={(value) => setForm((prev) => ({ ...prev, indDest: value }))}
+                  >
+                    <SelectTrigger id="ind-dest">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {IND_DEST_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="fin-nfse">Finalidade (finNFSe)</Label>
+                  <Select
+                    value={form.finNfse}
+                    onValueChange={(value) => setForm((prev) => ({ ...prev, finNfse: value }))}
+                  >
+                    <SelectTrigger id="fin-nfse">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {FIN_NFSE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="ind-final">Consumidor final (indFinal)</Label>
+                  <Select
+                    value={form.indFinal}
+                    onValueChange={(value) => setForm((prev) => ({ ...prev, indFinal: value }))}
+                  >
+                    <SelectTrigger id="ind-final">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {IND_FINAL_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            ) : null}
+          </div>
 
           {message ? <p className="text-sm text-destructive md:col-span-2">{message}</p> : null}
 
@@ -568,11 +634,10 @@ export function IssuerServiceProfileDialog({
               Cancelar
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? "Salvando..." : isEditing ? "Salvar alterações" : "Adicionar"}
+              {pending ? "Salvando…" : isEditing ? "Salvar alterações" : "Adicionar tributação"}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
-    </Dialog>
   );
 }
