@@ -797,10 +797,10 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         ? undefined
         : issRate;
 
-  // No Emissor Nacional (Sefin Nacional), o envio da Inscrição Municipal (<IM>) pelo prestador
-  // é rejeitado com E0120 quando o município não possui base complementar CNC NFS-e cadastrada.
-  // Como o padrão nacional identifica o prestador unicamente pelo CNPJ, omitimos a IM da DPS.
-  const inscricaoMunicipal = undefined;
+  // Envia <IM> quando cadastrada no emissor (exigida em produção por municípios com base CNC — E0116).
+  // Se o ambiente/município rejeitar com E0120 (sem base CNC, comum em homologação), reenvia sem <IM>.
+  const inscricaoMunicipal =
+    issuer.municipalRegistration?.replace(/[^a-zA-Z0-9]/g, "").slice(0, 15) || undefined;
 
   const ibsCbs =
     layout === "nt009" && nbsCode
@@ -898,12 +898,39 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       ...(ibsCbs ? { ibsCbs } : {}),
     } as BuildDpsParams;
 
-    const nfseResult = await emitDpsWithProfile(nfseClient, buildParams, profile, {
-      issuerId: issuer.id,
-      environment: issuer.environment,
-      tribFed: taxBreakdown.tribFed,
-      unconditionalDiscount: taxBreakdown.unconditionalDiscount,
-    });
+    let nfseResult;
+    try {
+      nfseResult = await emitDpsWithProfile(nfseClient, buildParams, profile, {
+        issuerId: issuer.id,
+        environment: issuer.environment,
+        tribFed: taxBreakdown.tribFed,
+        unconditionalDiscount: taxBreakdown.unconditionalDiscount,
+      });
+    } catch (emitError) {
+      const isE0120 =
+        inscricaoMunicipal !== undefined &&
+        emitError instanceof ReceitaRejectionError &&
+        emitError.mensagens.some((item) => item.codigo === "E0120");
+
+      if (!isE0120) {
+        throw emitError;
+      }
+
+      const retryBuildParams = {
+        ...buildParams,
+        emitente: {
+          ...buildParams.emitente,
+          inscricaoMunicipal: undefined,
+        },
+      } as BuildDpsParams;
+
+      nfseResult = await emitDpsWithProfile(nfseClient, retryBuildParams, profile, {
+        issuerId: issuer.id,
+        environment: issuer.environment,
+        tribFed: taxBreakdown.tribFed,
+        unconditionalDiscount: taxBreakdown.unconditionalDiscount,
+      });
+    }
 
     await persistAuthorizedInvoice({
       companyId: ctx.companyId,
