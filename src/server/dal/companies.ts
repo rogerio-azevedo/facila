@@ -2,10 +2,12 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 
-import type { CompanyNameInput } from "@/schemas/companies";
+import type { CompanyNameInput, CompanyProfileInput } from "@/schemas/companies";
 import { slugify } from "@/lib/slugify";
 import { db, type DbTransaction } from "@/server/db";
 import { companies } from "@/server/db/schema";
+import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import { can } from "@/server/policies";
 
 function dbOrTx(tx?: DbTransaction) {
   return tx ?? db;
@@ -48,4 +50,30 @@ export async function getCompanyById(companyId: string) {
   return db.query.companies.findFirst({
     where: eq(companies.id, companyId),
   });
+}
+
+export async function updateActiveCompanyProfile(
+  input: CompanyProfileInput,
+  tx?: DbTransaction,
+) {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "companies:manage")) {
+    throw new ForbiddenError();
+  }
+
+  const [updated] = await dbOrTx(tx)
+    .update(companies)
+    .set({
+      name: input.name,
+      legalName: input.legalName,
+      document: input.document,
+      email: input.email,
+      phone: input.phone,
+      logoUrl: input.logoUrl,
+      updatedAt: new Date(),
+    })
+    .where(eq(companies.id, ctx.companyId))
+    .returning();
+
+  return updated ?? null;
 }

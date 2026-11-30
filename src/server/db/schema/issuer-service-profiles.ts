@@ -8,6 +8,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { cnaeCodes } from "./cnae-codes";
+import { financialCategories } from "./financial-categories";
 import { issuers } from "./issuers";
 import { nationalServiceCodes } from "./national-service-codes";
 
@@ -20,6 +21,10 @@ export const issuerServiceProfiles = pgTable(
       .references(() => issuers.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     description: text("description"),
+    defaultDescription: text("default_description"),
+    defaultCategoryId: uuid("default_category_id").references(() => financialCategories.id, {
+      onDelete: "set null",
+    }),
     cnaeCode: text("cnae_code")
       .notNull()
       .references(() => cnaeCodes.code, { onDelete: "restrict" }),

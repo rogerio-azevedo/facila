@@ -9,6 +9,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { bankAccounts } from "./bank-accounts";
 import { companies } from "./companies";
 import { municipalities } from "./municipalities";
 
@@ -69,6 +70,9 @@ export const issuers = pgTable(
     certificateExpiresAt: timestamp("certificate_expires_at", { mode: "date" }),
     certificateSubjectCn: text("certificate_subject_cn"),
     certificatePasswordCiphertext: text("certificate_password_ciphertext"),
+    defaultBankAccountId: uuid("default_bank_account_id").references(() => bankAccounts.id, {
+      onDelete: "set null",
+    }),
     status: issuerStatusEnum("status").notNull().default("active"),
     isDefault: boolean("is_default").notNull().default(false),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),

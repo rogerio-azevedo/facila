@@ -1,12 +1,29 @@
 import { z } from "zod";
 
-export const contractStatusSchema = z.enum(["active", "inactive", "suspended"]);
-export const readjustmentIndexSchema = z.enum(["IPCA", "IGPM", "INPC"]);
+export const contractStatusSchema = z.enum(["active", "inactive", "suspended", "ended"]);
+export const readjustmentIndexSchema = z.enum(["IPCA", "IGPM", "INPC", "FIXED"]);
+export const billingCycleSchema = z.enum([
+  "monthly",
+  "quarterly",
+  "semiannual",
+  "annual",
+  "one_time",
+]);
+export const contractPaymentMethodSchema = z.enum([
+  "pix",
+  "boleto",
+  "transfer",
+  "cash",
+  "credit_card",
+  "debit_card",
+  "other",
+]);
 
 const optionalUuid = z
   .union([z.uuid(), z.literal("")])
   .optional()
-  .transform((value) => (value === "" || value === undefined ? undefined : value));
+  .transform((value) => (value === "" || value === undefined ? undefined : value))
+  .pipe(z.uuid().optional());
 
 const optionalTriStateBoolean = z
   .union([z.boolean(), z.literal("inherit"), z.literal("true"), z.literal("false"), z.literal("")])
@@ -28,28 +45,33 @@ export const contractSchema = z
       .trim()
       .optional()
       .or(z.literal(""))
-      .transform((v) => (v === "" ? undefined : v)),
+      .transform((v) => (v === "" ? undefined : v))
+      .pipe(z.string().optional()),
     amount: z.coerce
-      .number({ error: "Valor mensal obrigatório" })
-      .positive({ error: "Valor mensal deve ser maior que zero" }),
+      .number({ error: "Valor do ciclo obrigatório" })
+      .positive({ error: "Valor deve ser maior que zero" }),
     startDate: z.coerce.date({ error: "Data de início obrigatória" }),
     endDate: z
       .union([z.coerce.date(), z.literal("")])
       .optional()
-      .transform((v) => (v === "" || v === undefined ? undefined : v)),
+      .transform((v) => (v === "" || v === undefined ? undefined : v))
+      .pipe(z.date().optional()),
     termMonths: z.coerce
       .number()
       .int()
       .min(1)
       .optional()
       .or(z.literal(""))
-      .transform((v) => (v === "" || v === undefined ? undefined : v)),
+      .transform((v) => (v === "" || v === undefined ? undefined : v))
+      .pipe(z.number().int().min(1).optional()),
     dueDay: z.coerce
       .number()
       .int()
       .min(1, { error: "Dia de vencimento entre 1 e 31" })
       .max(31, { error: "Dia de vencimento entre 1 e 31" })
       .default(10),
+    billingCycle: billingCycleSchema.default("monthly"),
+    autoRenew: z.boolean().default(true),
     readjustmentIndex: readjustmentIndexSchema.optional().or(z.literal("")),
     readjustmentMonth: z.coerce
       .number()
@@ -58,10 +80,17 @@ export const contractSchema = z
       .max(12)
       .optional()
       .or(z.literal(""))
-      .transform((v) => (v === "" || v === undefined ? undefined : v)),
+      .transform((v) => (v === "" || v === undefined ? undefined : v))
+      .pipe(z.number().int().min(1).max(12).optional()),
     status: contractStatusSchema.default("active"),
+    paymentMethod: contractPaymentMethodSchema.default("boleto"),
+    autoEmitNfse: z.boolean().default(true),
+    autoEmitBoleto: z.boolean().default(true),
     issuerId: optionalUuid,
     issuerServiceProfileId: optionalUuid,
+    bankAccountId: optionalUuid,
+    categoryId: optionalUuid,
+    costCenterId: optionalUuid,
     issRetainedOverride: optionalTriStateBoolean,
     irrfRetainedOverride: optionalTriStateBoolean,
     csrfRetainedOverride: optionalTriStateBoolean,
@@ -139,7 +168,34 @@ export const READJUSTMENT_OPTIONS = [
   { label: "IPCA", value: "IPCA" },
   { label: "IGPM", value: "IGPM" },
   { label: "INPC", value: "INPC" },
+  { label: "Fixo / Manual", value: "FIXED" },
 ] as const;
+
+export const READJUSTMENT_INDEX_LABELS: Record<
+  z.infer<typeof readjustmentIndexSchema>,
+  string
+> = {
+  IPCA: "IPCA",
+  IGPM: "IGPM",
+  INPC: "INPC",
+  FIXED: "Fixo / Manual",
+};
+
+export const BILLING_CYCLE_OPTIONS = [
+  { label: "Mensal", value: "monthly" },
+  { label: "Trimestral", value: "quarterly" },
+  { label: "Semestral", value: "semiannual" },
+  { label: "Anual", value: "annual" },
+  { label: "Cobrança única", value: "one_time" },
+] as const;
+
+export const BILLING_CYCLE_LABELS: Record<z.infer<typeof billingCycleSchema>, string> = {
+  monthly: "Mensal",
+  quarterly: "Trimestral",
+  semiannual: "Semestral",
+  annual: "Anual",
+  one_time: "Única",
+};
 
 export const READJUSTMENT_MONTH_OPTIONS = [
   { label: "Nenhum", value: "" },
@@ -161,4 +217,12 @@ export const CONTRACT_STATUS_OPTIONS = [
   { label: "Ativo", value: "active" },
   { label: "Inativo", value: "inactive" },
   { label: "Suspenso", value: "suspended" },
+  { label: "Encerrado", value: "ended" },
 ] as const;
+
+export const CONTRACT_STATUS_LABELS: Record<z.infer<typeof contractStatusSchema>, string> = {
+  active: "Ativo",
+  inactive: "Inativo",
+  suspended: "Suspenso",
+  ended: "Encerrado",
+};

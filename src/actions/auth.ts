@@ -16,6 +16,7 @@ import {
   registerSuperAdmin,
 } from "@/server/dal/users";
 import { db } from "@/server/db";
+import { seedChartOfAccountsForCompany } from "@/server/finance/seed-chart-of-accounts";
 
 export async function loginAction(
   _prevState: AuthFormState,
@@ -91,6 +92,7 @@ export async function registerAction(
       await db.transaction(async (tx) => {
         const user = await createUser(userParsed.data, tx);
         const company = await createCompany(companyParsed.data, tx);
+        await seedChartOfAccountsForCompany(company.id, tx);
         await addMember(
           {
             companyId: company.id,

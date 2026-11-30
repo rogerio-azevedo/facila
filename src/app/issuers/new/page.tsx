@@ -3,10 +3,14 @@ import Link from "next/link";
 import { IssuerForm } from "@/components/issuers/issuer-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { hasDefaultIssuer } from "@/server/dal/issuers";
 
 export default async function NewIssuerPage() {
-  const hasDefault = await hasDefaultIssuer();
+  const [hasDefault, bankAccounts] = await Promise.all([
+    hasDefaultIssuer(),
+    listBankAccountOptions(),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -19,7 +23,14 @@ export default async function NewIssuerPage() {
           </Button>
         }
       />
-      <IssuerForm mode="create" initialIssuer={{ isDefault: !hasDefault }} />
+      <IssuerForm
+        mode="create"
+        bankAccountOptions={bankAccounts.map((b) => ({
+          id: b.id,
+          label: b.bankCode ? `${b.name} (${b.bankCode})` : b.name,
+        }))}
+        initialIssuer={{ isDefault: !hasDefault }}
+      />
     </div>
   );
 }

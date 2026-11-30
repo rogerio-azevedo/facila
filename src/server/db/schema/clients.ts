@@ -1,4 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
+  boolean,
+  check,
   index,
   pgEnum,
   pgTable,
@@ -6,8 +9,11 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  varchar,
 } from "drizzle-orm/pg-core";
+import { bankAccounts } from "./bank-accounts";
 import { companies } from "./companies";
+import { issuers } from "./issuers";
 
 export const personTypeEnum = pgEnum("person_type", ["individual", "organization"]);
 
@@ -46,12 +52,30 @@ export const clients = pgTable(
     taxRegime: clientTaxRegimeEnum("tax_regime"),
     governmentEntityType: text("government_entity_type"),
     email: text("email"),
+    financialEmail: varchar("financial_email", { length: 255 }),
+    billingEmails: text("billing_emails")
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    batchBillingEnabled: boolean("batch_billing_enabled").notNull().default(true),
+    defaultPaymentMethod: varchar("default_payment_method", { length: 24 }),
+    defaultIssuerId: uuid("default_issuer_id").references(() => issuers.id, {
+      onDelete: "set null",
+    }),
+    defaultBankAccountId: uuid("default_bank_account_id").references(() => bankAccounts.id, {
+      onDelete: "set null",
+    }),
     phone: text("phone"),
+    archivedAt: timestamp("archived_at", { mode: "date", withTimezone: true }),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
   },
   (table) => [
     index("clients_company_id_idx").on(table.companyId),
     uniqueIndex("clients_company_document_idx").on(table.companyId, table.document),
+    check(
+      "clients_default_payment_method_check",
+      sql`${table.defaultPaymentMethod} IS NULL OR ${table.defaultPaymentMethod} IN ('pix', 'boleto', 'transfer', 'cash', 'credit_card', 'debit_card', 'other')`,
+    ),
   ],
 );

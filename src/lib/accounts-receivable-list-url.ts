@@ -17,6 +17,10 @@ export function buildAccountsReceivableListHref(
     search.set("status", params.status);
   }
 
+  if (params.origin) {
+    search.set("origin", params.origin);
+  }
+
   if (params.competenceMonth) {
     search.set("competenceMonth", params.competenceMonth);
   }

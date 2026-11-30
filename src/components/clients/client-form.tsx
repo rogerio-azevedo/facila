@@ -56,7 +56,26 @@ type ClientFields = {
   taxRegime: ClientTaxRegime | "";
   governmentEntityType: "1" | "2" | "3" | "4" | "";
   email: string;
+  financialEmail: string;
+  billingEmails: string;
+  batchBillingEnabled: boolean;
+  defaultPaymentMethod:
+    | "pix"
+    | "boleto"
+    | "transfer"
+    | "cash"
+    | "credit_card"
+    | "debit_card"
+    | "other"
+    | "";
+  defaultIssuerId: string;
+  defaultBankAccountId: string;
   phone: string;
+};
+
+type SelectOption = {
+  id: string;
+  label: string;
 };
 
 type AddressFields = {
@@ -73,6 +92,8 @@ type AddressFields = {
 type ClientFormProps = {
   mode: "create" | "edit";
   clientId?: string;
+  issuerOptions?: SelectOption[];
+  bankAccountOptions?: SelectOption[];
   initialClient?: Partial<ClientFields>;
   initialAddress?: Partial<AddressFields> & {
     latitude?: number;
@@ -92,6 +113,12 @@ const defaultClient: ClientFields = {
   taxRegime: "",
   governmentEntityType: "",
   email: "",
+  financialEmail: "",
+  billingEmails: "",
+  batchBillingEnabled: true,
+  defaultPaymentMethod: "",
+  defaultIssuerId: "",
+  defaultBankAccountId: "",
   phone: "",
 };
 
@@ -117,7 +144,14 @@ function formatClientDocument(
   return personType === "individual" ? formatCpf(digits) : formatCnpj(digits);
 }
 
-export function ClientForm({ mode, clientId, initialClient, initialAddress }: ClientFormProps) {
+export function ClientForm({
+  mode,
+  clientId,
+  issuerOptions = [],
+  bankAccountOptions = [],
+  initialClient,
+  initialAddress,
+}: ClientFormProps) {
   const initialPersonType = initialClient?.personType ?? defaultClient.personType;
   const [client, setClient] = useState<ClientFields>({
     ...defaultClient,
@@ -630,6 +664,125 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
               placeholder="(00) 00000-0000"
             />
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Faturamento e cobrança</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="financialEmail">E-mail financeiro principal</Label>
+            <Input
+              id="financialEmail"
+              type="email"
+              value={client.financialEmail}
+              onChange={(e) => updateClientField("financialEmail", e.target.value)}
+              placeholder="financeiro@cliente.com.br"
+            />
+            {clientErrors?.financialEmail?.map((err) => (
+              <p key={err} className="text-sm text-destructive">
+                {err}
+              </p>
+            ))}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="billingEmails">E-mails adicionais de cobrança</Label>
+            <Input
+              id="billingEmails"
+              value={client.billingEmails}
+              onChange={(e) => updateClientField("billingEmails", e.target.value)}
+              placeholder="Separe por vírgula: contas@..., fiscal@..."
+            />
+            {clientErrors?.billingEmails?.map((err) => (
+              <p key={err} className="text-sm text-destructive">
+                {err}
+              </p>
+            ))}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="defaultPaymentMethod">Forma de pagamento padrão</Label>
+            <Select
+              value={client.defaultPaymentMethod || "none"}
+              onValueChange={(v) =>
+                updateClientField(
+                  "defaultPaymentMethod",
+                  v === "none" ? "" : (v as ClientFields["defaultPaymentMethod"]),
+                )
+              }
+            >
+              <SelectTrigger id="defaultPaymentMethod">
+                <SelectValue placeholder="Padrão da empresa" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Não definida</SelectItem>
+                <SelectItem value="boleto">Boleto / Pix Inter</SelectItem>
+                <SelectItem value="pix">Pix</SelectItem>
+                <SelectItem value="transfer">Transferência</SelectItem>
+                <SelectItem value="credit_card">Cartão de crédito</SelectItem>
+                <SelectItem value="debit_card">Cartão de débito</SelectItem>
+                <SelectItem value="cash">Dinheiro</SelectItem>
+                <SelectItem value="other">Outro</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="defaultIssuerId">Emissor NFS-e padrão</Label>
+            <Select
+              value={client.defaultIssuerId || "none"}
+              onValueChange={(v) =>
+                updateClientField("defaultIssuerId", v === "none" ? "" : v)
+              }
+            >
+              <SelectTrigger id="defaultIssuerId">
+                <SelectValue placeholder="Usar padrão da empresa" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Usar padrão da empresa</SelectItem>
+                {issuerOptions.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="defaultBankAccountId">Conta bancária padrão</Label>
+            <Select
+              value={client.defaultBankAccountId || "none"}
+              onValueChange={(v) =>
+                updateClientField("defaultBankAccountId", v === "none" ? "" : v)
+              }
+            >
+              <SelectTrigger id="defaultBankAccountId">
+                <SelectValue placeholder="Usar conta padrão da empresa" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Usar conta padrão da empresa</SelectItem>
+                {bankAccountOptions.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <label className="flex items-center gap-2 self-end pb-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={client.batchBillingEnabled}
+              onChange={(e) => updateClientField("batchBillingEnabled", e.target.checked)}
+              className="size-4 rounded border-input accent-primary"
+            />
+            Participa do faturamento em lote mensal
+          </label>
         </CardContent>
       </Card>
 

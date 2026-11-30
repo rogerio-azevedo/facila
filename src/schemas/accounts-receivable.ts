@@ -1,6 +1,18 @@
 import { z } from "zod";
 
-export const accountReceivableStatusSchema = z.enum(["pending", "paid", "canceled"]);
+export const accountReceivableStatusSchema = z.enum([
+  "pending",
+  "partially_paid",
+  "paid",
+  "canceled",
+]);
+
+export const accountReceivableOriginSchema = z.enum(["batch_billing", "manual"]);
+
+export const installmentAmountModeSchema = z.enum([
+  "split_total",
+  "repeat_per_installment",
+]);
 
 export const paymentMethodSchema = z.enum([
   "pix",
@@ -12,13 +24,43 @@ export const paymentMethodSchema = z.enum([
   "other",
 ]);
 
+const optionalUuid = z
+  .union([z.uuid(), z.literal("")])
+  .optional()
+  .transform((value) => (value === "" || !value ? undefined : value))
+  .pipe(z.uuid().optional());
+
+const optionalNotes = z
+  .string()
+  .max(2000)
+  .trim()
+  .optional()
+  .or(z.literal(""))
+  .transform((value) => (value === "" ? undefined : value))
+  .pipe(z.string().optional());
+
+const optionalPaymentMethod = z
+  .union([paymentMethodSchema, z.literal("")])
+  .optional()
+  .transform((value) => (value === "" || !value ? undefined : value))
+  .pipe(paymentMethodSchema.optional());
+
+const optionalMoneyNonNeg = z
+  .union([z.coerce.number().min(0), z.literal("")])
+  .optional()
+  .transform((value) => (value === "" || value === undefined ? 0 : value))
+  .pipe(z.number().min(0));
+
+const optionalMoneyPositive = z
+  .union([z.coerce.number().positive({ error: "Valor deve ser maior que zero" }), z.literal("")])
+  .optional()
+  .transform((value) => (value === "" || value === undefined ? undefined : value))
+  .pipe(z.number().positive().optional());
+
 export const accountReceivableSchema = z
   .object({
     clientId: z.uuid({ error: "Cliente obrigatório" }),
-    contractId: z
-      .union([z.uuid(), z.literal("")])
-      .optional()
-      .transform((value) => (value === "" || !value ? undefined : value)),
+    contractId: optionalUuid,
     description: z.string().min(1, { error: "Descrição obrigatória" }).max(500).trim(),
     amount: z.coerce
       .number({ error: "Valor obrigatório" })
@@ -26,13 +68,25 @@ export const accountReceivableSchema = z
     competenceDate: z.coerce.date({ error: "Competência obrigatória" }),
     issueDate: z.coerce.date({ error: "Data de emissão obrigatória" }),
     dueDate: z.coerce.date({ error: "Data de vencimento obrigatória" }),
-    notes: z
-      .string()
-      .max(2000)
-      .trim()
-      .optional()
-      .or(z.literal(""))
-      .transform((value) => (value === "" ? undefined : value)),
+    issuerId: optionalUuid,
+    issuerServiceProfileId: optionalUuid,
+    bankAccountId: optionalUuid,
+    categoryId: optionalUuid,
+    costCenterId: optionalUuid,
+    paymentMethod: optionalPaymentMethod,
+    unconditionalDiscount: optionalMoneyNonNeg.default(0),
+    installments: z.coerce.number().int().min(1).max(36).default(1),
+    installmentAmountMode: installmentAmountModeSchema.default("split_total"),
+    notes: optionalNotes,
+  })
+  .superRefine((data, ctx) => {
+    if (data.unconditionalDiscount > data.amount) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Desconto incondicionado não pode exceder o valor do serviço",
+        path: ["unconditionalDiscount"],
+      });
+    }
   })
   .transform((data) => ({
     ...data,
@@ -48,35 +102,46 @@ export const accountReceivableSchema = z
 export type AccountReceivableInput = z.infer<typeof accountReceivableSchema>;
 
 export const accountReceivableUpdateSchema = z.object({
-  description: z.string().min(1).max(500).trim(),
-  amount: z.coerce.number().positive(),
-  dueDate: z.coerce.date(),
-  notes: z
-    .string()
-    .max(2000)
-    .trim()
-    .optional()
-    .or(z.literal(""))
-    .transform((value) => (value === "" ? undefined : value)),
+  description: z.string().min(1, { error: "Descrição obrigatória" }).max(500).trim(),
+  amount: z.coerce
+    .number({ error: "Valor obrigatório" })
+    .positive({ error: "Valor deve ser maior que zero" }),
+  dueDate: z.coerce.date({ error: "Data de vencimento obrigatória" }),
+  issuerId: optionalUuid,
+  issuerServiceProfileId: optionalUuid,
+  bankAccountId: optionalUuid,
+  categoryId: optionalUuid,
+  costCenterId: optionalUuid,
+  paymentMethod: optionalPaymentMethod,
+  unconditionalDiscount: optionalMoneyNonNeg.optional(),
+  notes: optionalNotes,
 });
 
 export type AccountReceivableUpdateInput = z.infer<typeof accountReceivableUpdateSchema>;
 
-export const markAccountReceivablePaidSchema = z.object({
+export const settleAccountReceivableSchema = z.object({
   paymentDate: z.coerce.date({ error: "Data de pagamento obrigatória" }),
   paymentMethod: paymentMethodSchema,
-  notes: z
-    .string()
-    .max(2000)
-    .trim()
-    .optional()
-    .or(z.literal(""))
-    .transform((value) => (value === "" ? undefined : value)),
+  paidAmount: optionalMoneyPositive,
+  interestAmount: optionalMoneyNonNeg.default(0),
+  fineAmount: optionalMoneyNonNeg.default(0),
+  discountAmount: optionalMoneyNonNeg.default(0),
+  bankAccountId: optionalUuid,
+  notes: optionalNotes,
 });
 
-export type MarkAccountReceivablePaidInput = z.infer<typeof markAccountReceivablePaidSchema>;
+export const markAccountReceivablePaidSchema = settleAccountReceivableSchema;
 
-const listStatusSchema = z.enum(["pending", "paid", "canceled", "overdue"]);
+export type SettleAccountReceivableInput = z.infer<typeof settleAccountReceivableSchema>;
+export type MarkAccountReceivablePaidInput = SettleAccountReceivableInput;
+
+const listStatusSchema = z.enum([
+  "pending",
+  "partially_paid",
+  "paid",
+  "canceled",
+  "overdue",
+]);
 
 export const accountReceivableListQuerySchema = z.object({
   q: z
@@ -85,6 +150,7 @@ export const accountReceivableListQuerySchema = z.object({
     .transform((value) => value?.trim() ?? ""),
   clientId: z.uuid().optional(),
   status: listStatusSchema.optional(),
+  origin: accountReceivableOriginSchema.optional(),
   competenceMonth: z
     .string()
     .regex(/^\d{4}-\d{2}$/)
@@ -111,6 +177,7 @@ export function parseAccountReceivableListQuery(
     q: get("q"),
     clientId: get("clientId"),
     status: get("status"),
+    origin: get("origin"),
     competenceMonth: get("competenceMonth"),
     page: get("page"),
     pageSize: get("pageSize"),
@@ -122,6 +189,7 @@ export type AccountReceivableFormState = {
   message?: string;
   success?: boolean;
   accountReceivableId?: string;
+  createdIds?: string[];
 };
 
 export const PAYMENT_METHOD_OPTIONS = [
@@ -136,15 +204,18 @@ export const PAYMENT_METHOD_OPTIONS = [
 
 export const ACCOUNT_RECEIVABLE_STATUS_OPTIONS = [
   { label: "Pendente", value: "pending" },
+  { label: "Parcialmente pago", value: "partially_paid" },
   { label: "Pago", value: "paid" },
-  { label: "Cancelado", value: "canceled" },
   { label: "Vencido", value: "overdue" },
+  { label: "Cancelado", value: "canceled" },
 ] as const;
 
-export const paymentMethodLabels: Record<
-  z.infer<typeof paymentMethodSchema>,
-  string
-> = {
+export const ACCOUNT_RECEIVABLE_ORIGIN_OPTIONS = [
+  { label: "Avulso", value: "manual" },
+  { label: "Lote de contratos", value: "batch_billing" },
+] as const;
+
+export const paymentMethodLabels: Record<z.infer<typeof paymentMethodSchema>, string> = {
   pix: "PIX",
   boleto: "Boleto",
   transfer: "Transferência",
@@ -159,6 +230,7 @@ export const accountReceivableStatusLabels: Record<
   string
 > = {
   pending: "Pendente",
+  partially_paid: "Parcial",
   paid: "Pago",
   canceled: "Cancelado",
 };

@@ -42,6 +42,48 @@ export const clientTaxRegimeSchema = z.enum([
 ]);
 export const governmentEntityTypeSchema = z.enum(["1", "2", "3", "4"]);
 
+export const clientPaymentMethodSchema = z.enum([
+  "pix",
+  "boleto",
+  "transfer",
+  "cash",
+  "credit_card",
+  "debit_card",
+  "other",
+]);
+
+const optionalClientEmail = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .or(z.literal(""))
+  .transform((v) => (!v ? undefined : v.toLowerCase()))
+  .pipe(z.email({ error: "E-mail inválido" }).optional());
+
+const optionalClientUuid = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .or(z.literal(""))
+  .transform((v) => (!v ? null : v))
+  .pipe(z.uuid({ error: "Identificador inválido" }).nullable());
+
+const clientBillingEmailsSchema = z.preprocess(
+  (value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+      return value
+        .split(/[,;\n]+/)
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean);
+    }
+    return [];
+  },
+  z.array(z.email({ error: "Um dos e-mails de cobrança é inválido" })).max(10),
+);
+
 export const clientSchema = z
   .object({
     name: z.string().min(1, { error: "Nome obrigatório" }).max(200).trim(),
@@ -57,13 +99,17 @@ export const clientSchema = z
     municipalRegistration: z.string().max(20).trim().optional().or(z.literal("")),
     taxRegime: clientTaxRegimeSchema.optional().or(z.literal("")),
     governmentEntityType: governmentEntityTypeSchema.optional().or(z.literal("")),
-    email: z
-      .string()
-      .trim()
+    email: optionalClientEmail,
+    financialEmail: optionalClientEmail,
+    billingEmails: clientBillingEmailsSchema.default([]),
+    batchBillingEnabled: z.boolean().default(true),
+    defaultPaymentMethod: clientPaymentMethodSchema
       .optional()
+      .nullable()
       .or(z.literal(""))
-      .transform((v) => (v === "" ? undefined : v))
-      .pipe(z.email({ error: "E-mail inválido" }).optional()),
+      .transform((v) => (!v ? null : v)),
+    defaultIssuerId: optionalClientUuid,
+    defaultBankAccountId: optionalClientUuid,
     phone: z
       .string()
       .optional()

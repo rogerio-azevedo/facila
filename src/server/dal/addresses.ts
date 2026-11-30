@@ -14,6 +14,7 @@ export type ClientPrimaryAddressSummary = {
   clientId: string;
   city: string;
   state: string;
+  codMunicipioIbge: string | null;
 };
 
 function dbOrTx(tx?: DbTransaction) {
@@ -37,6 +38,7 @@ export async function listPrimaryAddressesByClientIds(
       clientId: addresses.clientOwnerId,
       city: addresses.city,
       state: addresses.state,
+      codMunicipioIbge: addresses.codMunicipioIbge,
     })
     .from(addresses)
     .where(
@@ -50,7 +52,14 @@ export async function listPrimaryAddressesByClientIds(
 
   return rows.flatMap((row) =>
     row.clientId
-      ? [{ clientId: row.clientId, city: row.city, state: row.state }]
+      ? [
+          {
+            clientId: row.clientId,
+            city: row.city,
+            state: row.state,
+            codMunicipioIbge: row.codMunicipioIbge,
+          },
+        ]
       : [],
   );
 }

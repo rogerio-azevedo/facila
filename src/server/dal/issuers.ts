@@ -30,7 +30,10 @@ export type IssuerOption = {
   id: string;
   legalName: string;
   tradeName: string | null;
+  opSimpNac: string;
   taxRegime: "mei" | "simples_nacional" | "lucro_presumido" | "lucro_real";
+  pisCofinsRegime: "none" | "cumulativo" | "nao_cumulativo";
+  defaultBankAccountId: string | null;
   isDefault: boolean;
 };
 
@@ -145,7 +148,10 @@ export async function listIssuerOptions(): Promise<IssuerOption[]> {
       id: issuers.id,
       legalName: issuers.legalName,
       tradeName: issuers.tradeName,
+      opSimpNac: issuers.opSimpNac,
       taxRegime: issuers.taxRegime,
+      pisCofinsRegime: issuers.pisCofinsRegime,
+      defaultBankAccountId: issuers.defaultBankAccountId,
       isDefault: issuers.isDefault,
     })
     .from(issuers)
@@ -373,6 +379,7 @@ export async function createIssuer(
         dpsSeries: input.dpsSeries,
         nextDpsNumber: input.nextDpsNumber,
         environment: input.environment,
+        defaultBankAccountId: input.defaultBankAccountId ?? null,
         status: input.status,
         isDefault: shouldBeDefault,
       })
@@ -435,6 +442,7 @@ export async function updateIssuer(
         dpsSeries: input.dpsSeries,
         nextDpsNumber: input.nextDpsNumber,
         environment: input.environment,
+        defaultBankAccountId: input.defaultBankAccountId ?? null,
         status: input.status,
         isDefault: input.isDefault,
         updatedAt: new Date(),

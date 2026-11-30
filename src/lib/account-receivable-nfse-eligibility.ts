@@ -5,7 +5,7 @@ export function canEmitNfseByStatus(
   nfseStatus: AccountReceivableTableRow["nfseStatus"],
 ) {
   return (
-    status === "pending" &&
+    (status === "pending" || status === "partially_paid") &&
     (nfseStatus === "none" ||
       nfseStatus === "rejected" ||
       nfseStatus === "canceled" ||
@@ -18,7 +18,8 @@ export function canEmitNfseForAccountReceivable(row: AccountReceivableTableRow) 
 }
 
 export function getAccountReceivableRowLabel(row: AccountReceivableTableRow) {
-  const contractLabel = row.contractName ?? (row.contractId ? "Contrato removido" : "Avulso");
+  const contractLabel =
+    row.contractName ?? (row.contractId ? "Contrato removido" : row.description ?? "Avulso");
   const clientLabel = row.clientName ?? "Cliente";
 
   return `${clientLabel} · ${contractLabel}`;

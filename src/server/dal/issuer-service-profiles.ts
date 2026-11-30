@@ -19,13 +19,20 @@ export type IssuerServiceProfileOption = {
   id: string;
   issuerId: string;
   name: string;
+  defaultDescription: string | null;
+  defaultCategoryId: string | null;
   cnaeCode: string;
   nationalServiceCode: string;
   issRate: string;
   issRetained: boolean;
   irrfRetained: boolean;
+  irrfRate: string | null;
   csrfRetained: boolean;
+  pisRetainedRate: string | null;
+  cofinsRetainedRate: string | null;
+  csllRetainedRate: string | null;
   inssRetained: boolean;
+  inssRate: string | null;
   isDefault: boolean;
 };
 
@@ -37,6 +44,8 @@ function mapProfileInput(input: IssuerServiceProfileInput) {
   return {
     name: input.name,
     description: input.description,
+    defaultDescription: input.defaultDescription ?? null,
+    defaultCategoryId: input.defaultCategoryId ?? null,
     cnaeCode: input.cnaeCode,
     nationalServiceCode: input.nationalServiceCode,
     issRate: input.issRate.toFixed(4),
@@ -140,13 +149,20 @@ export async function listCompanyIssuerServiceProfileOptions(): Promise<
       id: issuerServiceProfiles.id,
       issuerId: issuerServiceProfiles.issuerId,
       name: issuerServiceProfiles.name,
+      defaultDescription: issuerServiceProfiles.defaultDescription,
+      defaultCategoryId: issuerServiceProfiles.defaultCategoryId,
       cnaeCode: issuerServiceProfiles.cnaeCode,
       nationalServiceCode: issuerServiceProfiles.nationalServiceCode,
       issRate: issuerServiceProfiles.issRate,
       issRetained: issuerServiceProfiles.issRetained,
       irrfRetained: issuerServiceProfiles.irrfRetained,
+      irrfRate: issuerServiceProfiles.irrfRate,
       csrfRetained: issuerServiceProfiles.csrfRetained,
+      pisRetainedRate: issuerServiceProfiles.pisRetainedRate,
+      cofinsRetainedRate: issuerServiceProfiles.cofinsRetainedRate,
+      csllRetainedRate: issuerServiceProfiles.csllRetainedRate,
       inssRetained: issuerServiceProfiles.inssRetained,
+      inssRate: issuerServiceProfiles.inssRate,
       isDefault: issuerServiceProfiles.isDefault,
     })
     .from(issuerServiceProfiles)

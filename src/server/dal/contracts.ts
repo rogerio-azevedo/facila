@@ -1,7 +1,8 @@
 import "server-only";
 
-import { and, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 
+import type { BillingCycle } from "@/lib/billing";
 import type { ContractInput, ContractListQuery } from "@/schemas/contracts";
 import { db, type DbTransaction } from "@/server/db";
 import { contracts } from "@/server/db/schema";
@@ -14,10 +15,14 @@ export type ContractListItem = {
   clientId: string;
   name: string;
   amount: string;
-  status: "active" | "inactive" | "suspended";
+  status: "active" | "inactive" | "suspended" | "ended";
   dueDay: number;
+  billingCycle: BillingCycle;
+  autoRenew: boolean;
+  paymentMethod: string;
   startDate: Date;
   endDate: Date | null;
+  lastReadjustedAt: Date | null;
   fileName: string | null;
   fileUploadedAt: Date | null;
 };
@@ -36,10 +41,25 @@ export type ActiveContractForBilling = {
   description: string | null;
   amount: string;
   dueDay: number;
+  billingCycle: BillingCycle;
+  autoRenew: boolean;
+  paymentMethod:
+    | "pix"
+    | "boleto"
+    | "transfer"
+    | "cash"
+    | "credit_card"
+    | "debit_card"
+    | "other";
+  autoEmitNfse: boolean;
+  autoEmitBoleto: boolean;
   startDate: Date;
   endDate: Date | null;
   issuerId: string | null;
   issuerServiceProfileId: string | null;
+  bankAccountId: string | null;
+  categoryId: string | null;
+  costCenterId: string | null;
 };
 
 export type ContractSummary = {
@@ -65,7 +85,7 @@ function dbOrTx(tx?: DbTransaction) {
 }
 
 function buildListWhere(companyId: string, query: ContractListQuery) {
-  const conditions = [eq(contracts.companyId, companyId)];
+  const conditions = [eq(contracts.companyId, companyId), isNull(contracts.archivedAt)];
 
   if (query.status) {
     conditions.push(eq(contracts.status, query.status));
@@ -87,6 +107,66 @@ function buildListWhere(companyId: string, query: ContractListQuery) {
   return and(...conditions);
 }
 
+const contractListSelect = {
+  id: contracts.id,
+  clientId: contracts.clientId,
+  name: contracts.name,
+  amount: contracts.amount,
+  status: contracts.status,
+  dueDay: contracts.dueDay,
+  billingCycle: contracts.billingCycle,
+  autoRenew: contracts.autoRenew,
+  paymentMethod: contracts.paymentMethod,
+  startDate: contracts.startDate,
+  endDate: contracts.endDate,
+  lastReadjustedAt: contracts.lastReadjustedAt,
+  fileName: contracts.fileName,
+  fileUploadedAt: contracts.fileUploadedAt,
+};
+
+function mapContractListRow(
+  row: Omit<ContractListItem, "billingCycle"> & { billingCycle: string },
+): ContractListItem {
+  return {
+    ...row,
+    billingCycle: row.billingCycle as BillingCycle,
+  };
+}
+
+const contractBillingSelect = {
+  id: contracts.id,
+  clientId: contracts.clientId,
+  name: contracts.name,
+  description: contracts.description,
+  amount: contracts.amount,
+  dueDay: contracts.dueDay,
+  billingCycle: contracts.billingCycle,
+  autoRenew: contracts.autoRenew,
+  paymentMethod: contracts.paymentMethod,
+  autoEmitNfse: contracts.autoEmitNfse,
+  autoEmitBoleto: contracts.autoEmitBoleto,
+  startDate: contracts.startDate,
+  endDate: contracts.endDate,
+  issuerId: contracts.issuerId,
+  issuerServiceProfileId: contracts.issuerServiceProfileId,
+  bankAccountId: contracts.bankAccountId,
+  categoryId: contracts.categoryId,
+  costCenterId: contracts.costCenterId,
+};
+
+function mapContractBillingRow(
+  row: Omit<ActiveContractForBilling, "billingCycle" | "paymentMethod"> & {
+    billingCycle: string;
+    paymentMethod: string;
+  },
+): ActiveContractForBilling {
+  return {
+    ...row,
+    billingCycle: row.billingCycle as BillingCycle,
+    paymentMethod: row.paymentMethod as ActiveContractForBilling["paymentMethod"],
+  };
+}
+
 export async function listContracts(query: ContractListQuery): Promise<ContractListResult> {
   const ctx = await requireCompanyContext();
   if (!can(ctx, "contracts:read")) {
@@ -99,18 +179,7 @@ export async function listContracts(query: ContractListQuery): Promise<ContractL
   const [countRow, rows] = await Promise.all([
     db.select({ total: count() }).from(contracts).where(where),
     db
-      .select({
-        id: contracts.id,
-        clientId: contracts.clientId,
-        name: contracts.name,
-        amount: contracts.amount,
-        status: contracts.status,
-        dueDay: contracts.dueDay,
-        startDate: contracts.startDate,
-        endDate: contracts.endDate,
-        fileName: contracts.fileName,
-        fileUploadedAt: contracts.fileUploadedAt,
-      })
+      .select(contractListSelect)
       .from(contracts)
       .where(where)
       .orderBy(desc(contracts.createdAt))
@@ -119,7 +188,7 @@ export async function listContracts(query: ContractListQuery): Promise<ContractL
   ]);
 
   return {
-    items: rows,
+    items: rows.map(mapContractListRow),
     total: countRow[0]?.total ?? 0,
   };
 }
@@ -135,22 +204,19 @@ export async function listContractsByClientId(clientId: string): Promise<Contrac
     return [];
   }
 
-  return db
-    .select({
-      id: contracts.id,
-      clientId: contracts.clientId,
-      name: contracts.name,
-      amount: contracts.amount,
-      status: contracts.status,
-      dueDay: contracts.dueDay,
-      startDate: contracts.startDate,
-      endDate: contracts.endDate,
-      fileName: contracts.fileName,
-      fileUploadedAt: contracts.fileUploadedAt,
-    })
+  const rows = await db
+    .select(contractListSelect)
     .from(contracts)
-    .where(and(eq(contracts.companyId, ctx.companyId), eq(contracts.clientId, clientId)))
+    .where(
+      and(
+        eq(contracts.companyId, ctx.companyId),
+        eq(contracts.clientId, clientId),
+        isNull(contracts.archivedAt),
+      ),
+    )
     .orderBy(desc(contracts.createdAt));
+
+  return rows.map(mapContractListRow);
 }
 
 export async function listActiveContractStatsByClientIds(
@@ -176,6 +242,7 @@ export async function listActiveContractStatsByClientIds(
       and(
         eq(contracts.companyId, ctx.companyId),
         eq(contracts.status, "active"),
+        isNull(contracts.archivedAt),
         inArray(contracts.clientId, clientIds),
       ),
     )
@@ -194,22 +261,19 @@ export async function listActiveContractsForBilling(): Promise<ActiveContractFor
     throw new ForbiddenError();
   }
 
-  return db
-    .select({
-      id: contracts.id,
-      clientId: contracts.clientId,
-      name: contracts.name,
-      description: contracts.description,
-      amount: contracts.amount,
-      dueDay: contracts.dueDay,
-      startDate: contracts.startDate,
-      endDate: contracts.endDate,
-      issuerId: contracts.issuerId,
-      issuerServiceProfileId: contracts.issuerServiceProfileId,
-    })
+  const rows = await db
+    .select(contractBillingSelect)
     .from(contracts)
-    .where(and(eq(contracts.companyId, ctx.companyId), eq(contracts.status, "active")))
+    .where(
+      and(
+        eq(contracts.companyId, ctx.companyId),
+        eq(contracts.status, "active"),
+        isNull(contracts.archivedAt),
+      ),
+    )
     .orderBy(contracts.name);
+
+  return rows.map(mapContractBillingRow);
 }
 
 export async function listContractOptions(): Promise<ActiveContractForBilling[]> {
@@ -218,22 +282,13 @@ export async function listContractOptions(): Promise<ActiveContractForBilling[]>
     throw new ForbiddenError();
   }
 
-  return db
-    .select({
-      id: contracts.id,
-      clientId: contracts.clientId,
-      name: contracts.name,
-      description: contracts.description,
-      amount: contracts.amount,
-      dueDay: contracts.dueDay,
-      startDate: contracts.startDate,
-      endDate: contracts.endDate,
-      issuerId: contracts.issuerId,
-      issuerServiceProfileId: contracts.issuerServiceProfileId,
-    })
+  const rows = await db
+    .select(contractBillingSelect)
     .from(contracts)
-    .where(eq(contracts.companyId, ctx.companyId))
+    .where(and(eq(contracts.companyId, ctx.companyId), isNull(contracts.archivedAt)))
     .orderBy(contracts.name);
+
+  return rows.map(mapContractBillingRow);
 }
 
 export async function listContractSummariesByIds(
@@ -254,9 +309,7 @@ export async function listContractSummariesByIds(
       name: contracts.name,
     })
     .from(contracts)
-    .where(
-      and(eq(contracts.companyId, ctx.companyId), inArray(contracts.id, contractIds)),
-    );
+    .where(and(eq(contracts.companyId, ctx.companyId), inArray(contracts.id, contractIds)));
 }
 
 export async function listContractIdsByNameSearch(query: string): Promise<string[]> {
@@ -273,9 +326,7 @@ export async function listContractIdsByNameSearch(query: string): Promise<string
   const rows = await db
     .select({ id: contracts.id })
     .from(contracts)
-    .where(
-      and(eq(contracts.companyId, ctx.companyId), ilike(contracts.name, `%${trimmed}%`)),
-    );
+    .where(and(eq(contracts.companyId, ctx.companyId), ilike(contracts.name, `%${trimmed}%`)));
 
   return rows.map((row) => row.id);
 }
@@ -287,7 +338,11 @@ export async function getContractById(contractId: string): Promise<ContractRecor
   }
 
   const row = await db.query.contracts.findFirst({
-    where: and(eq(contracts.id, contractId), eq(contracts.companyId, ctx.companyId)),
+    where: and(
+      eq(contracts.id, contractId),
+      eq(contracts.companyId, ctx.companyId),
+      isNull(contracts.archivedAt),
+    ),
   });
 
   return row ?? null;
@@ -321,11 +376,19 @@ export async function createContract(
       endDate: input.endDate,
       termMonths: input.termMonths,
       dueDay: input.dueDay,
+      billingCycle: input.billingCycle,
+      autoRenew: input.autoRenew,
       readjustmentIndex: input.readjustmentIndex,
       readjustmentMonth: input.readjustmentMonth,
       status: input.status,
+      paymentMethod: input.paymentMethod,
+      autoEmitNfse: input.autoEmitNfse,
+      autoEmitBoleto: input.autoEmitBoleto,
       issuerId: input.issuerId ?? null,
       issuerServiceProfileId: input.issuerServiceProfileId ?? null,
+      bankAccountId: input.bankAccountId ?? null,
+      categoryId: input.categoryId ?? null,
+      costCenterId: input.costCenterId ?? null,
       issRetainedOverride: input.issRetainedOverride ?? null,
       irrfRetainedOverride: input.irrfRetainedOverride ?? null,
       csrfRetainedOverride: input.csrfRetainedOverride ?? null,
@@ -364,15 +427,48 @@ export async function updateContract(
       endDate: input.endDate,
       termMonths: input.termMonths,
       dueDay: input.dueDay,
+      billingCycle: input.billingCycle,
+      autoRenew: input.autoRenew,
       readjustmentIndex: input.readjustmentIndex,
       readjustmentMonth: input.readjustmentMonth,
       status: input.status,
+      paymentMethod: input.paymentMethod,
+      autoEmitNfse: input.autoEmitNfse,
+      autoEmitBoleto: input.autoEmitBoleto,
       issuerId: input.issuerId ?? null,
       issuerServiceProfileId: input.issuerServiceProfileId ?? null,
+      bankAccountId: input.bankAccountId ?? null,
+      categoryId: input.categoryId ?? null,
+      costCenterId: input.costCenterId ?? null,
       issRetainedOverride: input.issRetainedOverride ?? null,
       irrfRetainedOverride: input.irrfRetainedOverride ?? null,
       csrfRetainedOverride: input.csrfRetainedOverride ?? null,
       inssRetainedOverride: input.inssRetainedOverride ?? null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contracts.id, contractId), eq(contracts.companyId, ctx.companyId)))
+    .returning();
+
+  return row ?? null;
+}
+
+export async function updateContractAmountAfterReadjustment(
+  contractId: string,
+  data: { amount: string; lastReadjustedAt: Date },
+  tx?: DbTransaction,
+): Promise<ContractRecord | null> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "contracts:manage")) {
+    throw new ForbiddenError();
+  }
+
+  const database = dbOrTx(tx);
+
+  const [row] = await database
+    .update(contracts)
+    .set({
+      amount: data.amount,
+      lastReadjustedAt: data.lastReadjustedAt,
       updatedAt: new Date(),
     })
     .where(and(eq(contracts.id, contractId), eq(contracts.companyId, ctx.companyId)))

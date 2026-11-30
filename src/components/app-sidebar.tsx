@@ -1,25 +1,30 @@
 "use client";
 
 import {
+  BarChart3Icon,
   Building2Icon,
   ChevronUpIcon,
   FactoryIcon,
-  LayersIcon,
-  ReceiptIcon,
   FileTextIcon,
+  LandmarkIcon,
+  LayersIcon,
   LayoutDashboardIcon,
   LogOutIcon,
+  ReceiptIcon,
   ReceiptTextIcon,
   ShieldCheckIcon,
+  SlidersHorizontalIcon,
+  TruckIcon,
   UserCogIcon,
   UsersIcon,
+  WalletIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { logoutAction } from "@/actions/auth";
-import { FacilaLogo, FacilaSymbol } from "@/components/brand/facila-logo";
 import { stopActAsCompanyAction } from "@/actions/companies";
+import { FacilaLogo, FacilaSymbol } from "@/components/brand/facila-logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -35,6 +40,7 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -46,57 +52,116 @@ import {
 
 import type { AppShellContext, AppShellUser } from "./app-shell";
 
+const companyNavigationGroups = [
+  {
+    label: "Visão Geral",
+    items: [
+      {
+        href: "/dashboard",
+        label: "Dashboard",
+        icon: LayoutDashboardIcon,
+      },
+    ],
+  },
+  {
+    label: "Comercial",
+    items: [
+      {
+        href: "/clients",
+        label: "Clientes",
+        icon: UsersIcon,
+      },
+      {
+        href: "/contracts",
+        label: "Contratos",
+        icon: FileTextIcon,
+      },
+      {
+        href: "/billing",
+        label: "Faturamento",
+        icon: LayersIcon,
+      },
+    ],
+  },
+  {
+    label: "Financeiro",
+    items: [
+      {
+        href: "/accounts-receivable",
+        label: "Contas a receber",
+        icon: ReceiptIcon,
+      },
+      {
+        href: "/accounts-payable",
+        label: "Contas a pagar",
+        icon: WalletIcon,
+      },
+      {
+        href: "/banking",
+        label: "Tesouraria & Bancos",
+        icon: LandmarkIcon,
+      },
+      {
+        href: "/reports",
+        label: "Relatórios & DRE",
+        icon: BarChart3Icon,
+      },
+      {
+        href: "/suppliers",
+        label: "Fornecedores",
+        icon: TruckIcon,
+      },
+    ],
+  },
+  {
+    label: "Fiscal",
+    items: [
+      {
+        href: "/service-invoices",
+        label: "Notas Fiscais",
+        icon: ReceiptTextIcon,
+      },
+      {
+        href: "/issuers",
+        label: "Emissores",
+        icon: FactoryIcon,
+      },
+    ],
+  },
+  {
+    label: "Configurações",
+    items: [
+      {
+        href: "/finance/settings",
+        label: "Financeiro & Empresa",
+        icon: SlidersHorizontalIcon,
+      },
+      {
+        href: "/users",
+        label: "Usuários",
+        icon: UserCogIcon,
+      },
+    ],
+  },
+] as const;
+
+const platformNavigationGroups = [
+  {
+    label: "Plataforma",
+    items: [
+      {
+        href: "/platform/companies",
+        label: "Empresas",
+        icon: Building2Icon,
+      },
+    ],
+  },
+] as const;
+
 const navigation = {
-  company: [
-    {
-      href: "/dashboard",
-      label: "Dashboard",
-      icon: LayoutDashboardIcon,
-    },
-    {
-      href: "/clients",
-      label: "Clientes",
-      icon: UsersIcon,
-    },
-    {
-      href: "/contracts",
-      label: "Contratos",
-      icon: FileTextIcon,
-    },
-    {
-      href: "/issuers",
-      label: "Emissores",
-      icon: FactoryIcon,
-    },
-    {
-      href: "/accounts-receivable",
-      label: "Contas a receber",
-      icon: ReceiptIcon,
-    },
-    {
-      href: "/service-invoices",
-      label: "Notas Fiscais",
-      icon: ReceiptTextIcon,
-    },
-    {
-      href: "/billing",
-      label: "Faturamento",
-      icon: LayersIcon,
-    },
-    {
-      href: "/users",
-      label: "Usuários",
-      icon: UserCogIcon,
-    },
-  ],
-  platform: [
-    {
-      href: "/platform/companies",
-      label: "Empresas",
-      icon: Building2Icon,
-    },
-  ],
-} as const;
+  company: companyNavigationGroups.flatMap((group) => [...group.items]),
+  platform: platformNavigationGroups.flatMap((group) => [...group.items]),
+};
 
 export function getNavigationItem(area: AppShellContext["kind"], pathname: string) {
   return navigation[area].find(
@@ -124,8 +189,9 @@ type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
 export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
   const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
-  const items = navigation[context.kind];
-  const homeHref = items[0].href;
+  const groups =
+    context.kind === "company" ? companyNavigationGroups : platformNavigationGroups;
+  const homeHref = groups[0].items[0].href;
   const isActingAs = context.kind === "company" && context.isActingAs;
 
   function closeMobileNavigation() {
@@ -160,46 +226,51 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
 
       <SidebarContent>
         <nav aria-label="Navegação principal">
-          <SidebarGroup className="pt-3">
-            <SidebarGroupContent>
-              <SidebarMenu className="gap-1">
-                {items.map((item) => {
-                  const isActive =
-                    pathname === item.href || pathname.startsWith(`${item.href}/`);
+          {groups.map((group) => (
+            <SidebarGroup key={group.label} className="py-1.5">
+              <SidebarGroupLabel className="px-3 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/50">
+                {group.label}
+              </SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu className="gap-0.5">
+                  {group.items.map((item) => {
+                    const isActive =
+                      pathname === item.href || pathname.startsWith(`${item.href}/`);
 
-                  return (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive}
-                        tooltip={item.label}
-                        className="h-10 gap-3 px-3 text-[13px] data-active:bg-sidebar-accent data-active:text-sidebar-primary data-active:shadow-[inset_3px_0_0_var(--sidebar-primary)] group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0! group-data-[collapsible=icon]:data-active:shadow-none"
-                      >
-                        <Link
-                          href={item.href}
-                          aria-current={isActive ? "page" : undefined}
-                          onClick={closeMobileNavigation}
+                    return (
+                      <SidebarMenuItem key={item.href}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={isActive}
+                          tooltip={item.label}
+                          className="h-9 gap-3 px-3 text-[13px] data-active:bg-sidebar-accent data-active:text-sidebar-primary data-active:shadow-[inset_3px_0_0_var(--sidebar-primary)] group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0! group-data-[collapsible=icon]:data-active:shadow-none"
                         >
-                          <item.icon aria-hidden="true" />
-                          <span className="group-data-[collapsible=icon]:sr-only">
-                            {item.label}
-                          </span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+                          <Link
+                            href={item.href}
+                            aria-current={isActive ? "page" : undefined}
+                            onClick={closeMobileNavigation}
+                          >
+                            <item.icon aria-hidden="true" />
+                            <span className="group-data-[collapsible=icon]:sr-only">
+                              {item.label}
+                            </span>
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ))}
         </nav>
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border px-2 py-2.5">
         {isActingAs ? (
           <>
-            <div className="flex items-center gap-2 px-2 text-xs font-medium text-amber-700 group-data-[collapsible=icon]:hidden">
-              <span className="size-2 rounded-full bg-amber-500" aria-hidden="true" />
+            <div className="flex items-center gap-2 px-2 text-xs font-medium text-warning group-data-[collapsible=icon]:hidden">
+              <span className="size-2 rounded-full bg-warning" aria-hidden="true" />
               Modo suporte ativo
             </div>
             <SidebarMenu>
@@ -208,7 +279,7 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
                   <SidebarMenuButton
                     asChild
                     tooltip="Sair do modo suporte"
-                    className="h-10 text-amber-800 hover:bg-amber-50 hover:text-amber-900 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0!"
+                    className="h-10 text-warning hover:bg-warning-soft hover:text-warning group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0!"
                   >
                     <button type="submit">
                       <ShieldCheckIcon aria-hidden="true" />
@@ -249,7 +320,7 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
                 >
                   <Avatar className="size-8 rounded-md" size="default">
                     {user.image ? <AvatarImage src={user.image} alt="" /> : null}
-                    <AvatarFallback className="rounded-md bg-navy text-xs font-semibold text-white">
+                    <AvatarFallback className="rounded-md bg-navy text-xs font-semibold text-primary-foreground">
                       {getInitials(user.name)}
                     </AvatarFallback>
                   </Avatar>

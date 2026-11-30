@@ -12,7 +12,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { buildAccountsReceivableListHref } from "@/lib/accounts-receivable-list-url";
-import type { AccountReceivableListQuery } from "@/schemas/accounts-receivable";
+import {
+  ACCOUNT_RECEIVABLE_ORIGIN_OPTIONS,
+  ACCOUNT_RECEIVABLE_STATUS_OPTIONS,
+  type AccountReceivableListQuery,
+} from "@/schemas/accounts-receivable";
 
 type AccountsReceivableFiltersProps = {
   query: AccountReceivableListQuery;
@@ -43,13 +47,13 @@ export function AccountsReceivableFilters({ query }: AccountsReceivableFiltersPr
   }, [search, query, router]);
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 md:flex-row md:items-center md:flex-wrap">
+    <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 md:flex-row md:flex-wrap md:items-center">
       <Input
         type="search"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        placeholder="Buscar por contrato"
-        className="md:max-w-md"
+        placeholder="Buscar por descrição ou contrato"
+        className="md:max-w-sm"
       />
 
       <Input
@@ -64,7 +68,7 @@ export function AccountsReceivableFilters({ query }: AccountsReceivableFiltersPr
             }),
           );
         }}
-        className="md:w-[180px]"
+        className="md:w-[175px]"
       />
 
       <Select
@@ -89,10 +93,41 @@ export function AccountsReceivableFilters({ query }: AccountsReceivableFiltersPr
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">Todos os status</SelectItem>
-          <SelectItem value="pending">Pendente</SelectItem>
-          <SelectItem value="overdue">Vencido</SelectItem>
-          <SelectItem value="paid">Pago</SelectItem>
-          <SelectItem value="canceled">Cancelado</SelectItem>
+          {ACCOUNT_RECEIVABLE_STATUS_OPTIONS.map((opt) => (
+            <SelectItem key={opt.value} value={opt.value}>
+              {opt.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      <Select
+        value={query.origin ?? "all"}
+        onValueChange={(value) => {
+          const origin =
+            value === "all"
+              ? undefined
+              : (value as AccountReceivableListQuery["origin"]);
+
+          router.replace(
+            buildAccountsReceivableListHref({
+              ...query,
+              origin,
+              page: 1,
+            }),
+          );
+        }}
+      >
+        <SelectTrigger className="w-full md:w-[175px]">
+          <SelectValue placeholder="Origem" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">Todas as origens</SelectItem>
+          {ACCOUNT_RECEIVABLE_ORIGIN_OPTIONS.map((opt) => (
+            <SelectItem key={opt.value} value={opt.value}>
+              {opt.label}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
     </div>

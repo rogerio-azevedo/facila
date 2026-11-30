@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { formatCnpj } from "@/lib/format-document";
 import { getPrimaryAddressForIssuer } from "@/server/dal/addresses";
+import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listIssuerServiceProfiles } from "@/server/dal/issuer-service-profiles";
 import { getIssuerById } from "@/server/dal/issuers";
 
@@ -24,9 +25,10 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
     notFound();
   }
 
-  const [address, profiles] = await Promise.all([
+  const [address, profiles, bankAccounts] = await Promise.all([
     getPrimaryAddressForIssuer(id),
     listIssuerServiceProfiles(id),
+    listBankAccountOptions(),
   ]);
 
   return (
@@ -58,7 +60,14 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
         requirePTotTribSn={issuer.opSimpNac === "3"}
       />
 
-      <IssuerForm mode="edit" issuerId={issuer.id} initialIssuer={{
+      <IssuerForm
+        mode="edit"
+        issuerId={issuer.id}
+        bankAccountOptions={bankAccounts.map((b) => ({
+          id: b.id,
+          label: b.bankCode ? `${b.name} (${b.bankCode})` : b.name,
+        }))}
+        initialIssuer={{
           legalName: issuer.legalName,
           tradeName: issuer.tradeName ?? "",
           cnpj: issuer.cnpj,
@@ -78,6 +87,7 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
           dpsSeries: issuer.dpsSeries,
           nextDpsNumber: String(issuer.nextDpsNumber),
           environment: issuer.environment,
+          defaultBankAccountId: issuer.defaultBankAccountId ?? "",
           status: issuer.status,
           isDefault: issuer.isDefault,
         }}

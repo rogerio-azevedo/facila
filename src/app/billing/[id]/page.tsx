@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { BillingPipelineSteps } from "@/components/billing/billing-pipeline-steps";
 import { BillingRunNfsePanel } from "@/components/billing/billing-run-nfse-panel";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -59,16 +60,34 @@ export default async function BillingRunDetailPage({ params }: BillingRunDetailP
       id: item.id,
       contractId: item.contractId,
       contractName: contractNameById.get(item.contractId) ?? "Contrato removido",
-      clientName: accountReceivable ? (clientNameById.get(accountReceivable.clientId) ?? "-") : "-",
+      clientName: accountReceivable
+        ? (clientNameById.get(accountReceivable.clientId) ?? "-")
+        : "-",
       accountReceivableId: item.accountReceivableId,
       amount: item.amount,
       dueDate: item.dueDate,
       status: item.status,
+      receivableStatus: accountReceivable?.status ?? null,
+      paidAmount: accountReceivable?.paidAmount ?? null,
       nfseStatus: accountReceivable?.nfseStatus ?? null,
+      boletoProvider: accountReceivable?.boletoProvider ?? null,
+      nossoNumero: accountReceivable?.nossoNumero ?? null,
+      billingDocumentsSentAt: accountReceivable?.billingDocumentsSentAt ?? null,
       skipReason: item.skipReason,
       errorMessage: item.errorMessage,
     };
   });
+
+  const openGenerated = items.filter(
+    (item) =>
+      item.status === "generated" &&
+      (item.receivableStatus === "pending" || item.receivableStatus === "partially_paid"),
+  );
+  const allNfseDone =
+    openGenerated.length > 0 && openGenerated.every((i) => i.nfseStatus === "authorized");
+  const allBoletosDone =
+    openGenerated.length > 0 && openGenerated.every((i) => Boolean(i.nossoNumero));
+  const activeStep: 2 | 3 | 4 = allNfseDone && allBoletosDone ? 4 : allNfseDone ? 3 : 2;
 
   return (
     <div className="space-y-4">
@@ -87,12 +106,15 @@ export default async function BillingRunDetailPage({ params }: BillingRunDetailP
         }
       />
 
+      <BillingPipelineSteps activeStep={activeStep} />
+
       <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
         <p>Executado em: {formatDate(billingRun.completedAt ?? billingRun.createdAt)}</p>
         <p>
           Gerados: {billingRun.generatedCount} · Ignorados: {billingRun.skippedCount} · Erros:{" "}
           {billingRun.errorCount}
         </p>
+        {billingRun.notes ? <p className="mt-1 text-foreground">Obs.: {billingRun.notes}</p> : null}
       </div>
 
       <BillingRunNfsePanel items={items} />

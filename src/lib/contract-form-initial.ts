@@ -1,3 +1,4 @@
+import type { BillingCycle } from "@/lib/billing";
 import { toDateInputValue } from "@/lib/format-currency";
 
 export type TriStateOverride = "inherit" | "true" | "false";
@@ -17,11 +18,19 @@ export type ContractFormInitial = {
   endDate: string;
   termMonths: string;
   dueDay: string;
+  billingCycle: BillingCycle;
+  autoRenew: boolean;
   readjustmentIndex: string;
   readjustmentMonth: string;
-  status: "active" | "inactive" | "suspended";
+  status: "active" | "inactive" | "suspended" | "ended";
+  paymentMethod: "pix" | "boleto" | "transfer" | "cash" | "credit_card" | "debit_card" | "other";
+  autoEmitNfse: boolean;
+  autoEmitBoleto: boolean;
   issuerId: string;
   issuerServiceProfileId: string;
+  bankAccountId: string;
+  categoryId: string;
+  costCenterId: string;
   issRetainedOverride: TriStateOverride;
   irrfRetainedOverride: TriStateOverride;
   csrfRetainedOverride: TriStateOverride;
@@ -37,11 +46,19 @@ export function buildContractFormInitial(contract: {
   endDate: Date | null;
   termMonths: number | null;
   dueDay: number;
-  readjustmentIndex: "IPCA" | "IGPM" | "INPC" | null;
+  billingCycle?: string | null;
+  autoRenew?: boolean | null;
+  readjustmentIndex: "IPCA" | "IGPM" | "INPC" | "FIXED" | null;
   readjustmentMonth: number | null;
-  status: "active" | "inactive" | "suspended";
+  status: "active" | "inactive" | "suspended" | "ended";
+  paymentMethod?: string | null;
+  autoEmitNfse?: boolean | null;
+  autoEmitBoleto?: boolean | null;
   issuerId?: string | null;
   issuerServiceProfileId?: string | null;
+  bankAccountId?: string | null;
+  categoryId?: string | null;
+  costCenterId?: string | null;
   issRetainedOverride?: boolean | null;
   irrfRetainedOverride?: boolean | null;
   csrfRetainedOverride?: boolean | null;
@@ -56,11 +73,20 @@ export function buildContractFormInitial(contract: {
     endDate: toDateInputValue(contract.endDate),
     termMonths: contract.termMonths ? String(contract.termMonths) : "",
     dueDay: String(contract.dueDay),
+    billingCycle: (contract.billingCycle as BillingCycle | undefined) ?? "monthly",
+    autoRenew: contract.autoRenew ?? true,
     readjustmentIndex: contract.readjustmentIndex ?? "",
     readjustmentMonth: contract.readjustmentMonth ? String(contract.readjustmentMonth) : "",
     status: contract.status,
+    paymentMethod:
+      (contract.paymentMethod as ContractFormInitial["paymentMethod"] | undefined) ?? "boleto",
+    autoEmitNfse: contract.autoEmitNfse ?? true,
+    autoEmitBoleto: contract.autoEmitBoleto ?? true,
     issuerId: contract.issuerId ?? "",
     issuerServiceProfileId: contract.issuerServiceProfileId ?? "",
+    bankAccountId: contract.bankAccountId ?? "",
+    categoryId: contract.categoryId ?? "",
+    costCenterId: contract.costCenterId ?? "",
     issRetainedOverride: toTriState(contract.issRetainedOverride),
     irrfRetainedOverride: toTriState(contract.irrfRetainedOverride),
     csrfRetainedOverride: toTriState(contract.csrfRetainedOverride),

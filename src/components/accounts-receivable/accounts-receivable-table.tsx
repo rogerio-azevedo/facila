@@ -11,11 +11,11 @@ import {
 } from "@/components/ui/table";
 import { formatCompetenceMonth, isOverdue } from "@/lib/billing";
 import { formatCurrency, formatDate } from "@/lib/format-currency";
-import { accountReceivableNfseStatusLabels } from "@/schemas/service-invoices";
 import {
   accountReceivableStatusLabels,
   paymentMethodLabels,
 } from "@/schemas/accounts-receivable";
+import { accountReceivableNfseStatusLabels } from "@/schemas/service-invoices";
 
 export type AccountReceivableTableRow = {
   id: string;
@@ -23,10 +23,15 @@ export type AccountReceivableTableRow = {
   clientName?: string;
   contractId: string | null;
   contractName?: string | null;
+  description?: string;
+  origin?: "batch_billing" | "manual";
+  installmentNumber?: number | null;
+  installmentTotal?: number | null;
   amount: string;
+  paidAmount?: string | null;
   competenceDate: Date;
   dueDate: Date;
-  status: "pending" | "paid" | "canceled";
+  status: "pending" | "partially_paid" | "paid" | "canceled";
   paymentDate: Date | null;
   paymentMethod:
     | "pix"
@@ -51,12 +56,36 @@ type AccountsReceivableTableProps = {
   someSelected?: boolean;
 };
 
-function getDisplayStatus(row: AccountReceivableTableRow) {
+function getStatusBadge(row: AccountReceivableTableRow) {
   if (isOverdue(row.status, row.dueDate)) {
-    return "Vencido";
+    return {
+      label: row.status === "partially_paid" ? "Vencido (Parcial)" : "Vencido",
+      className: "bg-destructive/10 text-destructive",
+    };
   }
 
-  return accountReceivableStatusLabels[row.status];
+  switch (row.status) {
+    case "paid":
+      return {
+        label: accountReceivableStatusLabels.paid,
+        className: "bg-success-soft text-success",
+      };
+    case "partially_paid":
+      return {
+        label: accountReceivableStatusLabels.partially_paid,
+        className: "bg-warning-soft text-warning",
+      };
+    case "canceled":
+      return {
+        label: accountReceivableStatusLabels.canceled,
+        className: "bg-muted text-muted-foreground",
+      };
+    default:
+      return {
+        label: accountReceivableStatusLabels.pending,
+        className: "bg-primary/10 text-primary",
+      };
+  }
 }
 
 function getContractLabel(row: AccountReceivableTableRow) {
@@ -93,6 +122,7 @@ export function AccountsReceivableTable({
                 {rows.length > 0 ? (
                   <input
                     type="checkbox"
+                    className="size-4 accent-primary"
                     checked={allSelected}
                     ref={(element) => {
                       if (element) {
@@ -111,7 +141,7 @@ export function AccountsReceivableTable({
               </TableHead>
             ) : null}
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Contrato
+              Origem / Descrição
             </TableHead>
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Competência
@@ -144,43 +174,76 @@ export function AccountsReceivableTable({
               </TableCell>
             </TableRow>
           ) : (
-            rows.map((row) => (
-              <TableRow key={row.id}>
-                {selectable ? (
+            rows.map((row) => {
+              const badge = getStatusBadge(row);
+              const originLabel = getContractLabel(row);
+
+              return (
+                <TableRow key={row.id}>
+                  {selectable ? (
+                    <TableCell className="py-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        checked={selectedIds?.has(row.id) ?? false}
+                        onChange={(event) => onToggleSelection?.(row.id, event.target.checked)}
+                        aria-label={`Selecionar ${originLabel}`}
+                      />
+                    </TableCell>
+                  ) : null}
+                  {showClient ? (
+                    <TableCell className="py-2">{row.clientName ?? "-"}</TableCell>
+                  ) : null}
                   <TableCell className="py-2">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds?.has(row.id) ?? false}
-                      onChange={(event) => onToggleSelection?.(row.id, event.target.checked)}
-                      aria-label={`Selecionar ${getContractLabel(row)}`}
-                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium">{originLabel}</span>
+                      {row.installmentNumber && row.installmentTotal ? (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          {row.installmentNumber}/{row.installmentTotal}
+                        </span>
+                      ) : null}
+                    </div>
+                    {row.description && row.description !== originLabel ? (
+                      <p className="max-w-[260px] truncate text-xs text-muted-foreground">
+                        {row.description}
+                      </p>
+                    ) : null}
                   </TableCell>
-                ) : null}
-                {showClient ? (
-                  <TableCell className="py-2">{row.clientName ?? "-"}</TableCell>
-                ) : null}
-                <TableCell className="py-2 font-medium">{getContractLabel(row)}</TableCell>
-                <TableCell className="py-2">
-                  {formatCompetenceMonth(row.competenceDate)}
-                </TableCell>
-                <TableCell className="py-2">{formatDate(row.dueDate)}</TableCell>
-                <TableCell className="py-2">{formatCurrency(row.amount)}</TableCell>
-                <TableCell className="py-2">{getDisplayStatus(row)}</TableCell>
-                <TableCell className="py-2">
-                  {accountReceivableNfseStatusLabels[row.nfseStatus]}
-                </TableCell>
-                <TableCell className="py-2">
-                  {row.paymentMethod
-                    ? `${paymentMethodLabels[row.paymentMethod]} (${formatDate(row.paymentDate)})`
-                    : "-"}
-                </TableCell>
-                <TableCell className="py-2 text-right">
-                  <Button asChild size="sm">
-                    <Link href={`/accounts-receivable/${row.id}`}>Abrir</Link>
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))
+                  <TableCell className="py-2">
+                    {formatCompetenceMonth(row.competenceDate)}
+                  </TableCell>
+                  <TableCell className="py-2">{formatDate(row.dueDate)}</TableCell>
+                  <TableCell className="py-2 tabular-nums">
+                    <div>{formatCurrency(row.amount)}</div>
+                    {row.status === "partially_paid" && row.paidAmount ? (
+                      <div className="text-xs text-muted-foreground">
+                        Pago {formatCurrency(row.paidAmount)}
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="py-2">
+                    <span
+                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}
+                    >
+                      {badge.label}
+                    </span>
+                  </TableCell>
+                  <TableCell className="py-2 text-sm">
+                    {accountReceivableNfseStatusLabels[row.nfseStatus]}
+                  </TableCell>
+                  <TableCell className="py-2 text-sm">
+                    {row.paymentMethod
+                      ? `${paymentMethodLabels[row.paymentMethod]}${row.paymentDate ? ` (${formatDate(row.paymentDate)})` : ""}`
+                      : "-"}
+                  </TableCell>
+                  <TableCell className="py-2 text-right">
+                    <Button asChild size="sm">
+                      <Link href={`/accounts-receivable/${row.id}`}>Abrir</Link>
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })
           )}
         </TableBody>
       </Table>

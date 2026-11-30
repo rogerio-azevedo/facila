@@ -33,6 +33,20 @@ export const issuerServiceProfileSchema = z
   .object({
     name: z.string().min(1, { error: "Nome obrigatório" }).max(120).trim(),
     description: z.string().max(500).trim().optional().or(z.literal("")),
+    defaultDescription: z
+      .string()
+      .trim()
+      .optional()
+      .or(z.literal(""))
+      .transform((v) => (!v ? undefined : v))
+      .pipe(z.string().max(1000).optional()),
+    defaultCategoryId: z
+      .string()
+      .trim()
+      .optional()
+      .or(z.literal(""))
+      .transform((v) => (!v ? undefined : v))
+      .pipe(z.uuid({ error: "Categoria inválida" }).optional()),
     cnaeCode: z
       .string()
       .min(1, { error: "CNAE obrigatório" })

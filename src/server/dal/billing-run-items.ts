@@ -1,6 +1,6 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { BillingRunItemInput } from "@/schemas/billing-run-items";
 import { db, type DbTransaction } from "@/server/db";
@@ -23,7 +23,10 @@ export async function listBillingRunItemsByRunId(
   }
 
   return db.query.billingRunItems.findMany({
-    where: eq(billingRunItems.billingRunId, billingRunId),
+    where: and(
+      eq(billingRunItems.billingRunId, billingRunId),
+      eq(billingRunItems.companyId, ctx.companyId),
+    ),
   });
 }
 
@@ -41,6 +44,7 @@ export async function createBillingRunItem(
   const [row] = await database
     .insert(billingRunItems)
     .values({
+      companyId: ctx.companyId,
       billingRunId: input.billingRunId,
       contractId: input.contractId,
       status: input.status,
@@ -52,7 +56,7 @@ export async function createBillingRunItem(
     })
     .returning();
 
-  return row;
+  return row!;
 }
 
 export async function createBillingRunItems(
@@ -74,6 +78,7 @@ export async function createBillingRunItems(
     .insert(billingRunItems)
     .values(
       inputs.map((input) => ({
+        companyId: ctx.companyId,
         billingRunId: input.billingRunId,
         contractId: input.contractId,
         status: input.status,

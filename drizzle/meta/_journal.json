@@ -64,6 +64,48 @@
       "when": 1796065000000,
       "tag": "0008_tax_regimes_withholdings_ibs_cbs",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796070000000,
+      "tag": "0009_finance_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796075000000,
+      "tag": "0010_contracts_receivables_billing_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796080000000,
+      "tag": "0011_accounts_payable",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796085000000,
+      "tag": "0012_bank_transactions_and_webhooks",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796090000000,
+      "tag": "0013_bank_reconciliation_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796095000000,
+      "tag": "0014_billing_communications",
+      "breakpoints": true
     }
   ]
 }

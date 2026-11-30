@@ -25,7 +25,11 @@ export async function generateBatchBillingAction(
     };
   }
 
-  const preview = await getBatchBillingPreview(parsed.data.competenceMonth);
+  const preview = await getBatchBillingPreview(parsed.data.competenceMonth, {
+    dueDay: parsed.data.dueDay,
+    onlyBatchEnabledClients: parsed.data.onlyBatchEnabledClients,
+  });
+
   const selectedIds = new Set(parsed.data.contractIds ?? []);
 
   const readyItems = preview.items.filter((item) => {
@@ -61,13 +65,14 @@ export async function generateBatchBillingAction(
     const run = await createBillingRun(
       {
         competenceDate,
-        status: "completed",
+        status: "processing",
         createdByUserId: ctx.userId,
         eligibleCount: readyItems.length,
         generatedCount: 0,
         skippedCount: 0,
         errorCount: 0,
         totalAmount: "0",
+        notes: parsed.data.notes,
         completedAt: undefined,
       },
       tx,
@@ -92,14 +97,19 @@ export async function generateBatchBillingAction(
           {
             clientId: item.clientId,
             contractId: item.contractId,
+            billingRunId: run.id,
+            origin: "batch_billing",
             description: item.contractDescription ?? item.contractName,
             amount: Number(item.amount),
             competenceDate,
             issueDate: todayUtc,
             dueDate,
-            billingRunId: run.id,
             issuerId: item.issuerId,
             issuerServiceProfileId: item.issuerServiceProfileId,
+            bankAccountId: item.bankAccountId,
+            categoryId: item.categoryId,
+            costCenterId: item.costCenterId,
+            paymentMethod: item.paymentMethod,
             notes: undefined,
           },
           tx,
@@ -122,8 +132,7 @@ export async function generateBatchBillingAction(
           billingRunId: run.id,
           contractId: item.contractId,
           status: "error",
-          errorMessage:
-            error instanceof Error ? error.message : "Erro ao gerar título",
+          errorMessage: error instanceof Error ? error.message : "Erro ao gerar título",
           amount: item.amount,
           dueDate,
         });
@@ -132,7 +141,12 @@ export async function generateBatchBillingAction(
 
     await createBillingRunItems(runItems, tx);
 
-    const finalStatus = errorCount > 0 ? "partial_failed" : "completed";
+    const finalStatus =
+      generatedCount === 0 && errorCount > 0
+        ? "failed"
+        : errorCount > 0
+          ? "partial_failed"
+          : "completed";
 
     await updateBillingRunCounts(
       run.id,

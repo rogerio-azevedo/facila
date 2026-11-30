@@ -73,6 +73,7 @@ import {
 import { buildIbsCbsFromProfileNt009 } from "@/server/nfse/build-ibs-cbs";
 import { eq } from "drizzle-orm";
 import type { IssuerServiceProfileRecord } from "@/server/dal/issuer-service-profiles";
+import { cancelLinkedInterBoletoForAccount } from "@/server/inter/boleto";
 import { emitDpsWithProfile } from "@/server/nfse/emit-dps-with-profile";
 
 function mapOpSimpNac(value: string): OpcaoSimplesNacional {
@@ -1121,7 +1122,20 @@ export async function cancelServiceInvoice(input: {
       .where(eq(accountsReceivable.id, invoice.accountReceivableId));
   });
 
-  return { success: true as const };
+  // Cancelamento coordenado: se houver boleto Inter vinculado em aberto, cancela no banco
+  let boletoNotice: string | undefined;
+  try {
+    const boletoCancel = await cancelLinkedInterBoletoForAccount(
+      invoice.companyId,
+      invoice.accountReceivableId,
+    );
+    boletoNotice = boletoCancel.notice;
+  } catch {
+    boletoNotice =
+      "A NFS-e foi cancelada, mas houve falha ao cancelar automaticamente a cobrança Inter vinculada.";
+  }
+
+  return { success: true as const, boletoNotice };
 }
 
 export async function updateIssuerProductionEnvironment(issuerId: string) {

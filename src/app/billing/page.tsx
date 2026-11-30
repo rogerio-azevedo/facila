@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { Plus } from "lucide-react";
 
 import { BatchBillingPanel } from "@/components/billing/batch-billing-panel";
+import { BillingPipelineSteps } from "@/components/billing/billing-pipeline-steps";
 import { BillingRunsHistory } from "@/components/billing/billing-runs-history";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -19,29 +21,56 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
       ? params.competenceMonth
       : formatCompetenceMonth(new Date());
 
+  const parsedDueDay =
+    typeof params.dueDay === "string" && /^\d{1,2}$/.test(params.dueDay)
+      ? Number(params.dueDay)
+      : undefined;
+  const dueDay =
+    parsedDueDay && parsedDueDay >= 1 && parsedDueDay <= 31 ? parsedDueDay : undefined;
+
+  const onlyBatchEnabledClients = params.onlyBatchEnabled !== "false";
+
   const [preview, runs] = await Promise.all([
-    getBatchBillingPreview(competenceMonth),
+    getBatchBillingPreview(competenceMonth, {
+      dueDay,
+      onlyBatchEnabledClients,
+    }),
     listBillingRuns(10),
   ]);
 
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Faturamento em lote"
-        description="Gere contas a receber mensais a partir dos contratos ativos."
+        title="Central de faturamento em lote"
+        description="Gere cobranças de contratos respeitando ciclos, vigência, renovação automática e validações pré-voo."
         actions={
-          <Button variant="outline" asChild>
-            <Link href="/accounts-receivable">Contas a receber</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <Link href="/accounts-receivable">Contas a receber</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/accounts-receivable/new">
+                <Plus className="mr-1.5 size-4" />
+                Faturamento avulso
+              </Link>
+            </Button>
+          </div>
         }
       />
 
+      <BillingPipelineSteps activeStep={1} />
+
       <BatchBillingPanel
+        key={`${competenceMonth}-${dueDay ?? "all"}-${onlyBatchEnabledClients}`}
         initialCompetenceMonth={competenceMonth}
+        initialDueDay={dueDay}
+        initialOnlyBatchEnabled={onlyBatchEnabledClients}
+        availableDueDays={preview.availableDueDays}
         initialPreview={{
           items: preview.items,
           readyCount: preview.readyCount,
           readyTotalAmount: preview.readyTotalAmount,
+          warningCount: preview.warningCount,
         }}
       />
 

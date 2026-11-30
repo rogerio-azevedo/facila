@@ -91,6 +91,7 @@ type IssuerFields = {
   dpsSeries: string;
   nextDpsNumber: string;
   environment: "homologacao" | "producao";
+  defaultBankAccountId: string;
   status: "active" | "inactive";
   isDefault: boolean;
 };
@@ -117,6 +118,7 @@ type CnaeSelection = {
 type IssuerFormProps = {
   mode: "create" | "edit";
   issuerId?: string;
+  bankAccountOptions?: Array<{ id: string; label: string }>;
   initialIssuer?: Partial<IssuerFields>;
   initialAddress?: Partial<AddressFields> & { latitude?: number; longitude?: number };
   initialCnaes?: Array<{ code: string; label: string; isPrimary: boolean }>;
@@ -143,6 +145,7 @@ const defaultIssuer: IssuerFields = {
   dpsSeries: "1",
   nextDpsNumber: "1",
   environment: "homologacao",
+  defaultBankAccountId: "",
   status: "active",
   isDefault: false,
 };
@@ -200,6 +203,7 @@ function draftProfileFromPublicCnae(item: PublicCnpjCnae): ProfileFormState {
 export function IssuerForm({
   mode,
   issuerId,
+  bankAccountOptions = [],
   initialIssuer,
   initialAddress,
   initialCnaes = [],
@@ -598,6 +602,7 @@ export function IssuerForm({
         dpsSeries: issuer.dpsSeries,
         nextDpsNumber: issuer.nextDpsNumber.trim() === "" ? 1 : issuer.nextDpsNumber,
         environment: issuer.environment,
+        defaultBankAccountId: issuer.defaultBankAccountId || null,
         status: issuer.status,
         isDefault: issuer.isDefault,
       };
@@ -916,6 +921,27 @@ export function IssuerForm({
               <SelectContent>
                 <SelectItem value="active">Ativo</SelectItem>
                 <SelectItem value="inactive">Inativo</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="defaultBankAccountId">Conta bancária padrão</Label>
+            <Select
+              value={issuer.defaultBankAccountId || "none"}
+              onValueChange={(value) =>
+                updateIssuerField("defaultBankAccountId", value === "none" ? "" : value)
+              }
+            >
+              <SelectTrigger id="defaultBankAccountId">
+                <SelectValue placeholder="Usar conta padrão da empresa" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Usar conta padrão da empresa</SelectItem>
+                {bankAccountOptions.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

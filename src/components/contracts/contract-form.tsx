@@ -23,12 +23,17 @@ import {
 } from "@/components/ui/select";
 import { uploadContractPdf } from "@/lib/contract-file-upload";
 import type { ContractFormInitial, TriStateOverride } from "@/lib/contract-form-initial";
+import { PAYMENT_METHOD_OPTIONS } from "@/schemas/accounts-receivable";
 import {
+  BILLING_CYCLE_OPTIONS,
   CONTRACT_STATUS_OPTIONS,
   READJUSTMENT_MONTH_OPTIONS,
   READJUSTMENT_OPTIONS,
   type ContractFormState,
 } from "@/schemas/contracts";
+import type { BankAccountOption } from "@/server/dal/bank-accounts";
+import type { CostCenterOption } from "@/server/dal/cost-centers";
+import type { FinancialCategoryOption } from "@/server/dal/financial-categories";
 import type { IssuerServiceProfileOption } from "@/server/dal/issuer-service-profiles";
 import type { IssuerOption } from "@/server/dal/issuers";
 
@@ -45,6 +50,9 @@ type ContractFormProps = {
   clients: ClientOption[];
   issuers?: IssuerOption[];
   serviceProfiles?: IssuerServiceProfileOption[];
+  bankAccounts?: BankAccountOption[];
+  incomeCategories?: FinancialCategoryOption[];
+  costCenters?: CostCenterOption[];
   initial?: Partial<ContractFormValues>;
   fileMeta?: {
     fileName: string | null;
@@ -68,11 +76,19 @@ const defaultValues: ContractFormValues = {
   endDate: "",
   termMonths: "",
   dueDay: "10",
+  billingCycle: "monthly",
+  autoRenew: true,
   readjustmentIndex: "",
   readjustmentMonth: "",
   status: "active",
+  paymentMethod: "boleto",
+  autoEmitNfse: true,
+  autoEmitBoleto: true,
   issuerId: "",
   issuerServiceProfileId: "",
+  bankAccountId: "",
+  categoryId: "",
+  costCenterId: "",
   issRetainedOverride: "inherit",
   irrfRetainedOverride: "inherit",
   csrfRetainedOverride: "inherit",
@@ -85,6 +101,9 @@ export function ContractForm({
   clients,
   issuers = [],
   serviceProfiles = [],
+  bankAccounts = [],
+  incomeCategories = [],
+  costCenters = [],
   initial,
   fileMeta,
   initialUploadError,
@@ -106,7 +125,10 @@ export function ContractForm({
     ? serviceProfiles.filter((profile) => profile.issuerId === effectiveIssuerId)
     : serviceProfiles;
 
-  const updateField = <K extends keyof ContractFormValues>(key: K, value: ContractFormValues[K]) => {
+  const updateField = <K extends keyof ContractFormValues>(
+    key: K,
+    value: ContractFormValues[K],
+  ) => {
     setValues((current) => ({ ...current, [key]: value }));
   };
 
@@ -144,11 +166,19 @@ export function ContractForm({
         endDate: values.endDate,
         termMonths: values.termMonths,
         dueDay: values.dueDay,
+        billingCycle: values.billingCycle,
+        autoRenew: values.autoRenew,
         readjustmentIndex: values.readjustmentIndex,
         readjustmentMonth: values.readjustmentMonth,
         status: values.status,
+        paymentMethod: values.paymentMethod,
+        autoEmitNfse: values.autoEmitNfse,
+        autoEmitBoleto: values.autoEmitBoleto,
         issuerId: values.issuerId,
         issuerServiceProfileId: values.issuerServiceProfileId,
+        bankAccountId: values.bankAccountId,
+        categoryId: values.categoryId,
+        costCenterId: values.costCenterId,
         issRetainedOverride: values.issRetainedOverride,
         irrfRetainedOverride: values.irrfRetainedOverride,
         csrfRetainedOverride: values.csrfRetainedOverride,
@@ -184,6 +214,9 @@ export function ContractForm({
 
       const result = await updateContractAction(contractId!, payload);
       setState(result);
+      if (result.success) {
+        router.refresh();
+      }
     });
   };
 
@@ -257,9 +290,9 @@ export function ContractForm({
             </p>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2">
-              <Label htmlFor="amount">Valor mensal (R$)</Label>
+              <Label htmlFor="amount">Valor do ciclo (R$)</Label>
               <Input
                 id="amount"
                 type="number"
@@ -272,6 +305,27 @@ export function ContractForm({
               {state.errors?.amount ? (
                 <p className="text-sm text-destructive">{state.errors.amount[0]}</p>
               ) : null}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="billingCycle">Ciclo de cobrança</Label>
+              <Select
+                value={values.billingCycle}
+                onValueChange={(value) =>
+                  updateField("billingCycle", value as ContractFormValues["billingCycle"])
+                }
+              >
+                <SelectTrigger id="billingCycle" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {BILLING_CYCLE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-2">
@@ -319,6 +373,16 @@ export function ContractForm({
               ) : null}
             </div>
           </div>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={values.autoRenew}
+              onChange={(event) => updateField("autoRenew", event.target.checked)}
+            />
+            <span>Renovação automática após a data de fim da vigência</span>
+          </label>
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
@@ -396,6 +460,131 @@ export function ContractForm({
                 </SelectContent>
               </Select>
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Configuração financeira e cobrança</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="paymentMethod">Forma de pagamento padrão</Label>
+              <Select
+                value={values.paymentMethod}
+                onValueChange={(value) =>
+                  updateField("paymentMethod", value as ContractFormValues["paymentMethod"])
+                }
+              >
+                <SelectTrigger id="paymentMethod" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_METHOD_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="bankAccountId">Conta bancária</Label>
+              <Select
+                value={values.bankAccountId || "__default__"}
+                onValueChange={(value) =>
+                  updateField("bankAccountId", value === "__default__" ? "" : value)
+                }
+              >
+                <SelectTrigger id="bankAccountId" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__default__">
+                    Herdar (cliente / emissor / conta padrão)
+                  </SelectItem>
+                  {bankAccounts.map((bank) => (
+                    <SelectItem key={bank.id} value={bank.id}>
+                      {bank.name}
+                      {bank.bankName ? ` · ${bank.bankName}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="categoryId">Categoria DRE (Receita)</Label>
+              <Select
+                value={values.categoryId || "__default__"}
+                onValueChange={(value) =>
+                  updateField("categoryId", value === "__default__" ? "" : value)
+                }
+              >
+                <SelectTrigger id="categoryId" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__default__">Herdar padrão da empresa</SelectItem>
+                  {incomeCategories.map((cat) => (
+                    <SelectItem key={cat.id} value={cat.id}>
+                      {cat.code ? `${cat.code} · ` : ""}
+                      {cat.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="costCenterId">Centro de custo</Label>
+              <Select
+                value={values.costCenterId || "__none__"}
+                onValueChange={(value) =>
+                  updateField("costCenterId", value === "__none__" ? "" : value)
+                }
+              >
+                <SelectTrigger id="costCenterId" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Nenhum</SelectItem>
+                  {costCenters.map((cc) => (
+                    <SelectItem key={cc.id} value={cc.id}>
+                      {cc.code ? `${cc.code} · ` : ""}
+                      {cc.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-6 pt-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={values.autoEmitNfse}
+                onChange={(event) => updateField("autoEmitNfse", event.target.checked)}
+              />
+              <span>Emitir NFS-e no faturamento em lote</span>
+            </label>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={values.autoEmitBoleto}
+                onChange={(event) => updateField("autoEmitBoleto", event.target.checked)}
+              />
+              <span>Gerar boleto / Pix no faturamento em lote</span>
+            </label>
           </div>
         </CardContent>
       </Card>
@@ -574,16 +763,18 @@ export function ContractForm({
       ) : null}
 
       {state.success ? (
-        <p className="text-sm text-green-700">Contrato salvo com sucesso.</p>
+        <p className="text-sm text-success">Contrato salvo com sucesso.</p>
       ) : null}
 
-      {uploadError ? (
-        <p className="text-sm text-destructive">{uploadError}</p>
-      ) : null}
+      {uploadError ? <p className="text-sm text-destructive">{uploadError}</p> : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={isPending || isDeleting}>
-          {isPending ? "Salvando..." : mode === "create" ? "Criar contrato" : "Salvar alterações"}
+          {isPending
+            ? "Salvando..."
+            : mode === "create"
+              ? "Criar contrato"
+              : "Salvar alterações"}
         </Button>
 
         <Button variant="outline" asChild>

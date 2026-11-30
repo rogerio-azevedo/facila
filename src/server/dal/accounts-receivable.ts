@@ -1,13 +1,13 @@
 import "server-only";
 
-import { and, count, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import crypto from "node:crypto";
+import { and, count, desc, eq, ilike, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 
-import { parseCompetenceMonth } from "@/lib/billing";
+import { computeSettlementOutcome, parseCompetenceMonth } from "@/lib/billing";
 import type {
-  AccountReceivableInput,
   AccountReceivableListQuery,
   AccountReceivableUpdateInput,
-  MarkAccountReceivablePaidInput,
+  SettleAccountReceivableInput,
 } from "@/schemas/accounts-receivable";
 import { db, type DbTransaction } from "@/server/db";
 import { accountsReceivable } from "@/server/db/schema";
@@ -20,12 +20,21 @@ export type AccountReceivableListItem = {
   id: string;
   clientId: string;
   contractId: string | null;
+  origin: "batch_billing" | "manual";
+  installmentNumber: number | null;
+  installmentTotal: number | null;
   description: string;
   amount: string;
+  paidAmount: string | null;
+  interestAmount: string;
+  fineAmount: string;
+  discountAmount: string;
+  unconditionalDiscount: string;
+  withheldTotal: string | null;
   competenceDate: Date;
   issueDate: Date;
   dueDate: Date;
-  status: "pending" | "paid" | "canceled";
+  status: "pending" | "partially_paid" | "paid" | "canceled";
   paymentDate: Date | null;
   paymentMethod:
     | "pix"
@@ -36,13 +45,28 @@ export type AccountReceivableListItem = {
     | "debit_card"
     | "other"
     | null;
+  bankAccountId: string | null;
+  categoryId: string | null;
+  costCenterId: string | null;
   nfseStatus: "none" | "pending" | "authorized" | "rejected" | "error" | "canceled";
   activeServiceInvoiceId: string | null;
+  boletoProvider: string | null;
+  nossoNumero: string | null;
+  billingDocumentsSentAt: Date | null;
+};
+
+export type AccountReceivableKpiSummary = {
+  totalAmount: number;
+  paidAmount: number;
+  pendingAmount: number;
+  overdueAmount: number;
+  overdueCount: number;
 };
 
 export type AccountReceivableListResult = {
   items: AccountReceivableListItem[];
   total: number;
+  summary: AccountReceivableKpiSummary;
 };
 
 export type AccountReceivableRecord = typeof accountsReceivable.$inferSelect;
@@ -51,19 +75,99 @@ export type AccountReceivableSummary = {
   id: string;
   clientId: string;
   amount: string;
+  paidAmount: string | null;
+  status: "pending" | "partially_paid" | "paid" | "canceled";
+  dueDate: Date;
   competenceDate: Date;
   description: string;
+  origin: string;
   nfseStatus: AccountReceivableListItem["nfseStatus"];
+  boletoProvider: string | null;
+  nossoNumero: string | null;
+  billingDocumentsSentAt: Date | null;
 };
 
-export type CreateAccountReceivableInput = AccountReceivableInput & {
-  billingRunId?: string;
+export type CreateAccountReceivableInput = {
+  clientId: string;
+  contractId?: string | null;
+  billingRunId?: string | null;
+  origin?: "batch_billing" | "manual";
+  installmentNumber?: number | null;
+  installmentTotal?: number | null;
+  description: string;
+  amount: number;
+  competenceDate: Date;
+  issueDate: Date;
+  dueDate: Date;
   issuerId?: string | null;
   issuerServiceProfileId?: string | null;
+  bankAccountId?: string | null;
+  categoryId?: string | null;
+  costCenterId?: string | null;
+  paymentMethod?:
+    | "pix"
+    | "boleto"
+    | "transfer"
+    | "cash"
+    | "credit_card"
+    | "debit_card"
+    | "other"
+    | null;
+  unconditionalDiscount?: number;
+  notes?: string | null;
 };
 
 function dbOrTx(tx?: DbTransaction) {
   return tx ?? db;
+}
+
+function generatePublicPaymentToken(): string {
+  return crypto.randomBytes(24).toString("base64url");
+}
+
+const listSelect = {
+  id: accountsReceivable.id,
+  clientId: accountsReceivable.clientId,
+  contractId: accountsReceivable.contractId,
+  origin: accountsReceivable.origin,
+  installmentNumber: accountsReceivable.installmentNumber,
+  installmentTotal: accountsReceivable.installmentTotal,
+  description: accountsReceivable.description,
+  amount: accountsReceivable.amount,
+  paidAmount: accountsReceivable.paidAmount,
+  interestAmount: accountsReceivable.interestAmount,
+  fineAmount: accountsReceivable.fineAmount,
+  discountAmount: accountsReceivable.discountAmount,
+  unconditionalDiscount: accountsReceivable.unconditionalDiscount,
+  withheldTotal: accountsReceivable.withheldTotal,
+  competenceDate: accountsReceivable.competenceDate,
+  issueDate: accountsReceivable.issueDate,
+  dueDate: accountsReceivable.dueDate,
+  status: accountsReceivable.status,
+  paymentDate: accountsReceivable.paymentDate,
+  paymentMethod: accountsReceivable.paymentMethod,
+  bankAccountId: accountsReceivable.bankAccountId,
+  categoryId: accountsReceivable.categoryId,
+  costCenterId: accountsReceivable.costCenterId,
+  nfseStatus: accountsReceivable.nfseStatus,
+  activeServiceInvoiceId: accountsReceivable.activeServiceInvoiceId,
+  boletoProvider: accountsReceivable.boletoProvider,
+  nossoNumero: accountsReceivable.nossoNumero,
+  billingDocumentsSentAt: accountsReceivable.billingDocumentsSentAt,
+};
+
+function mapListRow(
+  row: Omit<AccountReceivableListItem, "origin"> & { origin: string },
+): AccountReceivableListItem {
+  return {
+    ...row,
+    origin: row.origin === "batch_billing" ? "batch_billing" : "manual",
+  };
+}
+
+function getTodayUtc(): Date {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
 function buildListWhere(
@@ -71,10 +175,17 @@ function buildListWhere(
   query: AccountReceivableListQuery,
   contractIds?: string[],
 ) {
-  const conditions = [eq(accountsReceivable.companyId, companyId)];
+  const conditions = [
+    eq(accountsReceivable.companyId, companyId),
+    isNull(accountsReceivable.archivedAt),
+  ];
 
   if (query.clientId) {
     conditions.push(eq(accountsReceivable.clientId, query.clientId));
+  }
+
+  if (query.origin) {
+    conditions.push(eq(accountsReceivable.origin, query.origin));
   }
 
   if (query.competenceMonth) {
@@ -83,18 +194,29 @@ function buildListWhere(
   }
 
   if (query.status === "overdue") {
-    const today = new Date();
-    const todayUtc = new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
+    const todayUtc = getTodayUtc();
+    conditions.push(
+      or(
+        eq(accountsReceivable.status, "pending"),
+        eq(accountsReceivable.status, "partially_paid"),
+      )!,
     );
-    conditions.push(eq(accountsReceivable.status, "pending"));
     conditions.push(lt(accountsReceivable.dueDate, todayUtc));
   } else if (query.status) {
     conditions.push(eq(accountsReceivable.status, query.status));
   }
 
-  if (contractIds) {
+  if (contractIds && query.q) {
+    conditions.push(
+      or(
+        ilike(accountsReceivable.description, `%${query.q}%`),
+        contractIds.length > 0 ? inArray(accountsReceivable.contractId, contractIds) : undefined,
+      )!,
+    );
+  } else if (contractIds) {
     conditions.push(inArray(accountsReceivable.contractId, contractIds));
+  } else if (query.q) {
+    conditions.push(ilike(accountsReceivable.description, `%${query.q}%`));
   }
 
   return and(...conditions);
@@ -109,41 +231,43 @@ export async function listAccountsReceivable(
     throw new ForbiddenError();
   }
 
-  if (options?.contractIds && options.contractIds.length === 0) {
-    return { items: [], total: 0 };
-  }
-
   const where = buildListWhere(ctx.companyId, query, options?.contractIds);
   const offset = (query.page - 1) * query.pageSize;
+  const todayStr = getTodayUtc().toISOString().slice(0, 10);
 
-  const [countRow, rows] = await Promise.all([
-    db.select({ total: count() }).from(accountsReceivable).where(where),
+  const [summaryRows, rows] = await Promise.all([
     db
       .select({
-        id: accountsReceivable.id,
-        clientId: accountsReceivable.clientId,
-        contractId: accountsReceivable.contractId,
-        description: accountsReceivable.description,
-        amount: accountsReceivable.amount,
-        competenceDate: accountsReceivable.competenceDate,
-        issueDate: accountsReceivable.issueDate,
-        dueDate: accountsReceivable.dueDate,
-        status: accountsReceivable.status,
-        paymentDate: accountsReceivable.paymentDate,
-        paymentMethod: accountsReceivable.paymentMethod,
-        nfseStatus: accountsReceivable.nfseStatus,
-        activeServiceInvoiceId: accountsReceivable.activeServiceInvoiceId,
+        total: count(),
+        totalAmount: sql<string>`coalesce(sum(case when ${accountsReceivable.status} <> 'canceled' then ${accountsReceivable.amount} else 0 end), 0)::text`,
+        paidAmount: sql<string>`coalesce(sum(case when ${accountsReceivable.status} in ('paid', 'partially_paid') then coalesce(${accountsReceivable.paidAmount}, ${accountsReceivable.amount}) else 0 end), 0)::text`,
+        pendingAmount: sql<string>`coalesce(sum(case when ${accountsReceivable.status} in ('pending', 'partially_paid') then greatest(${accountsReceivable.amount} - coalesce(${accountsReceivable.paidAmount}, 0), 0) else 0 end), 0)::text`,
+        overdueAmount: sql<string>`coalesce(sum(case when ${accountsReceivable.status} in ('pending', 'partially_paid') and ${accountsReceivable.dueDate} < ${todayStr}::date then greatest(${accountsReceivable.amount} - coalesce(${accountsReceivable.paidAmount}, 0), 0) else 0 end), 0)::text`,
+        overdueCount: sql<number>`count(*) filter (where ${accountsReceivable.status} in ('pending', 'partially_paid') and ${accountsReceivable.dueDate} < ${todayStr}::date)::int`,
       })
       .from(accountsReceivable)
+      .where(where),
+    db
+      .select(listSelect)
+      .from(accountsReceivable)
       .where(where)
-      .orderBy(desc(accountsReceivable.competenceDate), desc(accountsReceivable.createdAt))
+      .orderBy(desc(accountsReceivable.dueDate), desc(accountsReceivable.createdAt))
       .limit(query.pageSize)
       .offset(offset),
   ]);
 
+  const s = summaryRows[0];
+
   return {
-    items: rows,
-    total: countRow[0]?.total ?? 0,
+    items: rows.map(mapListRow),
+    total: Number(s?.total ?? 0),
+    summary: {
+      totalAmount: Number(s?.totalAmount ?? 0),
+      paidAmount: Number(s?.paidAmount ?? 0),
+      pendingAmount: Number(s?.pendingAmount ?? 0),
+      overdueAmount: Number(s?.overdueAmount ?? 0),
+      overdueCount: Number(s?.overdueCount ?? 0),
+    },
   };
 }
 
@@ -161,31 +285,20 @@ export async function listAccountsReceivableByClientId(
     return [];
   }
 
-  return db
-    .select({
-      id: accountsReceivable.id,
-      clientId: accountsReceivable.clientId,
-      contractId: accountsReceivable.contractId,
-      description: accountsReceivable.description,
-      amount: accountsReceivable.amount,
-      competenceDate: accountsReceivable.competenceDate,
-      issueDate: accountsReceivable.issueDate,
-      dueDate: accountsReceivable.dueDate,
-      status: accountsReceivable.status,
-      paymentDate: accountsReceivable.paymentDate,
-      paymentMethod: accountsReceivable.paymentMethod,
-      nfseStatus: accountsReceivable.nfseStatus,
-      activeServiceInvoiceId: accountsReceivable.activeServiceInvoiceId,
-    })
+  const rows = await db
+    .select(listSelect)
     .from(accountsReceivable)
     .where(
       and(
         eq(accountsReceivable.companyId, ctx.companyId),
         eq(accountsReceivable.clientId, clientId),
+        isNull(accountsReceivable.archivedAt),
       ),
     )
     .orderBy(desc(accountsReceivable.competenceDate), desc(accountsReceivable.createdAt))
     .limit(limit);
+
+  return rows.map(mapListRow);
 }
 
 export async function listAccountsReceivableByIds(
@@ -205,15 +318,23 @@ export async function listAccountsReceivableByIds(
       id: accountsReceivable.id,
       clientId: accountsReceivable.clientId,
       amount: accountsReceivable.amount,
+      paidAmount: accountsReceivable.paidAmount,
+      status: accountsReceivable.status,
+      dueDate: accountsReceivable.dueDate,
       competenceDate: accountsReceivable.competenceDate,
       description: accountsReceivable.description,
+      origin: accountsReceivable.origin,
       nfseStatus: accountsReceivable.nfseStatus,
+      boletoProvider: accountsReceivable.boletoProvider,
+      nossoNumero: accountsReceivable.nossoNumero,
+      billingDocumentsSentAt: accountsReceivable.billingDocumentsSentAt,
     })
     .from(accountsReceivable)
     .where(
       and(
         eq(accountsReceivable.companyId, ctx.companyId),
         inArray(accountsReceivable.id, ids),
+        isNull(accountsReceivable.archivedAt),
       ),
     );
 }
@@ -237,6 +358,7 @@ export async function listAccountReceivableIdsByClientIds(
       and(
         eq(accountsReceivable.companyId, ctx.companyId),
         inArray(accountsReceivable.clientId, clientIds),
+        isNull(accountsReceivable.archivedAt),
       ),
     );
 
@@ -255,6 +377,7 @@ export async function getAccountReceivableById(
     where: and(
       eq(accountsReceivable.id, accountReceivableId),
       eq(accountsReceivable.companyId, ctx.companyId),
+      isNull(accountsReceivable.archivedAt),
     ),
   });
 
@@ -274,10 +397,9 @@ export async function findExistingByContractAndCompetence(
       eq(accountsReceivable.companyId, ctx.companyId),
       eq(accountsReceivable.contractId, contractId),
       eq(accountsReceivable.competenceDate, competenceDate),
-      or(
-        eq(accountsReceivable.status, "pending"),
-        eq(accountsReceivable.status, "paid"),
-      ),
+      eq(accountsReceivable.origin, "batch_billing"),
+      ne(accountsReceivable.status, "canceled"),
+      isNull(accountsReceivable.archivedAt),
     ),
   });
 
@@ -306,11 +428,10 @@ export async function listExistingByContractIdsAndCompetence(
       and(
         eq(accountsReceivable.companyId, ctx.companyId),
         eq(accountsReceivable.competenceDate, competenceDate),
+        eq(accountsReceivable.origin, "batch_billing"),
         inArray(accountsReceivable.contractId, contractIds),
-        or(
-          eq(accountsReceivable.status, "pending"),
-          eq(accountsReceivable.status, "paid"),
-        ),
+        ne(accountsReceivable.status, "canceled"),
+        isNull(accountsReceivable.archivedAt),
       ),
     );
 }
@@ -327,6 +448,7 @@ export async function hasAccountsReceivableForContract(
       and(
         eq(accountsReceivable.companyId, ctx.companyId),
         eq(accountsReceivable.contractId, contractId),
+        isNull(accountsReceivable.archivedAt),
       ),
     );
 
@@ -361,20 +483,29 @@ export async function createAccountReceivable(
     .values({
       companyId: ctx.companyId,
       clientId: input.clientId,
-      contractId: input.contractId,
-      billingRunId: input.billingRunId,
+      contractId: input.contractId ?? null,
+      billingRunId: input.billingRunId ?? null,
+      origin: input.origin ?? "manual",
+      installmentNumber: input.installmentNumber ?? null,
+      installmentTotal: input.installmentTotal ?? null,
       description: input.description,
       amount: input.amount.toFixed(2),
       competenceDate: input.competenceDate,
       issueDate: input.issueDate,
       dueDate: input.dueDate,
-      notes: input.notes,
       issuerId: input.issuerId ?? null,
       issuerServiceProfileId: input.issuerServiceProfileId ?? null,
+      bankAccountId: input.bankAccountId ?? null,
+      categoryId: input.categoryId ?? null,
+      costCenterId: input.costCenterId ?? null,
+      paymentMethod: input.paymentMethod ?? null,
+      unconditionalDiscount: (input.unconditionalDiscount ?? 0).toFixed(2),
+      notes: input.notes ?? null,
+      publicPaymentToken: generatePublicPaymentToken(),
     })
     .returning();
 
-  return row;
+  return row!;
 }
 
 export async function updateAccountReceivable(
@@ -400,6 +531,22 @@ export async function updateAccountReceivable(
       description: input.description,
       amount: input.amount.toFixed(2),
       dueDate: input.dueDate,
+      issuerId: input.issuerId !== undefined ? input.issuerId : existing.issuerId,
+      issuerServiceProfileId:
+        input.issuerServiceProfileId !== undefined
+          ? input.issuerServiceProfileId
+          : existing.issuerServiceProfileId,
+      bankAccountId:
+        input.bankAccountId !== undefined ? input.bankAccountId : existing.bankAccountId,
+      categoryId: input.categoryId !== undefined ? input.categoryId : existing.categoryId,
+      costCenterId:
+        input.costCenterId !== undefined ? input.costCenterId : existing.costCenterId,
+      paymentMethod:
+        input.paymentMethod !== undefined ? input.paymentMethod : existing.paymentMethod,
+      unconditionalDiscount:
+        input.unconditionalDiscount !== undefined
+          ? input.unconditionalDiscount.toFixed(2)
+          : existing.unconditionalDiscount,
       notes: input.notes,
       updatedAt: new Date(),
     })
@@ -415,9 +562,9 @@ export async function updateAccountReceivable(
   return row ?? null;
 }
 
-export async function markAccountReceivableAsPaid(
+export async function settleAccountReceivable(
   accountReceivableId: string,
-  input: MarkAccountReceivablePaidInput,
+  input: SettleAccountReceivableInput,
   tx?: DbTransaction,
 ): Promise<AccountReceivableRecord | null> {
   const ctx = await requireCompanyContext();
@@ -425,28 +572,55 @@ export async function markAccountReceivableAsPaid(
     throw new ForbiddenError();
   }
 
+  const existing = await getAccountReceivableById(accountReceivableId);
+  if (!existing || existing.status === "paid" || existing.status === "canceled") {
+    return null;
+  }
+
+  const outcome = computeSettlementOutcome({
+    nominalAmount: Number(existing.amount),
+    previouslyPaid: Number(existing.paidAmount ?? 0),
+    previousInterest: Number(existing.interestAmount ?? 0),
+    previousFine: Number(existing.fineAmount ?? 0),
+    previousDiscount: Number(existing.discountAmount ?? 0),
+    paidNow: input.paidAmount,
+    interestAmount: input.interestAmount,
+    fineAmount: input.fineAmount,
+    discountAmount: input.discountAmount,
+  });
+
   const database = dbOrTx(tx);
 
   const [row] = await database
     .update(accountsReceivable)
     .set({
-      status: "paid",
+      status: outcome.nextStatus,
+      paidAmount: outcome.nextPaidAmount.toFixed(2),
+      interestAmount: outcome.nextInterestAmount.toFixed(2),
+      fineAmount: outcome.nextFineAmount.toFixed(2),
+      discountAmount: outcome.nextDiscountAmount.toFixed(2),
       paymentDate: input.paymentDate,
       paymentMethod: input.paymentMethod,
-      notes: input.notes ?? undefined,
+      bankAccountId: input.bankAccountId ?? existing.bankAccountId,
+      notes: input.notes ?? existing.notes,
       updatedAt: new Date(),
     })
     .where(
       and(
         eq(accountsReceivable.id, accountReceivableId),
         eq(accountsReceivable.companyId, ctx.companyId),
-        eq(accountsReceivable.status, "pending"),
+        or(
+          eq(accountsReceivable.status, "pending"),
+          eq(accountsReceivable.status, "partially_paid"),
+        ),
       ),
     )
     .returning();
 
   return row ?? null;
 }
+
+export const markAccountReceivableAsPaid = settleAccountReceivable;
 
 export async function cancelAccountReceivable(
   accountReceivableId: string,

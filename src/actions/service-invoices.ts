@@ -112,11 +112,14 @@ export async function cancelServiceInvoiceAction(input: unknown) {
   }
 
   try {
-    await cancelServiceInvoice(parsed.data);
+    const cancelRes = await cancelServiceInvoice(parsed.data);
     revalidatePath("/accounts-receivable");
     revalidatePath("/service-invoices");
     revalidatePath(`/service-invoices/${parsed.data.serviceInvoiceId}`);
-    return { success: true as const };
+    return {
+      success: true as const,
+      message: cancelRes.boletoNotice,
+    };
   } catch (error) {
     if (error instanceof ReceitaRejectionError) {
       return { message: formatReceitaRejectionError(error) };

@@ -5,11 +5,20 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { actAsCompanySchema, createCompanySchema } from "@/schemas/companies";
+import {
+  actAsCompanySchema,
+  companyProfileSchema,
+  createCompanySchema,
+  type CompanyProfileFormState,
+} from "@/schemas/companies";
 import { userSchema } from "@/schemas/users";
 import { updateSession } from "@/server/auth";
 import { addMember, getMembership } from "@/server/dal/company-members";
-import { createCompany, getCompanyById } from "@/server/dal/companies";
+import {
+  createCompany,
+  getCompanyById,
+  updateActiveCompanyProfile,
+} from "@/server/dal/companies";
 import { createInvitation } from "@/server/dal/company-invitations";
 import {
   ForbiddenError,
@@ -18,6 +27,7 @@ import {
 } from "@/server/dal/context";
 import { createUser, findUserByEmail, isSuperAdminEmail } from "@/server/dal/users";
 import { db } from "@/server/db";
+import { seedChartOfAccountsForCompany } from "@/server/finance/seed-chart-of-accounts";
 import { can } from "@/server/policies";
 
 export async function createCompanyAction(input: unknown) {
@@ -73,6 +83,7 @@ export async function createCompanyAction(input: unknown) {
       }
 
       const company = await createCompany(companyParsed.data, tx);
+      await seedChartOfAccountsForCompany(company.id, tx);
       const existingMembership = await getMembership(user.id, company.id, tx);
 
       if (!existingMembership) {
@@ -104,6 +115,7 @@ export async function createCompanyAction(input: unknown) {
 
     await db.transaction(async (tx) => {
       const company = await createCompany(companyParsed.data, tx);
+      await seedChartOfAccountsForCompany(company.id, tx);
       const token = crypto.randomBytes(24).toString("hex");
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
@@ -218,4 +230,22 @@ export async function switchCompanyAction(companyId: string) {
 
   revalidatePath("/dashboard");
   redirect("/dashboard");
+}
+
+export async function updateCompanyProfileAction(
+  input: unknown,
+): Promise<CompanyProfileFormState> {
+  const parsed = companyProfileSchema.safeParse(input);
+  if (!parsed.success) {
+    return { errors: parsed.error.flatten().fieldErrors };
+  }
+
+  const updated = await updateActiveCompanyProfile(parsed.data);
+  if (!updated) {
+    return { errors: { form: ["Empresa não encontrada"] } };
+  }
+
+  revalidatePath("/finance/settings");
+  revalidatePath("/dashboard");
+  return { success: true };
 }

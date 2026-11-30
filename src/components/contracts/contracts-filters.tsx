@@ -75,6 +75,7 @@ export function ContractsFilters({ query }: ContractsFiltersProps) {
           <SelectItem value="active">Ativo</SelectItem>
           <SelectItem value="inactive">Inativo</SelectItem>
           <SelectItem value="suspended">Suspenso</SelectItem>
+          <SelectItem value="ended">Encerrado</SelectItem>
         </SelectContent>
       </Select>
     </div>

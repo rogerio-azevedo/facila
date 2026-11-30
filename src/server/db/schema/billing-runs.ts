@@ -9,12 +9,14 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
-import { companies } from "./companies";
 import { users } from "./auth";
+import { companies } from "./companies";
 
 export const billingRunStatusEnum = pgEnum("billing_run_status", [
+  "processing",
   "completed",
   "partial_failed",
+  "failed",
 ]);
 
 export const billingRuns = pgTable(
@@ -34,7 +36,9 @@ export const billingRuns = pgTable(
     skippedCount: integer("skipped_count").notNull().default(0),
     errorCount: integer("error_count").notNull().default(0),
     totalAmount: numeric("total_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+    notes: text("notes"),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
     completedAt: timestamp("completed_at", { mode: "date" }),
   },
   (table) => [

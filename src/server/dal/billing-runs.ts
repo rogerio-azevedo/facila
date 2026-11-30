@@ -13,12 +13,13 @@ export type BillingRunRecord = typeof billingRuns.$inferSelect;
 export type BillingRunListItem = {
   id: string;
   competenceDate: Date;
-  status: "completed" | "partial_failed";
+  status: "processing" | "completed" | "partial_failed" | "failed";
   eligibleCount: number;
   generatedCount: number;
   skippedCount: number;
   errorCount: number;
   totalAmount: string;
+  notes: string | null;
   createdAt: Date;
   completedAt: Date | null;
 };
@@ -43,6 +44,7 @@ export async function listBillingRuns(limit = 10): Promise<BillingRunListItem[]>
       skippedCount: billingRuns.skippedCount,
       errorCount: billingRuns.errorCount,
       totalAmount: billingRuns.totalAmount,
+      notes: billingRuns.notes,
       createdAt: billingRuns.createdAt,
       completedAt: billingRuns.completedAt,
     })
@@ -52,7 +54,9 @@ export async function listBillingRuns(limit = 10): Promise<BillingRunListItem[]>
     .limit(limit);
 }
 
-export async function getBillingRunById(billingRunId: string): Promise<BillingRunRecord | null> {
+export async function getBillingRunById(
+  billingRunId: string,
+): Promise<BillingRunRecord | null> {
   const ctx = await requireCompanyContext();
   if (!can(ctx, "billing-runs:read")) {
     throw new ForbiddenError();
@@ -88,17 +92,18 @@ export async function createBillingRun(
       skippedCount: input.skippedCount,
       errorCount: input.errorCount,
       totalAmount: input.totalAmount,
+      notes: input.notes ?? null,
       completedAt: input.completedAt,
     })
     .returning();
 
-  return row;
+  return row!;
 }
 
 export async function updateBillingRunCounts(
   billingRunId: string,
   input: {
-    status: "completed" | "partial_failed";
+    status: "processing" | "completed" | "partial_failed" | "failed";
     generatedCount: number;
     skippedCount: number;
     errorCount: number;
@@ -122,6 +127,7 @@ export async function updateBillingRunCounts(
       errorCount: input.errorCount,
       totalAmount: input.totalAmount,
       completedAt: new Date(),
+      updatedAt: new Date(),
     })
     .where(and(eq(billingRuns.id, billingRunId), eq(billingRuns.companyId, ctx.companyId)))
     .returning();

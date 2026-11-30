@@ -80,6 +80,14 @@ const issuerBaseSchema = z.object({
     .int({ message: "Próximo RPS deve ser um número inteiro" })
     .min(1, { message: "Próximo RPS deve ser no mínimo 1" }),
   environment: issuerEnvironmentSchema.default("homologacao"),
+  defaultBankAccountId: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(z.literal(""))
+    .transform((v) => (!v ? null : v))
+    .pipe(z.uuid({ error: "Conta bancária inválida" }).nullable()),
   status: issuerStatusSchema.default("active"),
   isDefault: z.boolean().default(false),
   certificatePassword: z.string().optional().or(z.literal("")),

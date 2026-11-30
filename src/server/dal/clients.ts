@@ -21,6 +21,28 @@ export type ClientSummary = {
   name: string;
 };
 
+export type ClientBillingInfo = {
+  id: string;
+  name: string;
+  document: string;
+  personType: "individual" | "organization";
+  taxRegime:
+    | "mei"
+    | "simples_nacional"
+    | "lucro_presumido"
+    | "lucro_real"
+    | "public_entity"
+    | "exempt"
+    | null;
+  email: string | null;
+  financialEmail: string | null;
+  billingEmails: string[];
+  batchBillingEnabled: boolean;
+  defaultPaymentMethod: string | null;
+  defaultIssuerId: string | null;
+  defaultBankAccountId: string | null;
+};
+
 export type ClientListResult = {
   items: ClientListItem[];
   total: number;
@@ -151,6 +173,63 @@ export async function listClientOptions(): Promise<ClientSummary[]> {
     .orderBy(clients.name);
 }
 
+export async function listClientBillingOptions(): Promise<ClientBillingInfo[]> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "clients:read")) {
+    throw new ForbiddenError();
+  }
+
+  return db
+    .select({
+      id: clients.id,
+      name: clients.name,
+      document: clients.document,
+      personType: clients.personType,
+      taxRegime: clients.taxRegime,
+      email: clients.email,
+      financialEmail: clients.financialEmail,
+      billingEmails: clients.billingEmails,
+      batchBillingEnabled: clients.batchBillingEnabled,
+      defaultPaymentMethod: clients.defaultPaymentMethod,
+      defaultIssuerId: clients.defaultIssuerId,
+      defaultBankAccountId: clients.defaultBankAccountId,
+    })
+    .from(clients)
+    .where(eq(clients.companyId, ctx.companyId))
+    .orderBy(clients.name);
+}
+
+export async function listClientsBillingInfoByIds(
+  clientIds: string[],
+): Promise<ClientBillingInfo[]> {
+  if (clientIds.length === 0) {
+    return [];
+  }
+
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "clients:read")) {
+    throw new ForbiddenError();
+  }
+
+  return db
+    .select({
+      id: clients.id,
+      name: clients.name,
+      document: clients.document,
+      personType: clients.personType,
+      taxRegime: clients.taxRegime,
+      email: clients.email,
+      financialEmail: clients.financialEmail,
+      billingEmails: clients.billingEmails,
+      batchBillingEnabled: clients.batchBillingEnabled,
+      defaultPaymentMethod: clients.defaultPaymentMethod,
+      defaultIssuerId: clients.defaultIssuerId,
+      defaultBankAccountId: clients.defaultBankAccountId,
+    })
+    .from(clients)
+    .where(and(eq(clients.companyId, ctx.companyId), inArray(clients.id, clientIds)));
+}
+
 export async function createClient(
   input: ClientInput,
   tx?: DbTransaction,
@@ -177,6 +256,12 @@ export async function createClient(
       taxRegime: input.taxRegime ?? null,
       governmentEntityType: input.governmentEntityType ?? null,
       email: input.email,
+      financialEmail: input.financialEmail ?? null,
+      billingEmails: input.billingEmails,
+      batchBillingEnabled: input.batchBillingEnabled,
+      defaultPaymentMethod: input.defaultPaymentMethod,
+      defaultIssuerId: input.defaultIssuerId,
+      defaultBankAccountId: input.defaultBankAccountId,
       phone: input.phone,
     })
     .returning();
@@ -210,6 +295,12 @@ export async function updateClient(
       taxRegime: input.taxRegime ?? null,
       governmentEntityType: input.governmentEntityType ?? null,
       email: input.email,
+      financialEmail: input.financialEmail ?? null,
+      billingEmails: input.billingEmails,
+      batchBillingEnabled: input.batchBillingEnabled,
+      defaultPaymentMethod: input.defaultPaymentMethod,
+      defaultIssuerId: input.defaultIssuerId,
+      defaultBankAccountId: input.defaultBankAccountId,
       phone: input.phone,
       updatedAt: new Date(),
     })

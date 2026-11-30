@@ -26,6 +26,7 @@ export async function createContractAction(input: unknown): Promise<ContractForm
     const contract = await createContract(parsed.data);
     revalidatePath("/contracts");
     revalidatePath("/clients");
+    revalidatePath("/billing");
     return { success: true, contractId: contract.id };
   } catch (error) {
     if (error instanceof Error && error.message === "client-not-found") {
@@ -63,6 +64,7 @@ export async function updateContractAction(
     revalidatePath(`/contracts/${contractId}`);
     revalidatePath("/clients");
     revalidatePath(`/clients/${contract.clientId}`);
+    revalidatePath("/billing");
 
     return { success: true };
   } catch (error) {

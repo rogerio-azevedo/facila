@@ -20,7 +20,7 @@ import type { ServiceInvoiceRecord } from "@/server/dal/service-invoices";
 
 type AccountReceivableNfseSectionProps = {
   accountReceivableId: string;
-  status: "pending" | "paid" | "canceled";
+  status: "pending" | "partially_paid" | "paid" | "canceled";
   nfseStatus: "none" | "pending" | "authorized" | "rejected" | "error" | "canceled";
   invoices: ServiceInvoiceRecord[];
 };
@@ -72,11 +72,16 @@ export function AccountReceivableNfseSection({
         setMessage(Object.values(result.errors).flat().join(", "));
         return;
       }
-      setMessage("NFS-e cancelada.");
+      setMessage(
+        "message" in result && result.message
+          ? `NFS-e cancelada. ${result.message}`
+          : "NFS-e cancelada.",
+      );
     });
   }
 
-  const canEmit = status === "pending" && nfseStatus !== "authorized";
+  const canEmit =
+    (status === "pending" || status === "partially_paid") && nfseStatus !== "authorized";
 
   return (
     <div className="space-y-4 rounded-lg border bg-card p-4">

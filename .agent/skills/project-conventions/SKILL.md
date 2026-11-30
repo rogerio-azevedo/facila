@@ -115,9 +115,20 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `clients` | `db/schema/clients.ts` | `schemas/clients.ts` | `dal/clients.ts` | `actions/clients.ts` |
 | `addresses` | `db/schema/addresses.ts` | `schemas/addresses.ts` | `dal/addresses.ts` | `actions/addresses.ts` |
 | `contracts` | `db/schema/contracts.ts` | `schemas/contracts.ts` | `dal/contracts.ts` | `actions/contracts.ts` |
+| `contract_readjustments` | `db/schema/contract-readjustments.ts` | `schemas/contract-readjustments.ts` | `dal/contract-readjustments.ts` | `actions/contract-readjustments.ts` |
 | `accounts_receivable` | `db/schema/accounts-receivable.ts` | `schemas/accounts-receivable.ts` | `dal/accounts-receivable.ts` | `actions/accounts-receivable.ts` |
+| `accounts_payable` | `db/schema/accounts-payable.ts` | `schemas/accounts-payable.ts` | `dal/accounts-payable.ts` | `actions/accounts-payable.ts` |
 | `billing_runs` | `db/schema/billing-runs.ts` | `schemas/billing-runs.ts` | `dal/billing-runs.ts` | `actions/billing-runs.ts` |
+| `billing_communications` | `db/schema/billing-communications.ts` | `schemas/billing-communications.ts` | `dal/billing-communications.ts` | `actions/billing-communications.ts` |
 | `billing_run_items` | `db/schema/billing-run-items.ts` | `schemas/billing-run-items.ts` | `dal/billing-run-items.ts` | `actions/billing-run-items.ts` |
+| `financial_categories` | `db/schema/financial-categories.ts` | `schemas/financial-categories.ts` | `dal/financial-categories.ts` | `actions/financial-categories.ts` |
+| `cost_centers` | `db/schema/cost-centers.ts` | `schemas/cost-centers.ts` | `dal/cost-centers.ts` | `actions/cost-centers.ts` |
+| `suppliers` | `db/schema/suppliers.ts` | `schemas/suppliers.ts` | `dal/suppliers.ts` | `actions/suppliers.ts` |
+| `bank_accounts` | `db/schema/bank-accounts.ts` | `schemas/bank-accounts.ts` | `dal/bank-accounts.ts` | `actions/bank-accounts.ts` |
+| `bank_reconciliation_rules` | `db/schema/bank-reconciliation-rules.ts` | `schemas/bank-reconciliation-rules.ts` | `dal/bank-reconciliation-rules.ts` | `actions/bank-reconciliation-rules.ts` |
+| `bank_transactions` | `db/schema/bank-transactions.ts` | `schemas/bank-transactions.ts` | `dal/bank-transactions.ts` | `actions/bank-transactions.ts` |
+| `bank_webhook_events` | `db/schema/bank-webhook-events.ts` | `schemas/bank-webhook-events.ts` | `dal/bank-webhook-events.ts` | `actions/bank-webhook-events.ts` |
+| `company_finance_settings` | `db/schema/company-finance-settings.ts` | `schemas/company-finance-settings.ts` | `dal/company-finance-settings.ts` | `actions/company-finance-settings.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`
 

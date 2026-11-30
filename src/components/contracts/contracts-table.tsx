@@ -9,7 +9,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { BillingCycle } from "@/lib/billing";
 import { formatCurrency, formatDateRange } from "@/lib/format-currency";
+import { BILLING_CYCLE_LABELS, CONTRACT_STATUS_LABELS } from "@/schemas/contracts";
 
 export type ContractTableRow = {
   id: string;
@@ -17,17 +19,19 @@ export type ContractTableRow = {
   clientName?: string;
   name: string;
   amount: string;
-  status: "active" | "inactive" | "suspended";
+  status: "active" | "inactive" | "suspended" | "ended";
   dueDay: number;
+  billingCycle?: BillingCycle;
   startDate: Date;
   endDate: Date | null;
 };
 
-const statusLabels = {
-  active: "Ativo",
-  inactive: "Inativo",
-  suspended: "Suspenso",
-} as const;
+const statusBadgeStyles: Record<ContractTableRow["status"], string> = {
+  active: "bg-success-soft text-success",
+  inactive: "bg-muted text-muted-foreground",
+  suspended: "bg-warning-soft text-warning",
+  ended: "bg-destructive/10 text-destructive",
+};
 
 type ContractsTableProps = {
   rows: ContractTableRow[];
@@ -35,7 +39,7 @@ type ContractsTableProps = {
 };
 
 export function ContractsTable({ rows, showClient = false }: ContractsTableProps) {
-  const colSpan = 6 + (showClient ? 1 : 0);
+  const colSpan = 7 + (showClient ? 1 : 0);
 
   return (
     <div className="rounded-lg border bg-card">
@@ -52,6 +56,9 @@ export function ContractsTable({ rows, showClient = false }: ContractsTableProps
             ) : null}
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Valor
+            </TableHead>
+            <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Ciclo
             </TableHead>
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Vigência
@@ -81,12 +88,21 @@ export function ContractsTable({ rows, showClient = false }: ContractsTableProps
                 {showClient ? (
                   <TableCell className="py-2">{row.clientName ?? "-"}</TableCell>
                 ) : null}
-                <TableCell className="py-2">{formatCurrency(row.amount)}</TableCell>
+                <TableCell className="py-2 tabular-nums">{formatCurrency(row.amount)}</TableCell>
+                <TableCell className="py-2 text-xs text-muted-foreground">
+                  {BILLING_CYCLE_LABELS[row.billingCycle ?? "monthly"]}
+                </TableCell>
                 <TableCell className="py-2">
                   {formatDateRange(row.startDate, row.endDate)}
                 </TableCell>
                 <TableCell className="py-2">Dia {row.dueDay}</TableCell>
-                <TableCell className="py-2">{statusLabels[row.status]}</TableCell>
+                <TableCell className="py-2">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeStyles[row.status]}`}
+                  >
+                    {CONTRACT_STATUS_LABELS[row.status]}
+                  </span>
+                </TableCell>
                 <TableCell className="py-2 text-right">
                   <Button asChild size="sm">
                     <Link href={`/contracts/${row.id}`}>Abrir</Link>
