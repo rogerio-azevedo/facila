@@ -44,6 +44,7 @@ import { getMunicipalityByIbge } from "@/server/dal/municipalities";
 import {
   buildPersistFailedReason,
   createServiceInvoice,
+  deleteServiceInvoice,
   getServiceInvoiceById,
   listServiceInvoicesByAccountReceivable,
   parsePersistFailedReason,
@@ -845,6 +846,9 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         };
 
   try {
+    // Recua 30s em dhEmi para absorver pequenas diferenças de relógio entre servidor e Sefin Nacional (evita E0008).
+    const dhEmi = new Date(Date.now() - 30_000);
+
     const buildParams = {
       layout,
       emitente: {
@@ -867,7 +871,8 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         issuer.environment === "producao"
           ? TipoAmbienteDps.Producao
           : TipoAmbienteDps.Homologacao,
-      dCompet: resolveEmissionCompetenceDate(account.competenceDate),
+      dhEmi,
+      dCompet: resolveEmissionCompetenceDate(account.competenceDate, dhEmi),
       servico: {
         cTribNac: profile.nationalServiceCode,
         ...(nbsCode ? { cNBS: nbsCode } : {}),
@@ -938,13 +943,13 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       environment: issuer.environment,
     };
 
-    if (
-      shouldReleaseReservedDps(
-        error,
-        Boolean(persistPayload.chaveAcesso && persistPayload.xmlNfse),
-        false,
-      )
-    ) {
+    const releasedDps = shouldReleaseReservedDps(
+      error,
+      Boolean(persistPayload.chaveAcesso && persistPayload.xmlNfse),
+      false,
+    );
+
+    if (releasedDps) {
       await releaseReservedDpsNumber(issuer.id, dpsNumber);
     }
 
@@ -963,6 +968,25 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       });
 
       throw new Error("persist-failed");
+    }
+
+    if (releasedDps) {
+      // Falha local antes da transmissão (ex.: validação ou certificado): remove o rascunho pendente
+      // para não poluir a lista de Notas Fiscais com tentativas que nunca chegaram à Sefin.
+      await db.transaction(async (tx) => {
+        await tx
+          .update(accountsReceivable)
+          .set({
+            nfseStatus: "none",
+            activeServiceInvoiceId: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(accountsReceivable.id, account.id));
+
+        await deleteServiceInvoice(invoice.id, tx);
+      });
+
+      throw error;
     }
 
     await updateServiceInvoice(invoice.id, {
@@ -1011,6 +1035,7 @@ export async function cancelServiceInvoice(input: {
     autor: { CNPJ: issuer.cnpj },
     cMotivo: JustificativaCancelamento.Outros,
     xMotivo: input.reason,
+    dhEvento: new Date(Date.now() - 10_000),
   });
 
   if (result.status === "retry_pending") {

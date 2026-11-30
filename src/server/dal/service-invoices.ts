@@ -118,6 +118,11 @@ export async function updateServiceInvoice(
   return row ?? null;
 }
 
+export async function deleteServiceInvoice(id: string, tx?: DbTransaction): Promise<void> {
+  const database = dbOrTx(tx);
+  await database.delete(serviceInvoices).where(eq(serviceInvoices.id, id));
+}
+
 function buildListWhere(
   companyId: string,
   query: ServiceInvoiceListQuery,

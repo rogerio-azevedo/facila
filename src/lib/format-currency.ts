@@ -11,6 +11,19 @@ export function formatCurrency(value: string | number): string {
   }).format(amount);
 }
 
+function isCalendarDateOnly(value: Date | string, date: Date): boolean {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    return true;
+  }
+
+  return (
+    date.getUTCHours() === 0 &&
+    date.getUTCMinutes() === 0 &&
+    date.getUTCSeconds() === 0 &&
+    date.getUTCMilliseconds() === 0
+  );
+}
+
 export function formatDate(value: Date | string | null | undefined): string {
   if (!value) {
     return "-";
@@ -22,7 +35,9 @@ export function formatDate(value: Date | string | null | undefined): string {
     return "-";
   }
 
-  return date.toLocaleDateString("pt-BR");
+  return date.toLocaleDateString("pt-BR", {
+    timeZone: isCalendarDateOnly(value, date) ? "UTC" : "America/Cuiaba",
+  });
 }
 
 export function formatDateRange(start: Date | string, end: Date | string | null): string {

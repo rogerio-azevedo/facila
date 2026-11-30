@@ -79,7 +79,13 @@ export function ServiceInvoicesTable({ rows }: ServiceInvoicesTableProps) {
             rows.map((row) => (
               <TableRow key={row.id}>
                 <TableCell className="py-2 font-medium">
-                  {formatServiceInvoiceNumber(row)}
+                  {row.accessKey ? (
+                    formatServiceInvoiceNumber(row)
+                  ) : (
+                    <span className="text-muted-foreground">
+                      DPS {formatServiceInvoiceNumber(row)}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="py-2">{row.clientName ?? "-"}</TableCell>
                 <TableCell className="py-2">
