@@ -3,6 +3,8 @@
 import { ChevronDownIcon, ChevronUpIcon, SparklesIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 
+import { listIbsCbsPresumedCreditsAction } from "@/actions/ibs-cbs-presumed-credits";
+import { searchIbsCbsTaxClassificationsAction } from "@/actions/ibs-cbs-tax-classifications";
 import { saveIssuerServiceProfileAction } from "@/actions/issuer-service-profiles";
 import {
   searchNationalServiceCodesAction,
@@ -32,12 +34,16 @@ import { formatCnaeLine, stripCnaeCodePrefix } from "@/lib/format-cnae";
 import { formatNbsCode, isDerivedNbsCode, normalizeNbsCode } from "@/lib/format-nbs";
 import {
   FIN_NFSE_OPTIONS,
+  IBS_CBS_CST_OPTIONS,
   IND_DEST_OPTIONS,
   IND_FINAL_OPTIONS,
-  ISSQN_CST_OPTIONS,
+  normalizeIbsCbsCst,
+  PIS_COFINS_CST_OPTIONS,
+  TRIB_ISSQN_OPTIONS,
 } from "@/lib/nfse-tributacao-options";
 import { parsePercent } from "@/lib/parse-percent";
 import type { IssuerServiceProfileInput } from "@/schemas/issuer-service-profiles";
+import type { IbsCbsPresumedCreditRecord } from "@/server/dal/ibs-cbs-presumed-credits";
 import type { IssuerServiceProfileListItem } from "@/server/dal/issuer-service-profiles";
 
 export type ProfileFormState = {
@@ -49,12 +55,35 @@ export type ProfileFormState = {
   nationalServiceLabel: string;
   issRate: string;
   issRetained: boolean;
+  tribIssqn: "1" | "2" | "3" | "4";
   issqnCst: string;
+  ibsCbsCst: string;
   municipalTaxCode: string;
   nbsCode: string;
   pTotTribSn: string;
+  pTotTribFed: string;
+  pTotTribEst: string;
+  pTotTribMun: string;
+  irrfRetained: boolean;
+  irrfRate: string;
+  csrfRetained: boolean;
+  pisRetainedRate: string;
+  cofinsRetainedRate: string;
+  csllRetainedRate: string;
+  inssRetained: boolean;
+  inssRate: string;
+  pisCofinsCst: string;
+  emitOwnPisCofins: boolean;
   cClassTrib: string;
+  cClassTribLabel: string;
   cIndOp: string;
+  cCredPres: string;
+  pDifUf: string;
+  pDifMun: string;
+  pDifCbs: string;
+  cstReg: string;
+  cClassTribReg: string;
+  allowBcAdjustment: boolean;
   indDest: string;
   finNfse: string;
   indFinal: string;
@@ -71,19 +100,69 @@ export const emptyProfileForm: ProfileFormState = {
   nationalServiceLabel: "",
   issRate: "2.00",
   issRetained: false,
+  tribIssqn: "1",
   issqnCst: "000",
+  ibsCbsCst: "000",
   municipalTaxCode: "",
   nbsCode: "",
   pTotTribSn: "",
+  pTotTribFed: "",
+  pTotTribEst: "",
+  pTotTribMun: "",
+  irrfRetained: false,
+  irrfRate: "",
+  csrfRetained: false,
+  pisRetainedRate: "",
+  cofinsRetainedRate: "",
+  csllRetainedRate: "",
+  inssRetained: false,
+  inssRate: "",
+  pisCofinsCst: "00",
+  emitOwnPisCofins: false,
   cClassTrib: "000001",
+  cClassTribLabel: "000001",
   cIndOp: "050101",
+  cCredPres: "",
+  pDifUf: "",
+  pDifMun: "",
+  pDifCbs: "",
+  cstReg: "",
+  cClassTribReg: "",
+  allowBcAdjustment: false,
   indDest: "0",
   finNfse: "0",
   indFinal: "1",
   isDefault: false,
 };
 
+const DEFAULT_CLASS_TRIB_BY_CST: Record<string, string> = {
+  "000": "000001",
+  "200": "200052",
+  "400": "",
+  "410": "410001",
+  "510": "510001",
+  "550": "550001",
+};
+
+function formatNumericField(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === "") {
+    return "";
+  }
+  const parsed = Number(value);
+  return Number.isNaN(parsed) ? "" : parsed.toFixed(2);
+}
+
+function normalizeTribIssqn(value: string | null | undefined): "1" | "2" | "3" | "4" {
+  if (value === "1" || value === "2" || value === "3" || value === "4") {
+    return value;
+  }
+  return "1";
+}
+
 export function profileToForm(profile: IssuerServiceProfileListItem): ProfileFormState {
+  const cClassTrib = profile.cClassTrib ?? "000001";
+  const resolvedCst = normalizeIbsCbsCst(profile.ibsCbsCst ?? profile.issqnCst, cClassTrib);
+
   return {
     name: profile.name,
     description: profile.description ?? "",
@@ -93,16 +172,39 @@ export function profileToForm(profile: IssuerServiceProfileListItem): ProfileFor
     nationalServiceLabel: profile.nationalServiceCode,
     issRate: Number(profile.issRate).toFixed(2),
     issRetained: profile.issRetained,
-    issqnCst: profile.issqnCst,
+    tribIssqn: normalizeTribIssqn(profile.tribIssqn),
+    issqnCst: resolvedCst,
+    ibsCbsCst: resolvedCst,
     municipalTaxCode: profile.municipalTaxCode ?? "",
     nbsCode: resolveProfileFormNbsCode(
       profile.nbsCode,
       profile.nationalServiceCode,
       profile.cnaeCode,
     ),
-    pTotTribSn: profile.pTotTribSn != null ? Number(profile.pTotTribSn).toFixed(2) : "",
-    cClassTrib: profile.cClassTrib ?? "000001",
+    pTotTribSn: formatNumericField(profile.pTotTribSn),
+    pTotTribFed: formatNumericField(profile.pTotTribFed),
+    pTotTribEst: formatNumericField(profile.pTotTribEst),
+    pTotTribMun: formatNumericField(profile.pTotTribMun),
+    irrfRetained: profile.irrfRetained,
+    irrfRate: formatNumericField(profile.irrfRate),
+    csrfRetained: profile.csrfRetained,
+    pisRetainedRate: formatNumericField(profile.pisRetainedRate),
+    cofinsRetainedRate: formatNumericField(profile.cofinsRetainedRate),
+    csllRetainedRate: formatNumericField(profile.csllRetainedRate),
+    inssRetained: profile.inssRetained,
+    inssRate: formatNumericField(profile.inssRate),
+    pisCofinsCst: profile.pisCofinsCst ?? "00",
+    emitOwnPisCofins: profile.emitOwnPisCofins,
+    cClassTrib,
+    cClassTribLabel: cClassTrib,
     cIndOp: profile.cIndOp ?? "050101",
+    cCredPres: profile.cCredPres ?? "",
+    pDifUf: formatNumericField(profile.pDifUf),
+    pDifMun: formatNumericField(profile.pDifMun),
+    pDifCbs: formatNumericField(profile.pDifCbs),
+    cstReg: profile.cstReg ?? "",
+    cClassTribReg: profile.cClassTribReg ?? "",
+    allowBcAdjustment: profile.allowBcAdjustment,
     indDest: profile.indDest ?? "0",
     finNfse: profile.finNfse ?? "0",
     indFinal: profile.indFinal ?? "1",
@@ -111,6 +213,8 @@ export function profileToForm(profile: IssuerServiceProfileListItem): ProfileFor
 }
 
 export function profileFormToInput(form: ProfileFormState): IssuerServiceProfileInput {
+  const resolvedCst = normalizeIbsCbsCst(form.ibsCbsCst || form.issqnCst, form.cClassTrib);
+
   return {
     name: form.name || form.cnaeLabel,
     description: form.description,
@@ -118,12 +222,34 @@ export function profileFormToInput(form: ProfileFormState): IssuerServiceProfile
     nationalServiceCode: form.nationalServiceCode,
     issRate: Number(form.issRate.replace(",", ".")),
     issRetained: form.issRetained,
-    issqnCst: form.issqnCst,
+    tribIssqn: form.tribIssqn,
+    issqnCst: resolvedCst,
+    ibsCbsCst: resolvedCst,
     municipalTaxCode: form.municipalTaxCode,
     nbsCode: normalizeNbsCode(form.nbsCode),
     pTotTribSn: parsePercent(form.pTotTribSn),
-    cClassTrib: form.cClassTrib,
-    cIndOp: form.cIndOp,
+    pTotTribFed: parsePercent(form.pTotTribFed),
+    pTotTribEst: parsePercent(form.pTotTribEst),
+    pTotTribMun: parsePercent(form.pTotTribMun),
+    irrfRetained: form.irrfRetained,
+    irrfRate: parsePercent(form.irrfRate),
+    csrfRetained: form.csrfRetained,
+    pisRetainedRate: parsePercent(form.pisRetainedRate),
+    cofinsRetainedRate: parsePercent(form.cofinsRetainedRate),
+    csllRetainedRate: parsePercent(form.csllRetainedRate),
+    inssRetained: form.inssRetained,
+    inssRate: parsePercent(form.inssRate),
+    pisCofinsCst: form.pisCofinsCst || "00",
+    emitOwnPisCofins: form.emitOwnPisCofins,
+    cClassTrib: form.cClassTrib || undefined,
+    cIndOp: form.cIndOp || undefined,
+    cCredPres: form.cCredPres || undefined,
+    pDifUf: parsePercent(form.pDifUf),
+    pDifMun: parsePercent(form.pDifMun),
+    pDifCbs: parsePercent(form.pDifCbs),
+    cstReg: form.cstReg || undefined,
+    cClassTribReg: form.cClassTribReg || undefined,
+    allowBcAdjustment: form.allowBcAdjustment,
     indDest: form.indDest,
     finNfse: form.finNfse,
     indFinal: form.indFinal,
@@ -165,6 +291,14 @@ export async function buildProfileFormForCnae(
     opSimpNac,
   });
 
+  const hintParts = [
+    suggestion.simplesAnexoExplanation,
+    suggestion.suggestedIbsCbsHint,
+    !suggestion.simplesAnexoExplanation && suggestion.nationalServiceCode
+      ? "Enquadramento LC 116 preenchido automaticamente a partir do CNAE."
+      : undefined,
+  ].filter(Boolean);
+
   return {
     ...emptyProfileForm,
     name: cleanDescription.slice(0, 120),
@@ -180,17 +314,30 @@ export async function buildProfileFormForCnae(
       suggestion.suggestedPTotTribSn !== undefined
         ? suggestion.suggestedPTotTribSn.toFixed(2)
         : "",
+    pTotTribFed:
+      suggestion.suggestedPTotTribFed !== undefined
+        ? suggestion.suggestedPTotTribFed.toFixed(2)
+        : "",
+    pTotTribEst: suggestion.suggestedPTotTribFed !== undefined ? "0.00" : "",
+    irrfRate:
+      suggestion.suggestedIrrfRate !== undefined
+        ? suggestion.suggestedIrrfRate.toFixed(2)
+        : "",
+    inssRate:
+      suggestion.suggestedInssRate !== undefined
+        ? suggestion.suggestedInssRate.toFixed(2)
+        : "",
+    ibsCbsCst: suggestion.suggestedIbsCbsCst,
+    issqnCst: suggestion.suggestedIbsCbsCst,
+    cClassTrib: suggestion.suggestedCClassTrib,
+    cClassTribLabel: suggestion.suggestedCClassTrib,
     nbsCode: resolveProfileFormNbsCode(
       suggestion.nbsCode,
       suggestion.nationalServiceCode,
       cnae.code,
     ),
     isDefault: cnae.isPrimary ?? false,
-    suggestionHint:
-      suggestion.simplesAnexoExplanation ??
-      (suggestion.nationalServiceCode
-        ? "Enquadramento LC 116 preenchido automaticamente a partir do CNAE."
-        : undefined),
+    suggestionHint: hintParts.length > 0 ? hintParts.join(" · ") : undefined,
   };
 }
 
@@ -205,6 +352,7 @@ type IssuerServiceProfileDialogProps = {
   opSimpNac?: "1" | "2" | "3";
   showSimplesFields?: boolean;
   requirePTotTribSn?: boolean;
+  defaultIsDefault?: boolean;
   onDraftSave?: (form: ProfileFormState) => void;
   onSaved?: () => void;
 };
@@ -230,18 +378,36 @@ function IssuerServiceProfileDialogBody({
   opSimpNac,
   showSimplesFields = false,
   requirePTotTribSn = false,
+  defaultIsDefault = false,
   onDraftSave,
   onSaved,
 }: IssuerServiceProfileDialogProps) {
   const [form, setForm] = useState<ProfileFormState>(() =>
-    initialForm ?? (profile ? profileToForm(profile) : emptyProfileForm),
+    initialForm ??
+    (profile ? profileToForm(profile) : { ...emptyProfileForm, isDefault: defaultIsDefault }),
   );
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [presumedCredits, setPresumedCredits] = useState<IbsCbsPresumedCreditRecord[]>([]);
+  const [presumedCreditsLoaded, setPresumedCreditsLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const resolvedOpSimpNac: "1" | "2" | "3" =
     opSimpNac ?? (requirePTotTribSn ? "3" : showSimplesFields ? "2" : "1");
+  const isNormalRegime = resolvedOpSimpNac === "1";
+
+  function handleToggleAdvanced() {
+    const nextOpen = !showAdvanced;
+    setShowAdvanced(nextOpen);
+    if (nextOpen && !presumedCreditsLoaded) {
+      setPresumedCreditsLoaded(true);
+      void listIbsCbsPresumedCreditsAction({ limit: 20 })
+        .then((rows) => setPresumedCredits(rows))
+        .catch(() => {
+          setPresumedCreditsLoaded(false);
+        });
+    }
+  }
 
   async function handleCnaeSelect(option: { value: string; label: string; description?: string }) {
     const next = await buildProfileFormForCnae(
@@ -254,17 +420,54 @@ function IssuerServiceProfileDialogBody({
       name: prev.name || next.name,
       description: prev.description,
       issRetained: prev.issRetained,
-      issqnCst: prev.issqnCst,
+      tribIssqn: prev.tribIssqn,
+      ibsCbsCst: next.ibsCbsCst || prev.ibsCbsCst,
+      issqnCst: next.ibsCbsCst || prev.issqnCst,
       municipalTaxCode: prev.municipalTaxCode || next.municipalTaxCode,
       pTotTribSn: prev.pTotTribSn || next.pTotTribSn,
-      cClassTrib: prev.cClassTrib || next.cClassTrib,
+      pTotTribFed: prev.pTotTribFed || next.pTotTribFed,
+      pTotTribEst: prev.pTotTribEst || next.pTotTribEst,
+      pTotTribMun: prev.pTotTribMun || next.pTotTribMun,
+      irrfRetained: prev.irrfRetained,
+      irrfRate: prev.irrfRate || next.irrfRate,
+      csrfRetained: prev.csrfRetained,
+      pisRetainedRate: prev.pisRetainedRate,
+      cofinsRetainedRate: prev.cofinsRetainedRate,
+      csllRetainedRate: prev.csllRetainedRate,
+      inssRetained: prev.inssRetained,
+      inssRate: prev.inssRate || next.inssRate,
+      pisCofinsCst: prev.pisCofinsCst,
+      emitOwnPisCofins: prev.emitOwnPisCofins,
+      cClassTrib: next.cClassTrib || prev.cClassTrib,
+      cClassTribLabel: next.cClassTribLabel || prev.cClassTribLabel,
       cIndOp: prev.cIndOp || next.cIndOp,
+      cCredPres: prev.cCredPres,
+      pDifUf: prev.pDifUf,
+      pDifMun: prev.pDifMun,
+      pDifCbs: prev.pDifCbs,
+      cstReg: prev.cstReg,
+      cClassTribReg: prev.cClassTribReg,
+      allowBcAdjustment: prev.allowBcAdjustment,
       indDest: prev.indDest,
       finNfse: prev.finNfse,
       indFinal: prev.indFinal,
       isDefault: prev.isDefault,
       nbsCode: next.nbsCode || prev.nbsCode,
     }));
+  }
+
+  function handleIbsCbsCstChange(nextCst: string) {
+    setForm((prev) => {
+      const currentMatches = prev.cClassTrib.startsWith(nextCst);
+      const fallbackClassTrib = DEFAULT_CLASS_TRIB_BY_CST[nextCst] ?? "";
+      return {
+        ...prev,
+        ibsCbsCst: nextCst,
+        issqnCst: nextCst,
+        cClassTrib: currentMatches ? prev.cClassTrib : fallbackClassTrib,
+        cClassTribLabel: currentMatches ? prev.cClassTribLabel : fallbackClassTrib,
+      };
+    });
   }
 
   function handleSubmit(event: React.FormEvent) {
@@ -427,6 +630,243 @@ function IssuerServiceProfileDialogBody({
             </div>
           ) : null}
 
+          {isNormalRegime ? (
+            <>
+              <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5 md:col-span-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-foreground">
+                    Tributos aproximados — Lei da Transparência (%)
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Exigido na NFS-e de empresas não optantes (regra E0713). Se Municipal ficar em
+                    branco, usa a alíquota de ISS acima.
+                  </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="p-tot-trib-fed" className="text-xs">
+                      Federal (%)
+                    </Label>
+                    <Input
+                      id="p-tot-trib-fed"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      value={form.pTotTribFed}
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, pTotTribFed: event.target.value }))
+                      }
+                      placeholder="13.45"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="p-tot-trib-est" className="text-xs">
+                      Estadual (%)
+                    </Label>
+                    <Input
+                      id="p-tot-trib-est"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      value={form.pTotTribEst}
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, pTotTribEst: event.target.value }))
+                      }
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="p-tot-trib-mun" className="text-xs">
+                      Municipal (%)
+                    </Label>
+                    <Input
+                      id="p-tot-trib-mun"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      value={form.pTotTribMun}
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, pTotTribMun: event.target.value }))
+                      }
+                      placeholder={form.issRate || "2.00"}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5 md:col-span-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-foreground">
+                    Retenções federais padrão (tomador PJ)
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Aplicadas automaticamente em notas PJ → PJ quando o valor da retenção atingir o
+                    mínimo legal (R$ 10,00). Dispensadas para tomador PF e, no caso da CSRF, para
+                    tomador do Simples Nacional.
+                  </p>
+                </div>
+
+                <div className="grid gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={form.irrfRetained}
+                        onChange={(event) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            irrfRetained: event.target.checked,
+                            irrfRate:
+                              event.target.checked && !prev.irrfRate ? "1.50" : prev.irrfRate,
+                          }))
+                        }
+                      />
+                      Reter IRRF
+                    </label>
+                    {form.irrfRetained ? (
+                      <div className="flex items-center gap-2">
+                        <Label htmlFor="irrf-rate" className="text-xs text-muted-foreground">
+                          Alíquota (%)
+                        </Label>
+                        <Input
+                          id="irrf-rate"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="100"
+                          className="h-8 w-24"
+                          value={form.irrfRate}
+                          onChange={(event) =>
+                            setForm((prev) => ({ ...prev, irrfRate: event.target.value }))
+                          }
+                          placeholder="1.50"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={form.csrfRetained}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, csrfRetained: event.target.checked }))
+                        }
+                      />
+                      Reter CSRF — PIS (0,65%) + COFINS (3,00%) + CSLL (1,00%) = 4,65%
+                    </label>
+                    {form.csrfRetained ? (
+                      <div className="grid gap-2 pl-6 sm:grid-cols-3">
+                        <div className="space-y-1">
+                          <Label htmlFor="pis-ret-rate" className="text-xs text-muted-foreground">
+                            PIS retido (%)
+                          </Label>
+                          <Input
+                            id="pis-ret-rate"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max="100"
+                            className="h-8"
+                            value={form.pisRetainedRate}
+                            onChange={(event) =>
+                              setForm((prev) => ({ ...prev, pisRetainedRate: event.target.value }))
+                            }
+                            placeholder="0.65"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor="cofins-ret-rate"
+                            className="text-xs text-muted-foreground"
+                          >
+                            COFINS retido (%)
+                          </Label>
+                          <Input
+                            id="cofins-ret-rate"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max="100"
+                            className="h-8"
+                            value={form.cofinsRetainedRate}
+                            onChange={(event) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                cofinsRetainedRate: event.target.value,
+                              }))
+                            }
+                            placeholder="3.00"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="csll-ret-rate" className="text-xs text-muted-foreground">
+                            CSLL retida (%)
+                          </Label>
+                          <Input
+                            id="csll-ret-rate"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max="100"
+                            className="h-8"
+                            value={form.csllRetainedRate}
+                            onChange={(event) =>
+                              setForm((prev) => ({ ...prev, csllRetainedRate: event.target.value }))
+                            }
+                            placeholder="1.00"
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={form.inssRetained}
+                        onChange={(event) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            inssRetained: event.target.checked,
+                            inssRate:
+                              event.target.checked && !prev.inssRate ? "11.00" : prev.inssRate,
+                          }))
+                        }
+                      />
+                      Reter INSS / Contribuição Previdenciária (cessão de mão de obra)
+                    </label>
+                    {form.inssRetained ? (
+                      <div className="flex items-center gap-2">
+                        <Label htmlFor="inss-rate" className="text-xs text-muted-foreground">
+                          Alíquota (%)
+                        </Label>
+                        <Input
+                          id="inss-rate"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="100"
+                          className="h-8 w-24"
+                          value={form.inssRate}
+                          onChange={(event) =>
+                            setForm((prev) => ({ ...prev, inssRate: event.target.value }))
+                          }
+                          placeholder="11.00"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : null}
+
           <div className="space-y-2 md:col-span-2">
             <Label htmlFor="profile-description">Descrição padrão na nota (opcional)</Label>
             <Input
@@ -439,7 +879,7 @@ function IssuerServiceProfileDialogBody({
             />
           </div>
 
-          <div className="flex flex-wrap gap-x-6 gap-y-2 md:col-span-2">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 md:col-span-2">
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -450,6 +890,41 @@ function IssuerServiceProfileDialogBody({
               />
               ISS retido pelo tomador
             </label>
+
+            {resolvedOpSimpNac === "3" ? (
+              <div className="flex items-center gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.inssRetained}
+                    onChange={(event) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        inssRetained: event.target.checked,
+                        inssRate:
+                          event.target.checked && !prev.inssRate ? "11.00" : prev.inssRate,
+                      }))
+                    }
+                  />
+                  Reter INSS (Anexo IV)
+                </label>
+                {form.inssRetained ? (
+                  <Input
+                    aria-label="Alíquota INSS (%)"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    className="h-7 w-20 text-xs"
+                    value={form.inssRate}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, inssRate: event.target.value }))
+                    }
+                    placeholder="11.00"
+                  />
+                ) : null}
+              </div>
+            ) : null}
 
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -468,14 +943,15 @@ function IssuerServiceProfileDialogBody({
             <button
               type="button"
               className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
-              onClick={() => setShowAdvanced((prev) => !prev)}
+              onClick={handleToggleAdvanced}
             >
               <span>
-                Configurações fiscais avançadas (NBS, IBS/CBS e código municipal)
+                Configurações fiscais avançadas (NBS, ISSQN, IBS/CBS e PIS/COFINS)
                 {!showAdvanced ? (
                   <span className="ml-2 font-normal text-muted-foreground">
-                    · {form.nbsCode ? `NBS ${form.nbsCode}` : "Padrão automático"} · CST{" "}
-                    {form.issqnCst}
+                    · {form.nbsCode ? `NBS ${form.nbsCode}` : "Padrão automático"} · IBS/CBS{" "}
+                    {form.ibsCbsCst}
+                    {form.cClassTrib ? ` / ${form.cClassTrib}` : ""}
                   </span>
                 ) : null}
               </span>
@@ -526,17 +1002,22 @@ function IssuerServiceProfileDialogBody({
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="issqn-cst">CST ISSQN</Label>
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="trib-issqn">Tributação do ISSQN (tribISSQN)</Label>
                   <Select
-                    value={form.issqnCst}
-                    onValueChange={(value) => setForm((prev) => ({ ...prev, issqnCst: value }))}
+                    value={form.tribIssqn}
+                    onValueChange={(value) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        tribIssqn: normalizeTribIssqn(value),
+                      }))
+                    }
                   >
-                    <SelectTrigger id="issqn-cst">
+                    <SelectTrigger id="trib-issqn">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {ISSQN_CST_OPTIONS.map((option) => (
+                      {TRIB_ISSQN_OPTIONS.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
                           {option.label}
                         </SelectItem>
@@ -545,15 +1026,150 @@ function IssuerServiceProfileDialogBody({
                   </Select>
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="c-class-trib">Classificação IBS/CBS (cClassTrib)</Label>
-                  <Input
-                    id="c-class-trib"
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="ibs-cbs-cst">CST IBS/CBS (LC 214/2025)</Label>
+                  <Select value={form.ibsCbsCst} onValueChange={handleIbsCbsCstChange}>
+                    <SelectTrigger id="ibs-cbs-cst">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {IBS_CBS_CST_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="md:col-span-2">
+                  <AsyncCombobox
+                    label="Classificação tributária IBS/CBS (cClassTrib)"
+                    placeholder="Busque por código (ex.: 200052) ou setor (saúde, educação, exportação)"
                     value={form.cClassTrib}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, cClassTrib: event.target.value }))
-                    }
+                    displayValue={form.cClassTribLabel || form.cClassTrib}
+                    searchAction={async (query) => {
+                      const rows = await searchIbsCbsTaxClassificationsAction({
+                        q: query,
+                        limit: 20,
+                      });
+                      return rows.map((row) => ({
+                        value: row.code,
+                        label: `${row.code} — ${row.name}`,
+                        description: [
+                          `CST ${row.cst}`,
+                          Number(row.reductionPercentIbs) > 0
+                            ? `Redução IBS ${Number(row.reductionPercentIbs)}%`
+                            : null,
+                          Number(row.reductionPercentCbs) > 0
+                            ? `CBS ${Number(row.reductionPercentCbs)}%`
+                            : null,
+                          row.legalBasis,
+                        ]
+                          .filter(Boolean)
+                          .join(" · "),
+                      }));
+                    }}
+                    onSelect={(option) => {
+                      const prefix = option.value.slice(0, 3);
+                      setForm((prev) => ({
+                        ...prev,
+                        cClassTrib: option.value,
+                        cClassTribLabel: option.label,
+                        ibsCbsCst: prefix.length === 3 ? prefix : prev.ibsCbsCst,
+                        issqnCst: prefix.length === 3 ? prefix : prev.issqnCst,
+                      }));
+                    }}
                   />
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Selecionar a classificação sincroniza automaticamente o CST IBS/CBS (regra
+                    E0959). Atual: <span className="font-mono">{form.cClassTrib || "—"}</span>
+                  </p>
+                </div>
+
+                {form.ibsCbsCst === "510" ? (
+                  <div className="grid gap-3 rounded-md border bg-background p-3 md:col-span-2 sm:grid-cols-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="p-dif-uf" className="text-xs">
+                        Diferimento IBS UF (%)
+                      </Label>
+                      <Input
+                        id="p-dif-uf"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        value={form.pDifUf}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, pDifUf: event.target.value }))
+                        }
+                        placeholder="100.00"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="p-dif-mun" className="text-xs">
+                        Diferimento IBS Mun (%)
+                      </Label>
+                      <Input
+                        id="p-dif-mun"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        value={form.pDifMun}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, pDifMun: event.target.value }))
+                        }
+                        placeholder="100.00"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="p-dif-cbs" className="text-xs">
+                        Diferimento CBS (%)
+                      </Label>
+                      <Input
+                        id="p-dif-cbs"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        value={form.pDifCbs}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, pDifCbs: event.target.value }))
+                        }
+                        placeholder="100.00"
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="c-cred-pres">Crédito presumido IBS/CBS (cCredPres)</Label>
+                  <Select
+                    value={form.cCredPres || "__none__"}
+                    onValueChange={(value) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        cCredPres: value === "__none__" ? "" : value,
+                      }))
+                    }
+                  >
+                    <SelectTrigger id="c-cred-pres">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">Nenhum (padrão)</SelectItem>
+                      {presumedCredits.map((credit) => (
+                        <SelectItem key={credit.code} value={credit.code}>
+                          {credit.code} — {credit.name}
+                        </SelectItem>
+                      ))}
+                      {form.cCredPres &&
+                      !presumedCredits.some((credit) => credit.code === form.cCredPres) ? (
+                        <SelectItem value={form.cCredPres}>Código {form.cCredPres}</SelectItem>
+                      ) : null}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-2">
@@ -562,8 +1178,12 @@ function IssuerServiceProfileDialogBody({
                     id="c-ind-op"
                     value={form.cIndOp}
                     onChange={(event) =>
-                      setForm((prev) => ({ ...prev, cIndOp: event.target.value }))
+                      setForm((prev) => ({
+                        ...prev,
+                        cIndOp: event.target.value.replace(/\D/g, "").slice(0, 6),
+                      }))
                     }
+                    maxLength={6}
                   />
                 </div>
 
@@ -623,6 +1243,60 @@ function IssuerServiceProfileDialogBody({
                     </SelectContent>
                   </Select>
                 </div>
+
+                {isNormalRegime ? (
+                  <>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="pis-cofins-cst">CST PIS/COFINS próprio</Label>
+                      <Select
+                        value={form.pisCofinsCst}
+                        onValueChange={(value) =>
+                          setForm((prev) => ({ ...prev, pisCofinsCst: value }))
+                        }
+                      >
+                        <SelectTrigger id="pis-cofins-cst">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PIS_COFINS_CST_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs md:col-span-2">
+                      <input
+                        type="checkbox"
+                        checked={form.emitOwnPisCofins}
+                        onChange={(event) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            emitOwnPisCofins: event.target.checked,
+                            pisCofinsCst:
+                              event.target.checked && prev.pisCofinsCst === "00"
+                                ? "01"
+                                : prev.pisCofinsCst,
+                          }))
+                        }
+                      />
+                      Destacar PIS/COFINS próprio na DPS (débito próprio — distinto da CSRF retida)
+                    </label>
+                  </>
+                ) : null}
+
+                <label className="flex items-center gap-2 text-xs md:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={form.allowBcAdjustment}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, allowBcAdjustment: event.target.checked }))
+                    }
+                  />
+                  Permitir exclusão/ajuste de base IBS/CBS (reembolsos, materiais ou repasses)
+                </label>
               </div>
             ) : null}
           </div>

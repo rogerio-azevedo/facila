@@ -74,10 +74,68 @@ async function seedNationalServiceCodes() {
   console.log(`National service codes seeded: ${items.length}`);
 }
 
+async function seedIbsCbsTaxClassifications() {
+  const items = readJson("ibs-cbs-tax-classifications.json");
+  const rows = items.map((item) => ({
+    code: item.code,
+    cst: item.cst,
+    name: item.name,
+    description: item.description,
+    legal_basis: item.legalBasis ?? null,
+    reduction_percent_ibs: Number(item.reductionPercentIbs ?? 0).toFixed(2),
+    reduction_percent_cbs: Number(item.reductionPercentCbs ?? 0).toFixed(2),
+    requires_deferral: Boolean(item.requiresDeferral),
+    allows_presumed_credit: Boolean(item.allowsPresumedCredit),
+    requires_regular_tax: Boolean(item.requiresRegularTax),
+    applies_to_services: item.appliesToServices !== false,
+  }));
+
+  await db`
+    INSERT INTO ibs_cbs_tax_classifications ${db(rows)}
+    ON CONFLICT (code) DO UPDATE SET
+      cst = EXCLUDED.cst,
+      name = EXCLUDED.name,
+      description = EXCLUDED.description,
+      legal_basis = EXCLUDED.legal_basis,
+      reduction_percent_ibs = EXCLUDED.reduction_percent_ibs,
+      reduction_percent_cbs = EXCLUDED.reduction_percent_cbs,
+      requires_deferral = EXCLUDED.requires_deferral,
+      allows_presumed_credit = EXCLUDED.allows_presumed_credit,
+      requires_regular_tax = EXCLUDED.requires_regular_tax,
+      applies_to_services = EXCLUDED.applies_to_services
+  `;
+
+  console.log(`IBS/CBS tax classifications seeded: ${items.length}`);
+}
+
+async function seedIbsCbsPresumedCredits() {
+  const items = readJson("ibs-cbs-presumed-credits.json");
+  const rows = items.map((item) => ({
+    code: item.code,
+    name: item.name,
+    description: item.description,
+    legal_basis: item.legalBasis ?? null,
+    appropriation_mode: item.appropriationMode ?? "event",
+  }));
+
+  await db`
+    INSERT INTO ibs_cbs_presumed_credits ${db(rows)}
+    ON CONFLICT (code) DO UPDATE SET
+      name = EXCLUDED.name,
+      description = EXCLUDED.description,
+      legal_basis = EXCLUDED.legal_basis,
+      appropriation_mode = EXCLUDED.appropriation_mode
+  `;
+
+  console.log(`IBS/CBS presumed credits seeded: ${items.length}`);
+}
+
 try {
   await seedMunicipalities();
   await seedCnaeCodes();
   await seedNationalServiceCodes();
+  await seedIbsCbsTaxClassifications();
+  await seedIbsCbsPresumedCredits();
   console.log("Reference data seed completed.");
 } finally {
   await db.end();

@@ -3,6 +3,8 @@ import { parseNfseXml } from "open-nfse";
 
 import { normalizeNfseXmlForParse } from "@/lib/nfse-normalize";
 import { ForbiddenError } from "@/server/dal/context";
+import { getIssuerById } from "@/server/dal/issuers";
+import { getMunicipalityByIbge } from "@/server/dal/municipalities";
 import { getServiceInvoiceById, updateServiceInvoice } from "@/server/dal/service-invoices";
 import {
   buildDanfseDownloadFilename,
@@ -49,11 +51,24 @@ export async function GET(request: Request, context: RouteContext) {
           const xml = normalizeNfseXmlForParse(xmlBuffer.toString("utf8"));
           const nfse = parseNfseXml(xml);
 
+          const tomaLocalidade = nfse.infNFSe.DPS.infDPS.toma?.end?.localidade;
+          const tomaCMun =
+            tomaLocalidade && "endNac" in tomaLocalidade ? tomaLocalidade.endNac.cMun : undefined;
+
+          const [issuer, tomaMunicipality] = await Promise.all([
+            getIssuerById(invoice.issuerId),
+            tomaCMun ? getMunicipalityByIbge(tomaCMun) : Promise.resolve(null),
+          ]);
+
           const pdfBuffer = await generateModernDanfse(nfse, {
             ambiente: invoice.environment,
             canceled: isCanceled,
             cancelReason: invoice.cancelReason ?? undefined,
             canceledAt: invoice.canceledAt ?? undefined,
+            emitMunicipalRegistration: issuer?.municipalRegistration ?? undefined,
+            tomadorMunicipalityLabel: tomaMunicipality
+              ? `${tomaMunicipality.name} - ${tomaMunicipality.uf}`
+              : undefined,
           });
 
           const danfseKey = await uploadNfseFile({

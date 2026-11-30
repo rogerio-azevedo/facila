@@ -1,0 +1,23 @@
+[
+  {
+    "code": "01",
+    "name": "Produtor rural PF não contribuinte",
+    "description": "Crédito presumido na aquisição de bens e serviços de produtor rural ou produtor rural integrado pessoa física não contribuinte.",
+    "legalBasis": "Art. 168 c/c Art. 164 — LC 214/2025",
+    "appropriationMode": "event"
+  },
+  {
+    "code": "02",
+    "name": "Transportador autônomo de cargas (TAC PF)",
+    "description": "Crédito presumido na contratação de serviço de transporte rodoviário de cargas prestado por transportador autônomo PF não contribuinte.",
+    "legalBasis": "Art. 169 — LC 214/2025",
+    "appropriationMode": "event"
+  },
+  {
+    "code": "03",
+    "name": "Resíduos e materiais recicláveis de PF",
+    "description": "Crédito presumido na aquisição de resíduos e materiais recicláveis/reutilizáveis de pessoas físicas para fins de reciclagem.",
+    "legalBasis": "Art. 170 — LC 214/2025",
+    "appropriationMode": "event"
+  }
+]

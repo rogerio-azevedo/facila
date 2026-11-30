@@ -15,6 +15,8 @@ export interface GenerateDanfseOptions {
   canceled?: boolean;
   cancelReason?: string;
   canceledAt?: Date | string;
+  emitMunicipalRegistration?: string;
+  tomadorMunicipalityLabel?: string;
 }
 
 export function buildDanfseStorageFilename(canceled = false): string {
@@ -652,7 +654,7 @@ export async function generateModernDanfse(
         y: eY,
         width: rightW * 0.46,
         label: "INSC. MUNICIPAL",
-        value: emit.IM || "Isento / N/A",
+        value: emit.IM || options?.emitMunicipalRegistration || "Isento / N/A",
         valueSize: 7.6,
       });
 
@@ -727,7 +729,13 @@ export async function generateModernDanfse(
           const tomaLogradouro = `${end.xLgr}, ${end.nro}${end.xCpl ? ` — ${end.xCpl}` : ""}`;
           const isNac = "endNac" in end.localidade;
           const tomaCep = isNac ? formatCep(end.localidade.endNac.CEP) : "Exterior";
-          const tomaBairroCep = [end.xBairro, `CEP: ${tomaCep}`].filter(Boolean).join(" • ");
+          const tomaBairroCep = [
+            end.xBairro,
+            isNac ? options?.tomadorMunicipalityLabel : null,
+            `CEP: ${tomaCep}`,
+          ]
+            .filter(Boolean)
+            .join(" • ");
           const tomaAddrY = tY + tomaNameH + 3;
 
           doc
@@ -920,7 +928,12 @@ export async function generateModernDanfse(
         { label: "BASE DE CÁLCULO", value: `R$ ${formatCurrency(vBc)}`, bold: false },
         {
           label: "ALÍQUOTA ISSQN",
-          value: pAliq !== undefined ? `${formatCurrency(pAliq)}%` : "Isento / Simples",
+          value:
+            pAliq !== undefined
+              ? `${formatCurrency(pAliq)}%`
+              : dps.prest.regTrib.opSimpNac === "1"
+                ? "—"
+                : "Isento / Simples",
           bold: false,
         },
         {
@@ -990,14 +1003,35 @@ export async function generateModernDanfse(
       // -----------------------------------------------------------------------
       // Informações Fiscais Complementares (Altura Dinâmica + Regime Correto)
       // -----------------------------------------------------------------------
-      const totTrib = dpsValores.trib?.totTrib as Record<string, unknown> | undefined;
-      const rawPercent = totTrib?.pTotTribSN ?? totTrib?.pTotTrib;
-      const pTotTribSn = typeof rawPercent === "number" ? rawPercent : undefined;
+      const totTrib = dpsValores.trib?.totTrib as
+        | {
+            pTotTribSN?: number;
+            pTotTrib?: { pTotTribFed?: number; pTotTribEst?: number; pTotTribMun?: number };
+            vTotTrib?: { vTotTribFed?: number; vTotTribEst?: number; vTotTribMun?: number };
+          }
+        | undefined;
 
       const notesParts: string[] = [];
-      if (pTotTribSn !== undefined) {
+      if (typeof totTrib?.pTotTribSN === "number") {
+        const pct = totTrib.pTotTribSN;
         notesParts.push(
-          `Tributos aproximados (Lei 12.741/2012): ${formatCurrency(pTotTribSn)}% (R$ ${formatCurrency((vServ * pTotTribSn) / 100)}).`,
+          `Tributos aproximados (Lei 12.741/2012): ${formatCurrency(pct)}% (R$ ${formatCurrency((vServ * pct) / 100)}).`,
+        );
+      } else if (totTrib?.pTotTrib && typeof totTrib.pTotTrib === "object") {
+        const fed = Number(totTrib.pTotTrib.pTotTribFed ?? 0);
+        const est = Number(totTrib.pTotTrib.pTotTribEst ?? 0);
+        const mun = Number(totTrib.pTotTrib.pTotTribMun ?? 0);
+        const totalPct = fed + est + mun;
+        notesParts.push(
+          `Tributos aproximados (Lei 12.741/2012): ${formatCurrency(totalPct)}% (R$ ${formatCurrency((vServ * totalPct) / 100)}) — Federal ${formatCurrency(fed)}%, Estadual ${formatCurrency(est)}%, Municipal ${formatCurrency(mun)}%.`,
+        );
+      } else if (totTrib?.vTotTrib && typeof totTrib.vTotTrib === "object") {
+        const fed = Number(totTrib.vTotTrib.vTotTribFed ?? 0);
+        const est = Number(totTrib.vTotTrib.vTotTribEst ?? 0);
+        const mun = Number(totTrib.vTotTrib.vTotTribMun ?? 0);
+        const totalVal = fed + est + mun;
+        notesParts.push(
+          `Tributos aproximados (Lei 12.741/2012): R$ ${formatCurrency(totalVal)} — Federal R$ ${formatCurrency(fed)}, Estadual R$ ${formatCurrency(est)}, Municipal R$ ${formatCurrency(mun)}.`,
         );
       }
       if (dps.prest.regTrib.opSimpNac === "3") {
@@ -1008,6 +1042,35 @@ export async function generateModernDanfse(
         notesParts.push(
           "Documento emitido por Microempreendedor Individual (MEI) optante pelo Simples Nacional.",
         );
+      }
+
+      const ibsCbsTot = (
+        inf as {
+          IBSCBS?: {
+            totCIBS?: {
+              gIBS?: { vIBSTot?: number; gIBSCredPres?: { vCredPresIBS?: number } };
+              gCBS?: { vCBS?: number; gCBSCredPres?: { vCredPresCBS?: number } };
+            };
+          };
+        }
+      ).IBSCBS?.totCIBS;
+      if (ibsCbsTot) {
+        const ibsParts: string[] = [];
+        if (typeof ibsCbsTot.gIBS?.vIBSTot === "number") {
+          ibsParts.push(`IBS R$ ${formatCurrency(ibsCbsTot.gIBS.vIBSTot)}`);
+        }
+        if (typeof ibsCbsTot.gCBS?.vCBS === "number") {
+          ibsParts.push(`CBS R$ ${formatCurrency(ibsCbsTot.gCBS.vCBS)}`);
+        }
+        if (typeof ibsCbsTot.gIBS?.gIBSCredPres?.vCredPresIBS === "number") {
+          ibsParts.push(`Créd. Pres. IBS R$ ${formatCurrency(ibsCbsTot.gIBS.gIBSCredPres.vCredPresIBS)}`);
+        }
+        if (typeof ibsCbsTot.gCBS?.gCBSCredPres?.vCredPresCBS === "number") {
+          ibsParts.push(`Créd. Pres. CBS R$ ${formatCurrency(ibsCbsTot.gCBS.gCBSCredPres.vCredPresCBS)}`);
+        }
+        if (ibsParts.length > 0) {
+          notesParts.push(`Reforma Tributária (LC 214/2025): ${ibsParts.join(" · ")}.`);
+        }
       }
       if (options?.observacoes) {
         notesParts.push(options.observacoes.trim());

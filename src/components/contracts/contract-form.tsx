@@ -22,13 +22,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { uploadContractPdf } from "@/lib/contract-file-upload";
-import type { ContractFormInitial } from "@/lib/contract-form-initial";
+import type { ContractFormInitial, TriStateOverride } from "@/lib/contract-form-initial";
 import {
   CONTRACT_STATUS_OPTIONS,
   READJUSTMENT_MONTH_OPTIONS,
   READJUSTMENT_OPTIONS,
   type ContractFormState,
 } from "@/schemas/contracts";
+import type { IssuerServiceProfileOption } from "@/server/dal/issuer-service-profiles";
+import type { IssuerOption } from "@/server/dal/issuers";
 
 type ClientOption = {
   id: string;
@@ -41,6 +43,8 @@ type ContractFormProps = {
   mode: "create" | "edit";
   contractId?: string;
   clients: ClientOption[];
+  issuers?: IssuerOption[];
+  serviceProfiles?: IssuerServiceProfileOption[];
   initial?: Partial<ContractFormValues>;
   fileMeta?: {
     fileName: string | null;
@@ -48,6 +52,12 @@ type ContractFormProps = {
   };
   initialUploadError?: string;
 };
+
+const RETENTION_OVERRIDE_OPTIONS: ReadonlyArray<{ value: TriStateOverride; label: string }> = [
+  { value: "inherit", label: "Herdar do serviço" },
+  { value: "true", label: "Sempre reter" },
+  { value: "false", label: "Não reter" },
+];
 
 const defaultValues: ContractFormValues = {
   clientId: "",
@@ -61,12 +71,20 @@ const defaultValues: ContractFormValues = {
   readjustmentIndex: "",
   readjustmentMonth: "",
   status: "active",
+  issuerId: "",
+  issuerServiceProfileId: "",
+  issRetainedOverride: "inherit",
+  irrfRetainedOverride: "inherit",
+  csrfRetainedOverride: "inherit",
+  inssRetainedOverride: "inherit",
 };
 
 export function ContractForm({
   mode,
   contractId,
   clients,
+  issuers = [],
+  serviceProfiles = [],
   initial,
   fileMeta,
   initialUploadError,
@@ -82,8 +100,33 @@ export function ContractForm({
   const [isPending, startTransition] = useTransition();
   const [isDeleting, startDeleteTransition] = useTransition();
 
+  const defaultIssuer = issuers.find((item) => item.isDefault) ?? issuers[0] ?? null;
+  const effectiveIssuerId = values.issuerId || defaultIssuer?.id || "";
+  const availableProfiles = effectiveIssuerId
+    ? serviceProfiles.filter((profile) => profile.issuerId === effectiveIssuerId)
+    : serviceProfiles;
+
   const updateField = <K extends keyof ContractFormValues>(key: K, value: ContractFormValues[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
+  };
+
+  const handleIssuerChange = (nextIssuerId: string) => {
+    setValues((current) => {
+      const targetIssuerId = nextIssuerId || defaultIssuer?.id || "";
+      const stillMatches =
+        !current.issuerServiceProfileId ||
+        serviceProfiles.some(
+          (profile) =>
+            profile.id === current.issuerServiceProfileId &&
+            (!targetIssuerId || profile.issuerId === targetIssuerId),
+        );
+
+      return {
+        ...current,
+        issuerId: nextIssuerId,
+        issuerServiceProfileId: stillMatches ? current.issuerServiceProfileId : "",
+      };
+    });
   };
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -104,6 +147,12 @@ export function ContractForm({
         readjustmentIndex: values.readjustmentIndex,
         readjustmentMonth: values.readjustmentMonth,
         status: values.status,
+        issuerId: values.issuerId,
+        issuerServiceProfileId: values.issuerServiceProfileId,
+        issRetainedOverride: values.issRetainedOverride,
+        irrfRetainedOverride: values.irrfRetainedOverride,
+        csrfRetainedOverride: values.csrfRetainedOverride,
+        inssRetainedOverride: values.inssRetainedOverride,
       };
 
       if (mode === "create") {
@@ -350,6 +399,158 @@ export function ContractForm({
           </div>
         </CardContent>
       </Card>
+
+      {issuers.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Configuração fiscal da NFS-e (opcional)</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              Defina um emissor, serviço (CNAE/LC 116) ou regras de retenção específicas para este
+              contrato. Deixe no padrão para herdar a configuração do emissor e do serviço.
+            </p>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="issuerId">Emissor da NFS-e</Label>
+                <Select
+                  value={values.issuerId || "__default__"}
+                  onValueChange={(value) =>
+                    handleIssuerChange(value === "__default__" ? "" : value)
+                  }
+                >
+                  <SelectTrigger id="issuerId" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">
+                      Emissor padrão
+                      {defaultIssuer
+                        ? ` (${defaultIssuer.tradeName || defaultIssuer.legalName})`
+                        : ""}
+                    </SelectItem>
+                    {issuers.map((issuer) => (
+                      <SelectItem key={issuer.id} value={issuer.id}>
+                        {issuer.tradeName || issuer.legalName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="issuerServiceProfileId">Serviço / Tributação</Label>
+                <Select
+                  value={values.issuerServiceProfileId || "__default__"}
+                  onValueChange={(value) =>
+                    updateField("issuerServiceProfileId", value === "__default__" ? "" : value)
+                  }
+                >
+                  <SelectTrigger id="issuerServiceProfileId" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">Tributação padrão do emissor</SelectItem>
+                    {availableProfiles.map((profile) => (
+                      <SelectItem key={profile.id} value={profile.id}>
+                        {profile.name} (LC 116 {profile.nationalServiceCode} · ISS{" "}
+                        {Number(profile.issRate).toFixed(2)}%)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-2">
+                <Label htmlFor="issRetainedOverride">ISS retido</Label>
+                <Select
+                  value={values.issRetainedOverride}
+                  onValueChange={(value) =>
+                    updateField("issRetainedOverride", value as TriStateOverride)
+                  }
+                >
+                  <SelectTrigger id="issRetainedOverride" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {RETENTION_OVERRIDE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="irrfRetainedOverride">IRRF retido</Label>
+                <Select
+                  value={values.irrfRetainedOverride}
+                  onValueChange={(value) =>
+                    updateField("irrfRetainedOverride", value as TriStateOverride)
+                  }
+                >
+                  <SelectTrigger id="irrfRetainedOverride" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {RETENTION_OVERRIDE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="csrfRetainedOverride">CSRF retida (4,65%)</Label>
+                <Select
+                  value={values.csrfRetainedOverride}
+                  onValueChange={(value) =>
+                    updateField("csrfRetainedOverride", value as TriStateOverride)
+                  }
+                >
+                  <SelectTrigger id="csrfRetainedOverride" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {RETENTION_OVERRIDE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="inssRetainedOverride">INSS / CP retido</Label>
+                <Select
+                  value={values.inssRetainedOverride}
+                  onValueChange={(value) =>
+                    updateField("inssRetainedOverride", value as TriStateOverride)
+                  }
+                >
+                  <SelectTrigger id="inssRetainedOverride" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {RETENTION_OVERRIDE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>

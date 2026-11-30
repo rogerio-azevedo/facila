@@ -38,6 +38,8 @@ export type ActiveContractForBilling = {
   dueDay: number;
   startDate: Date;
   endDate: Date | null;
+  issuerId: string | null;
+  issuerServiceProfileId: string | null;
 };
 
 export type ContractSummary = {
@@ -202,6 +204,8 @@ export async function listActiveContractsForBilling(): Promise<ActiveContractFor
       dueDay: contracts.dueDay,
       startDate: contracts.startDate,
       endDate: contracts.endDate,
+      issuerId: contracts.issuerId,
+      issuerServiceProfileId: contracts.issuerServiceProfileId,
     })
     .from(contracts)
     .where(and(eq(contracts.companyId, ctx.companyId), eq(contracts.status, "active")))
@@ -224,6 +228,8 @@ export async function listContractOptions(): Promise<ActiveContractForBilling[]>
       dueDay: contracts.dueDay,
       startDate: contracts.startDate,
       endDate: contracts.endDate,
+      issuerId: contracts.issuerId,
+      issuerServiceProfileId: contracts.issuerServiceProfileId,
     })
     .from(contracts)
     .where(eq(contracts.companyId, ctx.companyId))
@@ -318,6 +324,12 @@ export async function createContract(
       readjustmentIndex: input.readjustmentIndex,
       readjustmentMonth: input.readjustmentMonth,
       status: input.status,
+      issuerId: input.issuerId ?? null,
+      issuerServiceProfileId: input.issuerServiceProfileId ?? null,
+      issRetainedOverride: input.issRetainedOverride ?? null,
+      irrfRetainedOverride: input.irrfRetainedOverride ?? null,
+      csrfRetainedOverride: input.csrfRetainedOverride ?? null,
+      inssRetainedOverride: input.inssRetainedOverride ?? null,
     })
     .returning();
 
@@ -355,6 +367,12 @@ export async function updateContract(
       readjustmentIndex: input.readjustmentIndex,
       readjustmentMonth: input.readjustmentMonth,
       status: input.status,
+      issuerId: input.issuerId ?? null,
+      issuerServiceProfileId: input.issuerServiceProfileId ?? null,
+      issRetainedOverride: input.issRetainedOverride ?? null,
+      irrfRetainedOverride: input.irrfRetainedOverride ?? null,
+      csrfRetainedOverride: input.csrfRetainedOverride ?? null,
+      inssRetainedOverride: input.inssRetainedOverride ?? null,
       updatedAt: new Date(),
     })
     .where(and(eq(contracts.id, contractId), eq(contracts.companyId, ctx.companyId)))

@@ -51,8 +51,17 @@ import {
 } from "@/lib/format-cnae";
 import { formatCep, formatCnpj, formatPhone } from "@/lib/format-document";
 import {
+  deriveDefaultIbsCbsRegime,
+  deriveDefaultPisCofinsRegime,
+  deriveOpSimpNacFromTaxRegime,
+  deriveTaxRegimeFromOpSimpNac,
+  IBS_CBS_REGIME_OPTIONS,
+  ISSUER_TAX_REGIME_OPTIONS,
   REG_AP_TRIB_SN_OPTIONS,
   REG_ESP_TRIB_OPTIONS,
+  type IssuerIbsCbsRegime,
+  type IssuerPisCofinsRegime,
+  type IssuerTaxRegime,
 } from "@/lib/nfse-tributacao-options";
 import { isValidCnpj } from "@/lib/validate-document";
 import type { IssuerFormState } from "@/schemas/issuers";
@@ -73,6 +82,9 @@ type IssuerFields = {
   email: string;
   phone: string;
   opSimpNac: "1" | "2" | "3";
+  taxRegime: IssuerTaxRegime;
+  pisCofinsRegime: IssuerPisCofinsRegime;
+  ibsCbsRegime: IssuerIbsCbsRegime;
   regApTribSn: "1" | "2" | "3" | "";
   regEspTrib: "0" | "1" | "2" | "3" | "4" | "5" | "6";
   incentivadorCultural: boolean;
@@ -122,6 +134,9 @@ const defaultIssuer: IssuerFields = {
   email: "",
   phone: "",
   opSimpNac: "1",
+  taxRegime: "lucro_presumido",
+  pisCofinsRegime: "cumulativo",
+  ibsCbsRegime: "regular",
   regApTribSn: "",
   regEspTrib: "0",
   incentivadorCultural: false,
@@ -169,8 +184,16 @@ function draftProfileFromPublicCnae(item: PublicCnpjCnae): ProfileFormState {
     nbsCode: s.nbsCode,
     issRate: s.suggestedIssRate.toFixed(2),
     pTotTribSn: s.suggestedPTotTribSn !== undefined ? s.suggestedPTotTribSn.toFixed(2) : "",
+    pTotTribFed: s.suggestedPTotTribFed !== undefined ? s.suggestedPTotTribFed.toFixed(2) : "",
+    pTotTribEst: s.suggestedPTotTribFed !== undefined ? "0.00" : "",
+    pTotTribMun: "",
+    irrfRate: s.suggestedIrrfRate !== undefined ? s.suggestedIrrfRate.toFixed(2) : "",
+    inssRate: s.suggestedInssRate !== undefined ? s.suggestedInssRate.toFixed(2) : "",
+    ibsCbsCst: s.suggestedIbsCbsCst,
+    issqnCst: s.suggestedIbsCbsCst,
+    cClassTrib: s.suggestedCClassTrib,
     isDefault: item.isPrimary,
-    suggestionHint: s.simplesAnexoExplanation,
+    suggestionHint: [s.simplesAnexoExplanation, s.suggestedIbsCbsHint].filter(Boolean).join(" · ") || undefined,
   };
 }
 
@@ -182,9 +205,16 @@ export function IssuerForm({
   initialCnaes = [],
 }: IssuerFormProps) {
   const isCreateMode = mode === "create";
+  const initialTaxRegime =
+    initialIssuer?.taxRegime ?? deriveTaxRegimeFromOpSimpNac(initialIssuer?.opSimpNac ?? "1");
   const [issuer, setIssuer] = useState<IssuerFields>({
     ...defaultIssuer,
     ...initialIssuer,
+    taxRegime: initialTaxRegime,
+    opSimpNac: deriveOpSimpNacFromTaxRegime(initialTaxRegime),
+    pisCofinsRegime:
+      initialIssuer?.pisCofinsRegime ?? deriveDefaultPisCofinsRegime(initialTaxRegime),
+    ibsCbsRegime: initialIssuer?.ibsCbsRegime ?? deriveDefaultIbsCbsRegime(initialTaxRegime),
     cnpj: initialIssuer?.cnpj ? formatCnpj(initialIssuer.cnpj) : "",
     phone: initialIssuer?.phone ? formatPhone(initialIssuer.phone) : "",
   });
@@ -295,6 +325,8 @@ export function IssuerForm({
 
       const data = result.data;
 
+      const lookedUpTaxRegime = deriveTaxRegimeFromOpSimpNac(data.opSimpNac);
+
       setIssuer((prev) => ({
         ...prev,
         cnpj: formatCnpj(data.cnpj),
@@ -305,6 +337,19 @@ export function IssuerForm({
         codMunicipioIbge: data.codMunicipioIbge || prev.codMunicipioIbge,
         municipalityLabel: data.municipalityLabel || prev.municipalityLabel,
         opSimpNac: data.opSimpNac,
+        taxRegime:
+          data.opSimpNac === "1" && prev.taxRegime === "lucro_real"
+            ? "lucro_real"
+            : lookedUpTaxRegime,
+        pisCofinsRegime: deriveDefaultPisCofinsRegime(
+          data.opSimpNac === "1" && prev.taxRegime === "lucro_real"
+            ? "lucro_real"
+            : lookedUpTaxRegime,
+        ),
+        ibsCbsRegime:
+          data.opSimpNac === "3" && prev.ibsCbsRegime === "simples_outside"
+            ? "simples_outside"
+            : deriveDefaultIbsCbsRegime(lookedUpTaxRegime),
         regApTribSn: data.opSimpNac === "3" ? prev.regApTribSn || "1" : "",
       }));
 
@@ -390,10 +435,17 @@ export function IssuerForm({
     setIssuer((prev) => ({ ...prev, [key]: value }));
   }
 
-  function handleOpSimpNacChange(nextOp: IssuerFields["opSimpNac"]) {
+  function handleTaxRegimeChange(nextRegime: IssuerTaxRegime) {
+    const nextOp = deriveOpSimpNacFromTaxRegime(nextRegime);
     setIssuer((prev) => ({
       ...prev,
+      taxRegime: nextRegime,
       opSimpNac: nextOp,
+      pisCofinsRegime: deriveDefaultPisCofinsRegime(nextRegime),
+      ibsCbsRegime:
+        nextRegime === "simples_nacional" && prev.ibsCbsRegime === "simples_outside"
+          ? "simples_outside"
+          : deriveDefaultIbsCbsRegime(nextRegime),
       regApTribSn: nextOp === "3" ? prev.regApTribSn || "1" : "",
     }));
 
@@ -409,6 +461,8 @@ export function IssuerForm({
                 : nextOp === "1"
                   ? ""
                   : profile.pTotTribSn,
+            pTotTribFed: nextOp === "1" ? profile.pTotTribFed || "13.45" : "",
+            pTotTribEst: nextOp === "1" ? profile.pTotTribEst || "0.00" : "",
             issRate: nextOp === "2" ? "0.00" : profile.issRate === "0.00" ? "2.00" : profile.issRate,
           };
         }
@@ -535,6 +589,9 @@ export function IssuerForm({
         email: issuer.email,
         phone: issuer.phone,
         opSimpNac: issuer.opSimpNac,
+        taxRegime: issuer.taxRegime,
+        pisCofinsRegime: issuer.pisCofinsRegime,
+        ibsCbsRegime: issuer.ibsCbsRegime,
         regApTribSn: issuer.regApTribSn,
         regEspTrib: issuer.regEspTrib,
         incentivadorCultural: issuer.incentivadorCultural,
@@ -711,47 +768,82 @@ export function IssuerForm({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="opSimpNac">Simples Nacional</Label>
+            <Label htmlFor="taxRegime">Regime tributário</Label>
             <Select
-              value={issuer.opSimpNac}
-              onValueChange={(value) => handleOpSimpNacChange(value as IssuerFields["opSimpNac"])}
+              value={issuer.taxRegime}
+              onValueChange={(value) => handleTaxRegimeChange(value as IssuerTaxRegime)}
             >
-              <SelectTrigger id="opSimpNac">
+              <SelectTrigger id="taxRegime">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="1">Não optante (Regime Normal)</SelectItem>
-                <SelectItem value="2">MEI</SelectItem>
-                <SelectItem value="3">ME/EPP</SelectItem>
+                {ISSUER_TAX_REGIME_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              {ISSUER_TAX_REGIME_OPTIONS.find((option) => option.value === issuer.taxRegime)
+                ?.description ?? ""}
+            </p>
           </div>
           {issuer.opSimpNac === "3" ? (
-            <div className="space-y-2">
-              <Label htmlFor="regApTribSn">Apuração do Simples Nacional</Label>
-              <Select
-                value={issuer.regApTribSn || ""}
-                onValueChange={(value) =>
-                  updateIssuerField("regApTribSn", value as IssuerFields["regApTribSn"])
-                }
-              >
-                <SelectTrigger id="regApTribSn">
-                  <SelectValue placeholder="Selecione" />
-                </SelectTrigger>
-                <SelectContent>
-                  {REG_AP_TRIB_SN_OPTIONS.filter((option) => option.value !== "").map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {issuerErrors?.regApTribSn?.map((err) => (
-                <p key={err} className="text-sm text-destructive">
-                  {err}
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="regApTribSn">Apuração do Simples Nacional</Label>
+                <Select
+                  value={issuer.regApTribSn || ""}
+                  onValueChange={(value) =>
+                    updateIssuerField("regApTribSn", value as IssuerFields["regApTribSn"])
+                  }
+                >
+                  <SelectTrigger id="regApTribSn">
+                    <SelectValue placeholder="Selecione" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REG_AP_TRIB_SN_OPTIONS.filter((option) => option.value !== "").map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {issuerErrors?.regApTribSn?.map((err) => (
+                  <p key={err} className="text-sm text-destructive">
+                    {err}
+                  </p>
+                ))}
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="ibsCbsRegime">Apuração IBS / CBS (Reforma Tributária)</Label>
+                <Select
+                  value={issuer.ibsCbsRegime}
+                  onValueChange={(value) =>
+                    updateIssuerField("ibsCbsRegime", value as IssuerIbsCbsRegime)
+                  }
+                >
+                  <SelectTrigger id="ibsCbsRegime">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {IBS_CBS_REGIME_OPTIONS.filter(
+                      (option) =>
+                        option.value === "simples_inside" || option.value === "simples_outside",
+                    ).map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {IBS_CBS_REGIME_OPTIONS.find((option) => option.value === issuer.ibsCbsRegime)
+                    ?.description ?? ""}
                 </p>
-              ))}
-            </div>
+              </div>
+            </>
           ) : null}
           <div className="space-y-2">
             <Label htmlFor="regEspTrib">Regime especial de tributação</Label>

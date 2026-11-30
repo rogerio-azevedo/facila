@@ -16,6 +16,26 @@ export const issuerStatusEnum = pgEnum("issuer_status", ["active", "inactive"]);
 
 export const issuerEnvironmentEnum = pgEnum("issuer_environment", ["homologacao", "producao"]);
 
+export const issuerTaxRegimeEnum = pgEnum("issuer_tax_regime", [
+  "mei",
+  "simples_nacional",
+  "lucro_presumido",
+  "lucro_real",
+]);
+
+export const issuerPisCofinsRegimeEnum = pgEnum("issuer_pis_cofins_regime", [
+  "none",
+  "cumulativo",
+  "nao_cumulativo",
+]);
+
+export const issuerIbsCbsRegimeEnum = pgEnum("issuer_ibs_cbs_regime", [
+  "regular",
+  "simples_inside",
+  "simples_outside",
+  "mei_exempt",
+]);
+
 export const issuers = pgTable(
   "issuers",
   {
@@ -34,6 +54,9 @@ export const issuers = pgTable(
     email: text("email"),
     phone: text("phone"),
     opSimpNac: text("op_simp_nac").notNull().default("1"),
+    taxRegime: issuerTaxRegimeEnum("tax_regime").notNull().default("lucro_presumido"),
+    pisCofinsRegime: issuerPisCofinsRegimeEnum("pis_cofins_regime").notNull().default("none"),
+    ibsCbsRegime: issuerIbsCbsRegimeEnum("ibs_cbs_regime").notNull().default("regular"),
     regApTribSn: text("reg_ap_trib_sn"),
     regEspTrib: text("reg_esp_trib").notNull().default("0"),
     incentivadorCultural: boolean("incentivador_cultural").notNull().default(false),

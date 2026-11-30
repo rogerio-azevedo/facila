@@ -32,6 +32,15 @@ function isValidCnpj(cnpj: string): boolean {
 
 export const personTypeSchema = z.enum(["individual", "organization"]);
 export const icmsTaxpayerIndicatorSchema = z.enum(["taxpayer", "exempt", "non_taxpayer"]);
+export const clientTaxRegimeSchema = z.enum([
+  "mei",
+  "simples_nacional",
+  "lucro_presumido",
+  "lucro_real",
+  "public_entity",
+  "exempt",
+]);
+export const governmentEntityTypeSchema = z.enum(["1", "2", "3", "4"]);
 
 export const clientSchema = z
   .object({
@@ -46,6 +55,8 @@ export const clientSchema = z
     stateRegistration: z.string().max(20).trim().optional().or(z.literal("")),
     icmsTaxpayerIndicator: icmsTaxpayerIndicatorSchema.default("non_taxpayer"),
     municipalRegistration: z.string().max(20).trim().optional().or(z.literal("")),
+    taxRegime: clientTaxRegimeSchema.optional().or(z.literal("")),
+    governmentEntityType: governmentEntityTypeSchema.optional().or(z.literal("")),
     email: z
       .string()
       .trim()
@@ -82,10 +93,21 @@ export const clientSchema = z
   .transform((data) => {
     const isIndividual = data.personType === "individual";
     const icmsTaxpayerIndicator = isIndividual ? "non_taxpayer" : data.icmsTaxpayerIndicator;
+    const taxRegime = isIndividual
+      ? undefined
+      : data.taxRegime === "" || !data.taxRegime
+        ? undefined
+        : data.taxRegime;
+    const governmentEntityType =
+      !isIndividual && taxRegime === "public_entity" && data.governmentEntityType
+        ? data.governmentEntityType
+        : undefined;
 
     return {
       ...data,
       icmsTaxpayerIndicator,
+      taxRegime,
+      governmentEntityType,
       tradeName: isIndividual ? undefined : data.tradeName || undefined,
       stateRegistration:
         isIndividual || icmsTaxpayerIndicator !== "taxpayer"

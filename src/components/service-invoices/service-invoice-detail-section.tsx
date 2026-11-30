@@ -31,6 +31,21 @@ type ServiceInvoiceDetailSectionProps = {
     dpsXmlKey: string | null;
     nfseXmlKey: string | null;
     danfseKey: string | null;
+    layout?: string | null;
+    vServ?: string | null;
+    pAliqIss?: string | null;
+    vIss?: string | null;
+    vRetIss?: string | null;
+    vRetIrrf?: string | null;
+    vRetCsll?: string | null;
+    vRetCp?: string | null;
+    vLiq?: string | null;
+    vBcIbsCbs?: string | null;
+    vIbsUf?: string | null;
+    vIbsMun?: string | null;
+    vCbs?: string | null;
+    ibsCbsCst?: string | null;
+    cClassTrib?: string | null;
   };
   accountReceivable: {
     id: string;
@@ -65,9 +80,28 @@ export function ServiceInvoiceDetailSection({
         return;
       }
 
-      setMessage("NFS-e cancelada.");
+      if ("message" in result && result.message) {
+        setMessage(result.message);
+        return;
+      }
+
+      setMessage("NFS-e cancelada com sucesso.");
     });
   }
+
+  const hasFiscalSnapshot = Boolean(
+    invoice.vIss ||
+      invoice.vRetIss ||
+      invoice.vRetIrrf ||
+      invoice.vRetCsll ||
+      invoice.vRetCp ||
+      invoice.vLiq ||
+      invoice.vBcIbsCbs ||
+      invoice.ibsCbsCst,
+  );
+  const totalIbs =
+    (invoice.vIbsUf ? Number(invoice.vIbsUf) : 0) +
+    (invoice.vIbsMun ? Number(invoice.vIbsMun) : 0);
 
   return (
     <div className="space-y-4 rounded-lg border bg-card p-4">
@@ -78,6 +112,7 @@ export function ServiceInvoiceDetailSection({
         <p className="text-sm text-muted-foreground">
           {serviceInvoiceStatusLabels[invoice.status]} ·{" "}
           {serviceInvoiceEnvironmentLabels[invoice.environment]}
+          {invoice.layout ? ` · Layout ${invoice.layout.toUpperCase()}` : ""}
         </p>
       </div>
 
@@ -122,6 +157,68 @@ export function ServiceInvoiceDetailSection({
         <p className="break-all text-sm">
           <span className="text-muted-foreground">Chave de acesso:</span> {invoice.accessKey}
         </p>
+      ) : null}
+
+      {hasFiscalSnapshot ? (
+        <div className="space-y-2 rounded-md border bg-muted/30 p-3 text-sm">
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Resumo fiscal da NFS-e
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {invoice.vLiq ? (
+              <p>
+                <span className="text-muted-foreground">Valor líquido:</span>{" "}
+                <strong className="font-medium">{formatCurrency(invoice.vLiq)}</strong>
+              </p>
+            ) : null}
+            {invoice.vIss ? (
+              <p>
+                <span className="text-muted-foreground">ISS:</span> {formatCurrency(invoice.vIss)}
+                {invoice.pAliqIss ? ` (${Number(invoice.pAliqIss).toFixed(2)}%)` : ""}
+              </p>
+            ) : null}
+            {invoice.vRetIss && Number(invoice.vRetIss) > 0 ? (
+              <p>
+                <span className="text-muted-foreground">ISS retido:</span>{" "}
+                {formatCurrency(invoice.vRetIss)}
+              </p>
+            ) : null}
+            {invoice.vRetIrrf && Number(invoice.vRetIrrf) > 0 ? (
+              <p>
+                <span className="text-muted-foreground">IRRF retido:</span>{" "}
+                {formatCurrency(invoice.vRetIrrf)}
+              </p>
+            ) : null}
+            {invoice.vRetCsll && Number(invoice.vRetCsll) > 0 ? (
+              <p>
+                <span className="text-muted-foreground">CSRF retida:</span>{" "}
+                {formatCurrency(invoice.vRetCsll)}
+              </p>
+            ) : null}
+            {invoice.vRetCp && Number(invoice.vRetCp) > 0 ? (
+              <p>
+                <span className="text-muted-foreground">INSS/CP retido:</span>{" "}
+                {formatCurrency(invoice.vRetCp)}
+              </p>
+            ) : null}
+            {invoice.ibsCbsCst ? (
+              <p>
+                <span className="text-muted-foreground">IBS/CBS:</span> CST {invoice.ibsCbsCst}
+                {invoice.cClassTrib ? ` · ${invoice.cClassTrib}` : ""}
+              </p>
+            ) : null}
+            {invoice.vBcIbsCbs ? (
+              <p>
+                <span className="text-muted-foreground">Base IBS/CBS:</span>{" "}
+                {formatCurrency(invoice.vBcIbsCbs)}
+                {totalIbs > 0 ? ` · IBS ${formatCurrency(totalIbs)}` : ""}
+                {invoice.vCbs && Number(invoice.vCbs) > 0
+                  ? ` · CBS ${formatCurrency(invoice.vCbs)}`
+                  : ""}
+              </p>
+            ) : null}
+          </div>
+        </div>
       ) : null}
 
       {invoice.rejectionReason ? (

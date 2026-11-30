@@ -73,6 +73,12 @@ export const accountsReceivable = pgTable(
       () => issuerServiceProfiles.id,
       { onDelete: "set null" },
     ),
+    unconditionalDiscount: numeric("unconditional_discount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    serviceLocationIbge: text("service_location_ibge"),
+    withheldTotal: numeric("withheld_total", { precision: 12, scale: 2 }),
+    splitIbsCbsAmount: numeric("split_ibs_cbs_amount", { precision: 12, scale: 2 }),
     nfseStatus: accountReceivableNfseStatusEnum("nfse_status").notNull().default("none"),
     activeServiceInvoiceId: uuid("active_service_invoice_id").references(
       () => serviceInvoices.id,

@@ -11,6 +11,7 @@ import {
   TimeoutError,
   TipoAmbienteDps,
   TipoRetISSQN,
+  TipoTribISSQN,
   TooManyRequestsError,
   parseNfseXml,
   type BuildDpsParams,
@@ -28,15 +29,18 @@ import {
 } from "@/server/dal/addresses";
 import { getAccountReceivableById } from "@/server/dal/accounts-receivable";
 import { getClientById } from "@/server/dal/clients";
+import { getContractById } from "@/server/dal/contracts";
 import {
-  getDefaultIssuerServiceProfile,
   getIssuerServiceProfileById,
+  resolveDefaultIssuerServiceProfile,
 } from "@/server/dal/issuer-service-profiles";
-import { getDefaultIssuer,
+import {
   getIssuerById,
   releaseReservedDpsNumber,
   reserveNextDpsNumber,
+  resolveDefaultIssuer,
 } from "@/server/dal/issuers";
+import { getMunicipalityByIbge } from "@/server/dal/municipalities";
 import {
   buildPersistFailedReason,
   createServiceInvoice,
@@ -49,6 +53,7 @@ import { db } from "@/server/db";
 import { accountsReceivable } from "@/server/db/schema";
 import { requireCompanyContext } from "@/server/dal/context";
 import { buildNfseClient } from "@/server/nfse/client";
+import { resolveNfseLayout } from "@/server/nfse/layout";
 import { uploadNfseFile } from "@/server/storage/r2-certificates";
 import { canEmitNfseByStatus } from "@/lib/account-receivable-nfse-eligibility";
 import { formatReceitaRejectionError } from "@/lib/format-receita-rejection";
@@ -59,6 +64,7 @@ import {
   normalizeNfseFone,
   resolveEmissionCompetenceDate,
 } from "@/lib/nfse-normalize";
+import { calculateEmissionTaxes } from "@/lib/nfse-tax-calculator";
 import { parsePercent } from "@/lib/parse-percent";
 import {
   toXsdMunicipalTaxCode,
@@ -79,6 +85,13 @@ function mapOpSimpNac(value: string): OpcaoSimplesNacional {
   }
 }
 
+/**
+ * Percentual aproximado de tributos federais (IBPT / Lei 12.741/2012) usado como
+ * referência para prestadores Não Optantes pelo Simples Nacional (Regime Normal),
+ * exigido pela regra E0713 da NFS-e Nacional (`pTotTrib`).
+ */
+const DEFAULT_NON_OPTANT_FEDERAL_TAX_PERCENT = 13.45;
+
 function mapRegApTribSn(value: string | null | undefined): RegimeApuracaoSimplesNacional | undefined {
   if (!value) return undefined;
   switch (value) {
@@ -88,6 +101,180 @@ function mapRegApTribSn(value: string | null | undefined): RegimeApuracaoSimples
       return RegimeApuracaoSimplesNacional.FederalEMunicipalFora;
     default:
       return RegimeApuracaoSimplesNacional.FederalEMunicipalPeloSN;
+  }
+}
+
+function buildTotTribValores(
+  opSimpNac: string,
+  issRate: number,
+  profile: {
+    pTotTribSn: string | null;
+    pTotTribFed: string | null;
+    pTotTribEst: string | null;
+    pTotTribMun: string | null;
+  },
+): Pick<BuildDpsParams["valores"], "pTotTribSN" | "pTotTrib"> {
+  const pTotTribSn = parsePercent(profile.pTotTribSn);
+
+  if (opSimpNac === "3" && pTotTribSn !== undefined) {
+    return { pTotTribSN: pTotTribSn };
+  }
+
+  if (opSimpNac === "1") {
+    const pTotTribFed = parsePercent(profile.pTotTribFed) ?? DEFAULT_NON_OPTANT_FEDERAL_TAX_PERCENT;
+    const pTotTribEst = parsePercent(profile.pTotTribEst) ?? 0;
+    const pTotTribMun =
+      parsePercent(profile.pTotTribMun) ??
+      (Number.isFinite(issRate) && issRate >= 0 ? issRate : 0);
+
+    return {
+      pTotTrib: {
+        pTotTribFed,
+        pTotTribEst,
+        pTotTribMun,
+      },
+    };
+  }
+
+  // MEI (opSimpNac = "2"): open-nfse aplica indTotTrib = "0" automaticamente.
+  return {};
+}
+
+function resolveTribIssqn(
+  profileTribIssqn: string | null | undefined,
+  cTribNac: string,
+  layout: "nt004" | "nt009",
+): TipoTribISSQN {
+  const digits = cTribNac.replace(/\D/g, "");
+  // E0532: 99.01.01 (nt004) e todo 99.XX.XX (nt009) não têm incidência de ISSQN → tribISSQN = 4.
+  if (
+    (layout === "nt004" && digits === "990101") ||
+    (layout === "nt009" && digits.startsWith("99"))
+  ) {
+    return TipoTribISSQN.NaoIncidencia;
+  }
+
+  switch (profileTribIssqn) {
+    case "2":
+      return TipoTribISSQN.Imunidade;
+    case "3":
+      return TipoTribISSQN.ExportacaoServico;
+    case "4":
+      return TipoTribISSQN.NaoIncidencia;
+    default:
+      return TipoTribISSQN.OperacaoTributavel;
+  }
+}
+
+function toFixedOrNull(value: number | undefined | null, decimals = 2): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return null;
+  }
+  return value.toFixed(decimals);
+}
+
+function extractAuthorizedFiscalSnapshot(nfse: NFSe) {
+  const inf = nfse.infNFSe;
+  const dps = inf.DPS.infDPS;
+  const valores = inf.valores;
+  const dpsValores = dps.valores;
+  const tribFed = dpsValores.trib.tribFed;
+  const isIssRetained = dpsValores.trib.tribMun.tpRetISSQN !== TipoRetISSQN.NaoRetido;
+
+  const ibsCbsNfse = (
+    inf as {
+      IBSCBS?: {
+        valores?: { vBC?: number };
+        totCIBS?: {
+          gIBS?: {
+            gIBSUFTot?: { vIBSUF?: number; vDifUF?: number };
+            gIBSMunTot?: { vIBSMun?: number; vDifMun?: number };
+            gIBSCredPres?: { vCredPresIBS?: number };
+          };
+          gCBS?: {
+            vCBS?: number;
+            vDifCBS?: number;
+            gCBSCredPres?: { vCredPresCBS?: number };
+          };
+        };
+      };
+    }
+  ).IBSCBS;
+
+  const ibsCbsDps = (
+    dps as {
+      IBSCBS?: {
+        cIndOp?: string;
+        valores?: {
+          trib?: {
+            CST?: string;
+            cClassTrib?: string;
+            gIBSCBS?: { CST?: string; cClassTrib?: string };
+          };
+        };
+      };
+    }
+  ).IBSCBS;
+
+  const vDifTotal =
+    (ibsCbsNfse?.totCIBS?.gIBS?.gIBSUFTot?.vDifUF ?? 0) +
+    (ibsCbsNfse?.totCIBS?.gIBS?.gIBSMunTot?.vDifMun ?? 0) +
+    (ibsCbsNfse?.totCIBS?.gCBS?.vDifCBS ?? 0);
+
+  return {
+    layout: nfse.layout,
+    vServ: toFixedOrNull(dpsValores.vServPrest.vServ, 2),
+    vBcIss: toFixedOrNull(valores.vBC, 2),
+    pAliqIss: toFixedOrNull(valores.pAliqAplic ?? dpsValores.trib.tribMun.pAliq, 4),
+    vIss: toFixedOrNull(valores.vISSQN, 2),
+    vRetIss: isIssRetained ? toFixedOrNull(valores.vISSQN, 2) : toFixedOrNull(0, 2),
+    vRetIrrf: toFixedOrNull(tribFed?.vRetIRRF, 2),
+    vRetCsll: toFixedOrNull(tribFed?.vRetCSLL, 2),
+    vRetCp: toFixedOrNull(tribFed?.vRetCP, 2),
+    vLiq: toFixedOrNull(valores.vLiq, 2),
+    vBcIbsCbs: toFixedOrNull(ibsCbsNfse?.valores?.vBC, 2),
+    vIbsUf: toFixedOrNull(ibsCbsNfse?.totCIBS?.gIBS?.gIBSUFTot?.vIBSUF, 2),
+    vIbsMun: toFixedOrNull(ibsCbsNfse?.totCIBS?.gIBS?.gIBSMunTot?.vIBSMun, 2),
+    vCbs: toFixedOrNull(ibsCbsNfse?.totCIBS?.gCBS?.vCBS, 2),
+    vCredPresIbs: toFixedOrNull(ibsCbsNfse?.totCIBS?.gIBS?.gIBSCredPres?.vCredPresIBS, 2),
+    vCredPresCbs: toFixedOrNull(ibsCbsNfse?.totCIBS?.gCBS?.gCBSCredPres?.vCredPresCBS, 2),
+    vDifIbsCbs: vDifTotal > 0 ? toFixedOrNull(vDifTotal, 2) : null,
+    ibsCbsCst:
+      ibsCbsDps?.valores?.trib?.CST ?? ibsCbsDps?.valores?.trib?.gIBSCBS?.CST ?? null,
+    cClassTrib:
+      ibsCbsDps?.valores?.trib?.cClassTrib ??
+      ibsCbsDps?.valores?.trib?.gIBSCBS?.cClassTrib ??
+      null,
+    cIndOp: ibsCbsDps?.cIndOp ?? null,
+    withheldTotal: toFixedOrNull(valores.vTotalRet, 2),
+  };
+}
+
+/**
+ * Para Não Optante (opSimpNac = "1"):
+ * - Município ATIVO no Sistema Nacional → omitir `aliqIss` (E0617 proíbe informar pAliq; a SEFIN aplica a alíquota municipal parametrizada).
+ * - Município NÃO ativo no Sistema Nacional → informar `issRate` (E0619 exige pAliq).
+ */
+async function resolveNonOptantAliqIss(
+  nfseClient: ReturnType<typeof buildNfseClient>,
+  codMunicipioIbge: string,
+  issRate: number,
+): Promise<number | undefined> {
+  try {
+    const convenio = await nfseClient.consultarConvenio(codMunicipioIbge);
+    const params = convenio.parametrosConvenio;
+
+    if (
+      params &&
+      params.aderenteAmbienteNacional === "0" &&
+      params.aderenteEmissorNacional === "0"
+    ) {
+      return issRate;
+    }
+
+    return undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -123,11 +310,44 @@ function validateServiceProfileForEmission(
   }
 }
 
+async function resolveIssuerForEmission(
+  input: { issuerId?: string },
+  account: { issuerId: string | null },
+) {
+  if (input.issuerId) {
+    const explicitIssuer = await getIssuerById(input.issuerId);
+    if (!explicitIssuer) {
+      throw new Error("issuer-not-found");
+    }
+    if (explicitIssuer.status !== "active") {
+      throw new Error("issuer-inactive");
+    }
+    return explicitIssuer;
+  }
+
+  if (account.issuerId) {
+    const accountIssuer = await getIssuerById(account.issuerId);
+    if (accountIssuer?.status === "active") {
+      return accountIssuer;
+    }
+  }
+
+  const resolved = await resolveDefaultIssuer();
+  if (resolved.status === "ambiguous") {
+    throw new Error("default-issuer-not-configured");
+  }
+  if (resolved.status === "none") {
+    throw new Error("issuer-not-found");
+  }
+
+  return resolved.issuer;
+}
+
 async function resolveServiceProfileForEmission(
   issuerId: string,
   input: { issuerServiceProfileId?: string },
   account: { issuerServiceProfileId: string | null },
-): Promise<IssuerServiceProfileRecord | null> {
+): Promise<IssuerServiceProfileRecord> {
   if (input.issuerServiceProfileId) {
     const profile = await getIssuerServiceProfileById(input.issuerServiceProfileId);
     if (profile?.issuerId === issuerId) {
@@ -142,7 +362,15 @@ async function resolveServiceProfileForEmission(
     }
   }
 
-  return getDefaultIssuerServiceProfile(issuerId);
+  const resolved = await resolveDefaultIssuerServiceProfile(issuerId);
+  if (resolved.status === "ambiguous") {
+    throw new Error("default-service-profile-not-configured");
+  }
+  if (resolved.status === "none") {
+    throw new Error("service-profile-not-found");
+  }
+
+  return resolved.profile;
 }
 
 const ISSNET_DPS_CONSUMED_REJECTION_CODES = new Set(["E0014"]);
@@ -234,20 +462,34 @@ async function linkAccountReceivableToInvoice(params: {
     .where(eq(accountsReceivable.id, params.accountReceivableId));
 }
 
+async function resolveTomadorMunicipalityLabel(nfse: NFSe): Promise<string | undefined> {
+  const localidade = nfse.infNFSe.DPS.infDPS.toma?.end?.localidade;
+  if (!localidade || !("endNac" in localidade) || !localidade.endNac.cMun) {
+    return undefined;
+  }
+
+  const municipality = await getMunicipalityByIbge(localidade.endNac.cMun);
+  return municipality ? `${municipality.name} - ${municipality.uf}` : undefined;
+}
+
 async function persistAuthorizedInvoice(params: {
   companyId: string;
   serviceInvoiceId: string;
   accountReceivableId: string;
   issuerId: string;
   issuerServiceProfileId: string;
+  issuerMunicipalRegistration?: string | null;
   environment: "homologacao" | "producao";
   accessKey: string;
   dpsXml?: string;
   nfseXml: string;
   nfse: NFSe;
 }) {
+  const tomadorMunicipalityLabel = await resolveTomadorMunicipalityLabel(params.nfse);
   const danfseBuffer = await generateModernDanfse(params.nfse, {
     ambiente: params.environment,
+    emitMunicipalRegistration: params.issuerMunicipalRegistration ?? undefined,
+    tomadorMunicipalityLabel,
   });
 
   const [dpsXmlKey, nfseXmlKey, danfseKey] = await Promise.all([
@@ -279,15 +521,37 @@ async function persistAuthorizedInvoice(params: {
     }),
   ]);
 
+  const snapshot = extractAuthorizedFiscalSnapshot(params.nfse);
+
   await db.transaction(async (tx) => {
     await updateServiceInvoice(
       params.serviceInvoiceId,
       {
         status: "authorized",
+        layout: snapshot.layout,
         accessKey: params.accessKey,
         dpsXmlKey,
         nfseXmlKey,
         danfseKey,
+        vServ: snapshot.vServ,
+        vBcIss: snapshot.vBcIss,
+        pAliqIss: snapshot.pAliqIss,
+        vIss: snapshot.vIss,
+        vRetIss: snapshot.vRetIss,
+        vRetIrrf: snapshot.vRetIrrf,
+        vRetCsll: snapshot.vRetCsll,
+        vRetCp: snapshot.vRetCp,
+        vLiq: snapshot.vLiq,
+        vBcIbsCbs: snapshot.vBcIbsCbs,
+        vIbsUf: snapshot.vIbsUf,
+        vIbsMun: snapshot.vIbsMun,
+        vCbs: snapshot.vCbs,
+        vCredPresIbs: snapshot.vCredPresIbs,
+        vCredPresCbs: snapshot.vCredPresCbs,
+        vDifIbsCbs: snapshot.vDifIbsCbs,
+        ibsCbsCst: snapshot.ibsCbsCst,
+        cClassTrib: snapshot.cClassTrib,
+        cIndOp: snapshot.cIndOp,
         authorizedAt: new Date(),
         rejectionReason: null,
       },
@@ -300,6 +564,7 @@ async function persistAuthorizedInvoice(params: {
         issuerId: params.issuerId,
         issuerServiceProfileId: params.issuerServiceProfileId,
         activeServiceInvoiceId: params.serviceInvoiceId,
+        withheldTotal: snapshot.withheldTotal,
         nfseStatus: "authorized",
         updatedAt: new Date(),
       })
@@ -415,43 +680,43 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
     }
   }
 
-  const issuer =
-    (input.issuerId ? await getIssuerById(input.issuerId) : null) ??
-    (await getDefaultIssuer());
+  const linkedContract = account.contractId
+    ? await getContractById(account.contractId)
+    : null;
 
-  if (!issuer) {
-    throw new Error("issuer-not-found");
-  }
-
-  if (!issuer.certificateFileKey || !issuer.certificatePasswordCiphertext) {
-    throw new Error("certificate-not-configured");
-  }
+  const issuer = await resolveIssuerForEmission(input, {
+    issuerId: account.issuerId ?? linkedContract?.issuerId ?? null,
+  });
 
   validateIssuerForEmission(issuer);
 
-  const profile = await resolveServiceProfileForEmission(issuer.id, input, account);
-
-  if (!profile) {
-    throw new Error("service-profile-not-found");
-  }
+  const profile = await resolveServiceProfileForEmission(issuer.id, input, {
+    issuerServiceProfileId:
+      account.issuerServiceProfileId ?? linkedContract?.issuerServiceProfileId ?? null,
+  });
 
   validateServiceProfileForEmission(issuer, profile);
 
-  const [clientRecord, clientAddress] = await Promise.all([
+  const [clientRecord, clientAddress, issuerAddress] = await Promise.all([
     getClientById(account.clientId),
     getPrimaryAddressForClient(account.clientId),
+    getPrimaryAddressForIssuer(issuer.id),
   ]);
 
   if (!clientRecord) {
     throw new Error("client-not-found");
   }
 
-  const issuerAddress = await getPrimaryAddressForIssuer(issuer.id);
+  const tomadorDocument = normalizeNfseDocument(clientRecord.document);
+  if (!tomadorDocument) {
+    throw new Error("client-document-invalid");
+  }
 
   if (!issuerAddress) {
     throw new Error("issuer-address-not-found");
   }
 
+  const layout = resolveNfseLayout(issuer.environment);
   const dpsNumber = await reserveNextDpsNumber(issuer.id);
 
   const invoice = await createServiceInvoice({
@@ -462,6 +727,7 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
     dpsSeries: issuer.dpsSeries,
     dpsNumber,
     environment: issuer.environment,
+    layout,
   });
 
   await linkAccountReceivableToInvoice({
@@ -479,18 +745,56 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
 
   const nfseClient = buildNfseClient(issuerDetail);
   const amount = Number(account.amount);
+  const unconditionalDiscount = Number(account.unconditionalDiscount ?? 0);
   const issRate = Number(profile.issRate);
-  const municipalTaxCode = toXsdMunicipalTaxCode(profile.municipalTaxCode);
+  // E0313: MEI não pode informar código de tributação municipal (cTribMun).
+  const municipalTaxCode =
+    issuer.opSimpNac === "2" ? undefined : toXsdMunicipalTaxCode(profile.municipalTaxCode);
   const nbsCode = resolveEmissionNbsCode(profile.nbsCode, profile.nationalServiceCode);
-  const pTotTribSn =
-    issuer.opSimpNac === "3" ? parsePercent(profile.pTotTribSn) : undefined;
+  const tribIssqn = resolveTribIssqn(profile.tribIssqn, profile.nationalServiceCode, layout);
+  const isIssqnTaxable = tribIssqn === TipoTribISSQN.OperacaoTributavel;
 
-  const layout = issuer.environment === "producao" ? ("nt004" as const) : ("nt009" as const);
+  const taxBreakdown = calculateEmissionTaxes({
+    vServ: amount,
+    unconditionalDiscount,
+    issuer: {
+      opSimpNac: issuer.opSimpNac,
+      taxRegime: issuer.taxRegime,
+      pisCofinsRegime: issuer.pisCofinsRegime,
+    },
+    profile,
+    client: {
+      personType: clientRecord.personType,
+      taxRegime: clientRecord.taxRegime,
+      governmentEntityType: clientRecord.governmentEntityType,
+    },
+    contractOverrides: linkedContract
+      ? {
+          issRetainedOverride: linkedContract.issRetainedOverride,
+          irrfRetainedOverride: linkedContract.irrfRetainedOverride,
+          csrfRetainedOverride: linkedContract.csrfRetainedOverride,
+          inssRetainedOverride: linkedContract.inssRetainedOverride,
+        }
+      : null,
+  });
+
+  // E0580: não pode haver retenção de ISS com tribISSQN 2/3/4 (imunidade/exportação/não incidência).
+  const effectiveIssRetained = isIssqnTaxable && taxBreakdown.issRetained;
+
+  const totTribValores = buildTotTribValores(issuer.opSimpNac, issRate, profile);
+
   const isSimplesNacSemRetencao =
     issuer.opSimpNac === "3" &&
     (!issuer.regApTribSn || issuer.regApTribSn === "1") &&
-    !profile.issRetained;
-  const aliqIss = isSimplesNacSemRetencao ? undefined : issRate;
+    !effectiveIssRetained;
+  // E0600 (MEI), E0602 (não tributável), E0625 (ME/EPP sem retenção) e E0617 (Não Optante em município ativo): omitir aliqIss (<pAliq>).
+  const aliqIss = !isIssqnTaxable
+    ? undefined
+    : issuer.opSimpNac === "1"
+      ? await resolveNonOptantAliqIss(nfseClient, issuer.codMunicipioIbge, issRate)
+      : issuer.opSimpNac === "2" || isSimplesNacSemRetencao
+        ? undefined
+        : issRate;
 
   // No Emissor Nacional (Sefin Nacional), o envio da Inscrição Municipal (<IM>) pelo prestador
   // é rejeitado com E0120 quando o município não possui base complementar CNC NFS-e cadastrada.
@@ -498,12 +802,16 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
   const inscricaoMunicipal = undefined;
 
   const ibsCbs =
-    layout === "nt009" && nbsCode ? buildIbsCbsFromProfileNt009(profile) : undefined;
-
-  const tomadorDocument = normalizeNfseDocument(clientRecord.document);
-  if (!tomadorDocument) {
-    throw new Error("client-document-invalid");
-  }
+    layout === "nt009" && nbsCode
+      ? buildIbsCbsFromProfileNt009(profile, {
+          cTribNac: profile.nationalServiceCode,
+          client: {
+            personType: clientRecord.personType,
+            taxRegime: clientRecord.taxRegime,
+            governmentEntityType: clientRecord.governmentEntityType,
+          },
+        })
+      : undefined;
 
   const tomadorEndereco = clientAddress
     ? {
@@ -548,7 +856,9 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         regime: {
           opSimpNac: mapOpSimpNac(issuer.opSimpNac),
           regEspTrib: mapRegEspTrib(issuer.regEspTrib),
-          regApTribSN: mapRegApTribSn(issuer.regApTribSn),
+          // E0162: regApTribSN só pode ser informado para ME/EPP (opSimpNac = "3").
+          regApTribSN:
+            issuer.opSimpNac === "3" ? mapRegApTribSn(issuer.regApTribSn) : undefined,
         },
       },
       serie: issuer.dpsSeries,
@@ -567,18 +877,17 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
             profile.description,
             profile.name,
           ) ?? "Serviço prestado",
-        codMunicipioPrestacao: issuer.codMunicipioIbge,
+        codMunicipioPrestacao: account.serviceLocationIbge ?? issuer.codMunicipioIbge,
         ...(municipalTaxCode ? { cTribMun: municipalTaxCode } : {}),
       },
       valores: {
         vServ: amount,
         ...(aliqIss !== undefined ? { aliqIss } : {}),
-        tpRetISSQN: profile.issRetained
+        tribISSQN: tribIssqn,
+        tpRetISSQN: effectiveIssRetained
           ? TipoRetISSQN.RetidoPeloTomador
           : TipoRetISSQN.NaoRetido,
-        ...(issuer.opSimpNac === "3" && pTotTribSn !== undefined
-          ? { pTotTribSN: pTotTribSn }
-          : {}),
+        ...totTribValores,
       },
       tomador,
       ...(ibsCbs ? { ibsCbs } : {}),
@@ -587,6 +896,8 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
     const nfseResult = await emitDpsWithProfile(nfseClient, buildParams, profile, {
       issuerId: issuer.id,
       environment: issuer.environment,
+      tribFed: taxBreakdown.tribFed,
+      unconditionalDiscount: taxBreakdown.unconditionalDiscount,
     });
 
     await persistAuthorizedInvoice({
@@ -595,6 +906,7 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       accountReceivableId: account.id,
       issuerId: issuer.id,
       issuerServiceProfileId: profile.id,
+      issuerMunicipalRegistration: issuer.municipalRegistration,
       environment: issuer.environment,
       accessKey: nfseResult.chaveAcesso,
       nfseXml: nfseResult.xmlNfse,
@@ -690,7 +1002,10 @@ export async function cancelServiceInvoice(input: {
     throw new Error("issuer-not-found");
   }
 
-  const client = buildNfseClient(issuer);
+  const client = buildNfseClient({
+    ...issuer,
+    environment: invoice.environment,
+  });
   const result = await client.cancelar({
     chaveAcesso: invoice.accessKey,
     autor: { CNPJ: issuer.cnpj },

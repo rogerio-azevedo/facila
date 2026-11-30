@@ -73,6 +73,9 @@ export default async function EditClientPage({ params }: EditClientPageProps) {
           stateRegistration: client.stateRegistration ?? "",
           icmsTaxpayerIndicator: client.icmsTaxpayerIndicator,
           municipalRegistration: client.municipalRegistration ?? "",
+          taxRegime: client.taxRegime ?? "",
+          governmentEntityType:
+            (client.governmentEntityType as "1" | "2" | "3" | "4" | "") ?? "",
           email: client.email ?? "",
           phone: client.phone ?? "",
         }}

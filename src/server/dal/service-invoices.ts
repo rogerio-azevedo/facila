@@ -36,14 +36,35 @@ export type CreateServiceInvoiceInput = {
   dpsSeries: string;
   dpsNumber: number;
   environment: "homologacao" | "producao";
+  layout?: "nt004" | "nt009";
 };
 
 export type UpdateServiceInvoiceInput = Partial<{
   status: ServiceInvoiceRecord["status"];
+  layout: string | null;
   accessKey: string | null;
   dpsXmlKey: string | null;
   nfseXmlKey: string | null;
   danfseKey: string | null;
+  vServ: string | null;
+  vBcIss: string | null;
+  pAliqIss: string | null;
+  vIss: string | null;
+  vRetIss: string | null;
+  vRetIrrf: string | null;
+  vRetCsll: string | null;
+  vRetCp: string | null;
+  vLiq: string | null;
+  vBcIbsCbs: string | null;
+  vIbsUf: string | null;
+  vIbsMun: string | null;
+  vCbs: string | null;
+  vCredPresIbs: string | null;
+  vCredPresCbs: string | null;
+  vDifIbsCbs: string | null;
+  ibsCbsCst: string | null;
+  cClassTrib: string | null;
+  cIndOp: string | null;
   rejectionReason: string | null;
   authorizedAt: Date | null;
   canceledAt: Date | null;
@@ -70,6 +91,7 @@ export async function createServiceInvoice(
       dpsSeries: input.dpsSeries,
       dpsNumber: input.dpsNumber,
       environment: input.environment,
+      layout: input.layout ?? null,
       status: "pending",
     })
     .returning();

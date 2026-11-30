@@ -1,5 +1,13 @@
 import { toDateInputValue } from "@/lib/format-currency";
 
+export type TriStateOverride = "inherit" | "true" | "false";
+
+function toTriState(value: boolean | null | undefined): TriStateOverride {
+  if (value === true) return "true";
+  if (value === false) return "false";
+  return "inherit";
+}
+
 export type ContractFormInitial = {
   clientId: string;
   name: string;
@@ -12,6 +20,12 @@ export type ContractFormInitial = {
   readjustmentIndex: string;
   readjustmentMonth: string;
   status: "active" | "inactive" | "suspended";
+  issuerId: string;
+  issuerServiceProfileId: string;
+  issRetainedOverride: TriStateOverride;
+  irrfRetainedOverride: TriStateOverride;
+  csrfRetainedOverride: TriStateOverride;
+  inssRetainedOverride: TriStateOverride;
 };
 
 export function buildContractFormInitial(contract: {
@@ -26,6 +40,12 @@ export function buildContractFormInitial(contract: {
   readjustmentIndex: "IPCA" | "IGPM" | "INPC" | null;
   readjustmentMonth: number | null;
   status: "active" | "inactive" | "suspended";
+  issuerId?: string | null;
+  issuerServiceProfileId?: string | null;
+  issRetainedOverride?: boolean | null;
+  irrfRetainedOverride?: boolean | null;
+  csrfRetainedOverride?: boolean | null;
+  inssRetainedOverride?: boolean | null;
 }): ContractFormInitial {
   return {
     clientId: contract.clientId,
@@ -39,5 +59,11 @@ export function buildContractFormInitial(contract: {
     readjustmentIndex: contract.readjustmentIndex ?? "",
     readjustmentMonth: contract.readjustmentMonth ? String(contract.readjustmentMonth) : "",
     status: contract.status,
+    issuerId: contract.issuerId ?? "",
+    issuerServiceProfileId: contract.issuerServiceProfileId ?? "",
+    issRetainedOverride: toTriState(contract.issRetainedOverride),
+    irrfRetainedOverride: toTriState(contract.irrfRetainedOverride),
+    csrfRetainedOverride: toTriState(contract.csrfRetainedOverride),
+    inssRetainedOverride: toTriState(contract.inssRetainedOverride),
   };
 }

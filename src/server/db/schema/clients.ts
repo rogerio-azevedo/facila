@@ -17,6 +17,15 @@ export const icmsTaxpayerIndicatorEnum = pgEnum("icms_taxpayer_indicator", [
   "non_taxpayer",
 ]);
 
+export const clientTaxRegimeEnum = pgEnum("client_tax_regime", [
+  "mei",
+  "simples_nacional",
+  "lucro_presumido",
+  "lucro_real",
+  "public_entity",
+  "exempt",
+]);
+
 export const clients = pgTable(
   "clients",
   {
@@ -34,6 +43,8 @@ export const clients = pgTable(
       .notNull()
       .default("non_taxpayer"),
     municipalRegistration: text("municipal_registration"),
+    taxRegime: clientTaxRegimeEnum("tax_regime"),
+    governmentEntityType: text("government_entity_type"),
     email: text("email"),
     phone: text("phone"),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),

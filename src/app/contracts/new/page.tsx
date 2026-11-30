@@ -4,6 +4,8 @@ import { ContractForm } from "@/components/contracts/contract-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { listClientOptions } from "@/server/dal/clients";
+import { listCompanyIssuerServiceProfileOptions } from "@/server/dal/issuer-service-profiles";
+import { listIssuerOptions } from "@/server/dal/issuers";
 
 type NewContractPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -12,7 +14,11 @@ type NewContractPageProps = {
 export default async function NewContractPage({ searchParams }: NewContractPageProps) {
   const params = await searchParams;
   const clientId = typeof params.clientId === "string" ? params.clientId : undefined;
-  const clients = await listClientOptions();
+  const [clients, issuers, serviceProfiles] = await Promise.all([
+    listClientOptions(),
+    listIssuerOptions(),
+    listCompanyIssuerServiceProfileOptions(),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -29,6 +35,8 @@ export default async function NewContractPage({ searchParams }: NewContractPageP
       <ContractForm
         mode="create"
         clients={clients}
+        issuers={issuers}
+        serviceProfiles={serviceProfiles}
         initial={{
           clientId: clientId ?? "",
         }}

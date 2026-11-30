@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, count, desc, eq, ilike, isNotNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNotNull, lte, or, sql } from "drizzle-orm";
 
 import type { IssuerInput, IssuerListQuery, IssuerUpdateInput } from "@/schemas/issuers";
 import { db, type DbTransaction } from "@/server/db";
@@ -16,12 +16,22 @@ export type IssuerListItem = {
   codMunicipioIbge: string;
   municipalityName: string;
   municipalityUf: string;
+  taxRegime: "mei" | "simples_nacional" | "lucro_presumido" | "lucro_real";
+  ibsCbsRegime: "regular" | "simples_inside" | "simples_outside" | "mei_exempt";
   environment: "homologacao" | "producao";
   status: "active" | "inactive";
   isDefault: boolean;
   certificateExpiresAt: Date | null;
   certificateUploadedAt: Date | null;
   certificateSubjectCn: string | null;
+};
+
+export type IssuerOption = {
+  id: string;
+  legalName: string;
+  tradeName: string | null;
+  taxRegime: "mei" | "simples_nacional" | "lucro_presumido" | "lucro_real";
+  isDefault: boolean;
 };
 
 export type IssuerListResult = {
@@ -100,6 +110,8 @@ export async function listIssuers(query: IssuerListQuery): Promise<IssuerListRes
         codMunicipioIbge: issuers.codMunicipioIbge,
         municipalityName: municipalities.name,
         municipalityUf: municipalities.uf,
+        taxRegime: issuers.taxRegime,
+        ibsCbsRegime: issuers.ibsCbsRegime,
         environment: issuers.environment,
         status: issuers.status,
         isDefault: issuers.isDefault,
@@ -120,6 +132,25 @@ export async function listIssuers(query: IssuerListQuery): Promise<IssuerListRes
     items,
     total: totalRow[0]?.total ?? 0,
   };
+}
+
+export async function listIssuerOptions(): Promise<IssuerOption[]> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "issuers:read")) {
+    throw new ForbiddenError();
+  }
+
+  return db
+    .select({
+      id: issuers.id,
+      legalName: issuers.legalName,
+      tradeName: issuers.tradeName,
+      taxRegime: issuers.taxRegime,
+      isDefault: issuers.isDefault,
+    })
+    .from(issuers)
+    .where(and(eq(issuers.companyId, ctx.companyId), eq(issuers.status, "active")))
+    .orderBy(desc(issuers.isDefault), asc(issuers.legalName));
 }
 
 export async function getIssuerById(id: string): Promise<IssuerDetail | null> {
@@ -160,13 +191,48 @@ export async function getIssuerById(id: string): Promise<IssuerDetail | null> {
   };
 }
 
+export type DefaultIssuerResolution =
+  | { status: "ok"; issuer: IssuerRecord }
+  | { status: "none" }
+  | { status: "ambiguous" };
+
+export async function resolveDefaultIssuer(): Promise<DefaultIssuerResolution> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "issuers:read")) {
+    throw new ForbiddenError();
+  }
+
+  const rows = await db
+    .select()
+    .from(issuers)
+    .where(and(eq(issuers.companyId, ctx.companyId), eq(issuers.status, "active")))
+    .orderBy(desc(issuers.isDefault), asc(issuers.createdAt))
+    .limit(2);
+
+  if (rows.length === 0) {
+    return { status: "none" };
+  }
+
+  if (rows[0]!.isDefault || rows.length === 1) {
+    return { status: "ok", issuer: rows[0]! };
+  }
+
+  return { status: "ambiguous" };
+}
+
 export async function getDefaultIssuer(): Promise<IssuerRecord | null> {
+  const resolved = await resolveDefaultIssuer();
+  return resolved.status === "ok" ? resolved.issuer : null;
+}
+
+export async function hasDefaultIssuer(): Promise<boolean> {
   const ctx = await requireCompanyContext();
   if (!can(ctx, "issuers:read")) {
     throw new ForbiddenError();
   }
 
   const row = await db.query.issuers.findFirst({
+    columns: { id: true },
     where: and(
       eq(issuers.companyId, ctx.companyId),
       eq(issuers.isDefault, true),
@@ -174,7 +240,7 @@ export async function getDefaultIssuer(): Promise<IssuerRecord | null> {
     ),
   });
 
-  return row ?? null;
+  return Boolean(row);
 }
 
 export async function ensureIssuerCnae(
@@ -261,7 +327,24 @@ export async function createIssuer(
   const database = dbOrTx(tx);
 
   const run = async (innerTx: DbTransaction) => {
-    if (input.isDefault) {
+    let shouldBeDefault = input.isDefault;
+
+    if (!shouldBeDefault && input.status === "active") {
+      const existingDefault = await innerTx.query.issuers.findFirst({
+        columns: { id: true },
+        where: and(
+          eq(issuers.companyId, ctx.companyId),
+          eq(issuers.isDefault, true),
+          eq(issuers.status, "active"),
+        ),
+      });
+
+      if (!existingDefault) {
+        shouldBeDefault = true;
+      }
+    }
+
+    if (shouldBeDefault) {
       await innerTx
         .update(issuers)
         .set({ isDefault: false, updatedAt: new Date() })
@@ -281,6 +364,9 @@ export async function createIssuer(
         email: input.email,
         phone: input.phone,
         opSimpNac: input.opSimpNac,
+        taxRegime: input.taxRegime,
+        pisCofinsRegime: input.pisCofinsRegime,
+        ibsCbsRegime: input.ibsCbsRegime,
         regApTribSn: input.regApTribSn,
         regEspTrib: input.regEspTrib,
         incentivadorCultural: input.incentivadorCultural,
@@ -288,7 +374,7 @@ export async function createIssuer(
         nextDpsNumber: input.nextDpsNumber,
         environment: input.environment,
         status: input.status,
-        isDefault: input.isDefault,
+        isDefault: shouldBeDefault,
       })
       .returning();
 
@@ -340,6 +426,9 @@ export async function updateIssuer(
         email: input.email,
         phone: input.phone,
         opSimpNac: input.opSimpNac,
+        taxRegime: input.taxRegime,
+        pisCofinsRegime: input.pisCofinsRegime,
+        ibsCbsRegime: input.ibsCbsRegime,
         regApTribSn: input.regApTribSn,
         regEspTrib: input.regEspTrib,
         incentivadorCultural: input.incentivadorCultural,

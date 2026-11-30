@@ -18,6 +18,8 @@ export type BatchBillingPreviewItem = {
   clientName: string;
   contractName: string;
   contractDescription: string | null;
+  issuerId: string | null;
+  issuerServiceProfileId: string | null;
   amount: string;
   dueDate: Date;
   status: BatchBillingPreviewStatus;
@@ -69,6 +71,8 @@ export async function getBatchBillingPreview(
         clientName: clientNameById.get(contract.clientId) ?? "-",
         contractName: contract.name,
         contractDescription: contract.description,
+        issuerId: contract.issuerId,
+        issuerServiceProfileId: contract.issuerServiceProfileId,
         amount: contract.amount,
         dueDate,
         status: "already_exists" as const,
@@ -90,6 +94,8 @@ export async function getBatchBillingPreview(
         clientName: clientNameById.get(contract.clientId) ?? "-",
         contractName: contract.name,
         contractDescription: contract.description,
+        issuerId: contract.issuerId,
+        issuerServiceProfileId: contract.issuerServiceProfileId,
         amount: contract.amount,
         dueDate,
         status: "out_of_term" as const,
@@ -103,6 +109,8 @@ export async function getBatchBillingPreview(
       clientName: clientNameById.get(contract.clientId) ?? "-",
       contractName: contract.name,
       contractDescription: contract.description,
+      issuerId: contract.issuerId,
+      issuerServiceProfileId: contract.issuerServiceProfileId,
       amount: contract.amount,
       dueDate,
       status: "ready" as const,

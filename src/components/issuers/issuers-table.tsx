@@ -11,7 +11,15 @@ import {
 } from "@/components/ui/table";
 import { formatDocument } from "@/lib/format-document";
 import { formatDate } from "@/lib/format-currency";
+import type { IssuerTaxRegime } from "@/lib/nfse-tributacao-options";
 import { issuerEnvironmentLabels, issuerStatusLabels } from "@/schemas/issuers";
+
+const TAX_REGIME_LABELS: Record<IssuerTaxRegime, string> = {
+  mei: "MEI",
+  simples_nacional: "Simples Nacional",
+  lucro_presumido: "Lucro Presumido",
+  lucro_real: "Lucro Real",
+};
 
 export type IssuerTableRow = {
   id: string;
@@ -20,6 +28,7 @@ export type IssuerTableRow = {
   cnpj: string;
   municipalityName: string;
   municipalityUf: string;
+  taxRegime: IssuerTaxRegime;
   environment: "homologacao" | "producao";
   status: "active" | "inactive";
   isDefault: boolean;
@@ -65,6 +74,9 @@ export function IssuersTable({ rows }: IssuersTableProps) {
               CNPJ
             </TableHead>
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Regime
+            </TableHead>
+            <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Município
             </TableHead>
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -84,7 +96,7 @@ export function IssuersTable({ rows }: IssuersTableProps) {
         <TableBody>
           {rows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+              <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
                 Nenhum emissor cadastrado
               </TableCell>
             </TableRow>
@@ -103,6 +115,11 @@ export function IssuersTable({ rows }: IssuersTableProps) {
                   ) : null}
                 </TableCell>
                 <TableCell className="py-2">{formatDocument(row.cnpj, "organization")}</TableCell>
+                <TableCell className="py-2">
+                  <span className="rounded bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+                    {TAX_REGIME_LABELS[row.taxRegime]}
+                  </span>
+                </TableCell>
                 <TableCell className="py-2">
                   {row.municipalityName}/{row.municipalityUf}
                 </TableCell>

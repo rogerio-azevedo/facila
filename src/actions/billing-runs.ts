@@ -98,6 +98,8 @@ export async function generateBatchBillingAction(
             issueDate: todayUtc,
             dueDate,
             billingRunId: run.id,
+            issuerId: item.issuerId,
+            issuerServiceProfileId: item.issuerServiceProfileId,
             notes: undefined,
           },
           tx,

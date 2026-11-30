@@ -1,9 +1,29 @@
 import { z } from "zod";
 
+import {
+  deriveDefaultPisCofinsRegime,
+  deriveOpSimpNacFromTaxRegime,
+  deriveTaxRegimeFromOpSimpNac,
+  type IssuerIbsCbsRegime,
+  type IssuerPisCofinsRegime,
+} from "@/lib/nfse-tributacao-options";
 import { digitsOnly, isValidCnpj } from "@/lib/validate-document";
 
 export const issuerStatusSchema = z.enum(["active", "inactive"]);
 export const issuerEnvironmentSchema = z.enum(["homologacao", "producao"]);
+export const issuerTaxRegimeSchema = z.enum([
+  "mei",
+  "simples_nacional",
+  "lucro_presumido",
+  "lucro_real",
+]);
+export const issuerPisCofinsRegimeSchema = z.enum(["none", "cumulativo", "nao_cumulativo"]);
+export const issuerIbsCbsRegimeSchema = z.enum([
+  "regular",
+  "simples_inside",
+  "simples_outside",
+  "mei_exempt",
+]);
 
 export const issuerCnaeInputSchema = z.object({
   code: z
@@ -45,6 +65,9 @@ const issuerBaseSchema = z.object({
       return digits === "" ? undefined : digits;
     }),
   opSimpNac: z.enum(["1", "2", "3"]).default("1"),
+  taxRegime: issuerTaxRegimeSchema.optional(),
+  pisCofinsRegime: issuerPisCofinsRegimeSchema.optional(),
+  ibsCbsRegime: issuerIbsCbsRegimeSchema.optional(),
   regApTribSn: z
     .enum(["1", "2", "3"])
     .optional()
@@ -63,12 +86,33 @@ const issuerBaseSchema = z.object({
 });
 
 function transformIssuerBase(data: z.infer<typeof issuerBaseSchema>) {
+  const taxRegime = data.taxRegime ?? deriveTaxRegimeFromOpSimpNac(data.opSimpNac);
+  const opSimpNac = deriveOpSimpNacFromTaxRegime(taxRegime);
+  const pisCofinsRegime: IssuerPisCofinsRegime =
+    opSimpNac === "1"
+      ? data.pisCofinsRegime && data.pisCofinsRegime !== "none"
+        ? data.pisCofinsRegime
+        : deriveDefaultPisCofinsRegime(taxRegime)
+      : "none";
+  const ibsCbsRegime: IssuerIbsCbsRegime =
+    opSimpNac === "3"
+      ? data.ibsCbsRegime === "simples_outside"
+        ? "simples_outside"
+        : "simples_inside"
+      : opSimpNac === "2"
+        ? "mei_exempt"
+        : "regular";
+
   return {
     ...data,
+    opSimpNac,
+    taxRegime,
+    pisCofinsRegime,
+    ibsCbsRegime,
     tradeName: data.tradeName || undefined,
     municipalRegistration: data.municipalRegistration || undefined,
     stateRegistration: data.stateRegistration || undefined,
-    regApTribSn: data.regApTribSn || undefined,
+    regApTribSn: opSimpNac === "3" ? data.regApTribSn || undefined : undefined,
     certificatePassword: data.certificatePassword || undefined,
   };
 }
@@ -77,7 +121,10 @@ function refineIssuerFiscalFields(
   data: z.infer<typeof issuerBaseSchema>,
   ctx: z.RefinementCtx,
 ) {
-  if (data.opSimpNac === "3" && !data.regApTribSn) {
+  const effectiveOpSimpNac = data.taxRegime
+    ? deriveOpSimpNacFromTaxRegime(data.taxRegime)
+    : data.opSimpNac;
+  if (effectiveOpSimpNac === "3" && !data.regApTribSn) {
     ctx.addIssue({
       code: "custom",
       message: "Regime de apuração do Simples Nacional é obrigatório para ME/EPP",

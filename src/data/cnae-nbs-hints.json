@@ -20,8 +20,15 @@
   { "cnaePrefix": "7420", "nbsCode": "114071000", "label": "Serviços fotográficos" },
   { "cnaePrefix": "8121", "nbsCode": "118051000", "label": "Serviços de limpeza em prédios e domicílios" },
   { "cnaePrefix": "8211", "nbsCode": "118011000", "label": "Serviços combinados de escritório e apoio administrativo" },
+  { "cnaePrefix": "8610", "nbsCode": "123011900", "label": "Serviços hospitalares" },
   { "cnaePrefix": "8630504", "nbsCode": "123012000", "label": "Serviços odontológicos" },
-  { "cnaePrefix": "8630", "nbsCode": "123011000", "label": "Serviços médicos ambulatoriais" },
+  { "cnaePrefix": "8630", "nbsCode": "123012100", "label": "Serviços médicos ambulatoriais" },
+  { "cnaePrefix": "8640202", "nbsCode": "123019300", "label": "Serviços de laboratórios clínicos" },
+  { "cnaePrefix": "8640205", "nbsCode": "123019400", "label": "Serviços de diagnóstico por imagem" },
+  { "cnaePrefix": "8640", "nbsCode": "123019300", "label": "Serviços de complementação diagnóstica e terapêutica" },
+  { "cnaePrefix": "8650001", "nbsCode": "123019100", "label": "Serviços de enfermagem" },
+  { "cnaePrefix": "8650003", "nbsCode": "123019800", "label": "Serviços de psicologia e psicanálise" },
+  { "cnaePrefix": "8650004", "nbsCode": "123019200", "label": "Serviços de fisioterapia" },
   { "cnaePrefix": "9511", "nbsCode": "120017100", "label": "Manutenção e reparação de equipamentos de informática" },
   { "cnaePrefix": "9521", "nbsCode": "120018100", "label": "Manutenção e reparação de eletroeletrônicos domésticos" }
 ]

@@ -79,6 +79,10 @@ function buildInputFromSuggestion(
   row: SuggestionRowState,
   isDefault: boolean,
 ): IssuerServiceProfileInput {
+  const suggestion = cnae.taxSuggestion;
+  const ibsCbsCst = suggestion.suggestedIbsCbsCst || emptyProfileForm.ibsCbsCst;
+  const cClassTrib = suggestion.suggestedCClassTrib || emptyProfileForm.cClassTrib;
+
   return {
     name: cnae.description.slice(0, 120),
     description: "",
@@ -86,12 +90,34 @@ function buildInputFromSuggestion(
     nationalServiceCode: row.nationalServiceCode,
     issRate: Number(row.issRate.replace(",", ".")),
     issRetained: false,
-    issqnCst: emptyProfileForm.issqnCst,
+    tribIssqn: "1",
+    issqnCst: ibsCbsCst,
+    ibsCbsCst,
     municipalTaxCode: undefined,
     nbsCode: row.nbsCode || undefined,
     pTotTribSn: parsePercent(row.pTotTribSn),
-    cClassTrib: emptyProfileForm.cClassTrib,
+    pTotTribFed: suggestion.suggestedPTotTribFed,
+    pTotTribEst: suggestion.suggestedPTotTribFed !== undefined ? 0 : undefined,
+    pTotTribMun: undefined,
+    irrfRetained: false,
+    irrfRate: suggestion.suggestedIrrfRate,
+    csrfRetained: false,
+    pisRetainedRate: undefined,
+    cofinsRetainedRate: undefined,
+    csllRetainedRate: undefined,
+    inssRetained: false,
+    inssRate: suggestion.suggestedInssRate,
+    pisCofinsCst: "00",
+    emitOwnPisCofins: false,
+    cClassTrib,
     cIndOp: emptyProfileForm.cIndOp,
+    cCredPres: undefined,
+    pDifUf: undefined,
+    pDifMun: undefined,
+    pDifCbs: undefined,
+    cstReg: undefined,
+    cClassTribReg: undefined,
+    allowBcAdjustment: false,
     indDest: emptyProfileForm.indDest,
     finNfse: emptyProfileForm.finNfse,
     indFinal: emptyProfileForm.indFinal,
@@ -391,6 +417,11 @@ export function CnpjTaxSetupDialog({
                                 {item.taxSuggestion.simplesAnexoExplanation ? (
                                   <span className="text-primary">
                                     {item.taxSuggestion.simplesAnexoExplanation}
+                                  </span>
+                                ) : null}
+                                {item.taxSuggestion.suggestedIbsCbsHint ? (
+                                  <span className="text-primary">
+                                    {item.taxSuggestion.suggestedIbsCbsHint}
                                   </span>
                                 ) : null}
                                 <button

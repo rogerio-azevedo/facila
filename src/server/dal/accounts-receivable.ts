@@ -58,6 +58,8 @@ export type AccountReceivableSummary = {
 
 export type CreateAccountReceivableInput = AccountReceivableInput & {
   billingRunId?: string;
+  issuerId?: string | null;
+  issuerServiceProfileId?: string | null;
 };
 
 function dbOrTx(tx?: DbTransaction) {
@@ -367,6 +369,8 @@ export async function createAccountReceivable(
       issueDate: input.issueDate,
       dueDate: input.dueDate,
       notes: input.notes,
+      issuerId: input.issuerId ?? null,
+      issuerServiceProfileId: input.issuerServiceProfileId ?? null,
     })
     .returning();
 

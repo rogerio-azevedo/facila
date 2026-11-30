@@ -31,6 +31,11 @@ import {
   formatCpf,
   formatPhone,
 } from "@/lib/format-document";
+import {
+  CLIENT_TAX_REGIME_OPTIONS,
+  GOVERNMENT_ENTITY_TYPE_OPTIONS,
+  type ClientTaxRegime,
+} from "@/lib/nfse-tributacao-options";
 import { isValidCnpj } from "@/lib/validate-document";
 import type { ClientFormState } from "@/schemas/clients";
 
@@ -48,6 +53,8 @@ type ClientFields = {
   stateRegistration: string;
   icmsTaxpayerIndicator: "taxpayer" | "exempt" | "non_taxpayer";
   municipalRegistration: string;
+  taxRegime: ClientTaxRegime | "";
+  governmentEntityType: "1" | "2" | "3" | "4" | "";
   email: string;
   phone: string;
 };
@@ -82,6 +89,8 @@ const defaultClient: ClientFields = {
   stateRegistration: "",
   icmsTaxpayerIndicator: "non_taxpayer",
   municipalRegistration: "",
+  taxRegime: "",
+  governmentEntityType: "",
   email: "",
   phone: "",
 };
@@ -206,6 +215,12 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
 
       const data = result.data;
       const suggestedDisplayName = data.tradeName || data.legalName;
+      const suggestedTaxRegime: ClientTaxRegime =
+        data.opSimpNac === "2"
+          ? "mei"
+          : data.opSimpNac === "3"
+            ? "simples_nacional"
+            : "lucro_presumido";
 
       setClient((prev) => ({
         ...prev,
@@ -213,6 +228,7 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
         legalName: data.legalName || prev.legalName,
         tradeName: data.tradeName || prev.tradeName,
         name: prev.name || suggestedDisplayName,
+        taxRegime: prev.taxRegime || suggestedTaxRegime,
         email: prev.email || data.email,
         phone: prev.phone || (data.phone ? formatPhone(data.phone) : ""),
       }));
@@ -258,6 +274,8 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
           icmsTaxpayerIndicator: "non_taxpayer",
           stateRegistration: "",
           municipalRegistration: "",
+          taxRegime: "",
+          governmentEntityType: "",
         };
       }
 
@@ -335,6 +353,9 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
               ? ""
               : client.stateRegistration,
           municipalRegistration: isIndividual ? "" : client.municipalRegistration,
+          taxRegime: isIndividual ? "" : client.taxRegime,
+          governmentEntityType:
+            isIndividual || client.taxRegime !== "public_entity" ? "" : client.governmentEntityType,
         },
         address: {
           ...address,
@@ -522,6 +543,64 @@ export function ClientForm({ mode, clientId, initialClient, initialAddress }: Cl
                     value={client.stateRegistration}
                     onChange={(e) => updateClientField("stateRegistration", e.target.value)}
                   />
+                </div>
+              ) : null}
+
+              <div className="space-y-2">
+                <Label htmlFor="clientTaxRegime">Regime tributário (para retenções)</Label>
+                <Select
+                  value={client.taxRegime || "none"}
+                  onValueChange={(v) => {
+                    const nextRegime = v === "none" ? "" : (v as ClientTaxRegime);
+                    setClient((prev) => ({
+                      ...prev,
+                      taxRegime: nextRegime,
+                      governmentEntityType:
+                        nextRegime === "public_entity" ? prev.governmentEntityType : "",
+                    }));
+                  }}
+                >
+                  <SelectTrigger id="clientTaxRegime">
+                    <SelectValue placeholder="Não informado" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Não informado</SelectItem>
+                    {CLIENT_TAX_REGIME_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Tomadores do Simples/MEI têm dispensa automática da retenção de CSRF (4,65%).
+                </p>
+              </div>
+
+              {client.taxRegime === "public_entity" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="governmentEntityType">Esfera do órgão público (IBS/CBS)</Label>
+                  <Select
+                    value={client.governmentEntityType || "none"}
+                    onValueChange={(v) =>
+                      updateClientField(
+                        "governmentEntityType",
+                        v === "none" ? "" : (v as ClientFields["governmentEntityType"]),
+                      )
+                    }
+                  >
+                    <SelectTrigger id="governmentEntityType">
+                      <SelectValue placeholder="Selecione" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Não informado</SelectItem>
+                      {GOVERNMENT_ENTITY_TYPE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               ) : null}
             </>

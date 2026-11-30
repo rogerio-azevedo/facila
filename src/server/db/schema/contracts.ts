@@ -1,4 +1,5 @@
 import {
+  boolean,
   date,
   index,
   integer,
@@ -11,6 +12,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { clients } from "./clients";
 import { companies } from "./companies";
+import { issuerServiceProfiles } from "./issuer-service-profiles";
+import { issuers } from "./issuers";
 
 export const contractStatusEnum = pgEnum("contract_status", [
   "active",
@@ -44,6 +47,15 @@ export const contracts = pgTable(
     readjustmentIndex: readjustmentIndexEnum("readjustment_index"),
     readjustmentMonth: integer("readjustment_month"),
     status: contractStatusEnum("status").notNull().default("active"),
+    issuerId: uuid("issuer_id").references(() => issuers.id, { onDelete: "set null" }),
+    issuerServiceProfileId: uuid("issuer_service_profile_id").references(
+      () => issuerServiceProfiles.id,
+      { onDelete: "set null" },
+    ),
+    issRetainedOverride: boolean("iss_retained_override"),
+    irrfRetainedOverride: boolean("irrf_retained_override"),
+    csrfRetainedOverride: boolean("csrf_retained_override"),
+    inssRetainedOverride: boolean("inss_retained_override"),
     fileKey: text("file_key"),
     fileName: text("file_name"),
     fileSize: integer("file_size"),

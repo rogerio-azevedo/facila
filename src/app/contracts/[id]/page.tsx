@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { buildContractFormInitial } from "@/lib/contract-form-initial";
 import { listClientOptions } from "@/server/dal/clients";
 import { getContractById } from "@/server/dal/contracts";
+import { listCompanyIssuerServiceProfileOptions } from "@/server/dal/issuer-service-profiles";
+import { listIssuerOptions } from "@/server/dal/issuers";
 
 type EditContractPageProps = {
   params: Promise<{ id: string }>;
@@ -21,7 +23,12 @@ export default async function EditContractPage({
   const query = await searchParams;
   const uploadError =
     typeof query.uploadError === "string" ? query.uploadError : undefined;
-  const [contract, clients] = await Promise.all([getContractById(id), listClientOptions()]);
+  const [contract, clients, issuers, serviceProfiles] = await Promise.all([
+    getContractById(id),
+    listClientOptions(),
+    listIssuerOptions(),
+    listCompanyIssuerServiceProfileOptions(),
+  ]);
 
   if (!contract) {
     notFound();
@@ -43,6 +50,8 @@ export default async function EditContractPage({
         mode="edit"
         contractId={contract.id}
         clients={clients}
+        issuers={issuers}
+        serviceProfiles={serviceProfiles}
         initial={buildContractFormInitial(contract)}
         fileMeta={{
           fileName: contract.fileName,

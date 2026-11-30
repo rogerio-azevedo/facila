@@ -18,5 +18,7 @@ export function toXsdMunicipalTaxCode(value: string | null | undefined): string 
     return undefined;
   }
 
-  return digits.padStart(3, "0");
+  const padded = digits.padStart(3, "0");
+  // E0315: '000' não é código de tributação municipal válido.
+  return padded === "000" ? undefined : padded;
 }

@@ -174,6 +174,8 @@ export async function createClient(
       stateRegistration: input.stateRegistration,
       icmsTaxpayerIndicator: input.icmsTaxpayerIndicator,
       municipalRegistration: input.municipalRegistration,
+      taxRegime: input.taxRegime ?? null,
+      governmentEntityType: input.governmentEntityType ?? null,
       email: input.email,
       phone: input.phone,
     })
@@ -205,6 +207,8 @@ export async function updateClient(
       stateRegistration: input.stateRegistration,
       icmsTaxpayerIndicator: input.icmsTaxpayerIndicator,
       municipalRegistration: input.municipalRegistration,
+      taxRegime: input.taxRegime ?? null,
+      governmentEntityType: input.governmentEntityType ?? null,
       email: input.email,
       phone: input.phone,
       updatedAt: new Date(),

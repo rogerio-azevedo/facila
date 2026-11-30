@@ -3,6 +3,21 @@ import { z } from "zod";
 export const contractStatusSchema = z.enum(["active", "inactive", "suspended"]);
 export const readjustmentIndexSchema = z.enum(["IPCA", "IGPM", "INPC"]);
 
+const optionalUuid = z
+  .union([z.uuid(), z.literal("")])
+  .optional()
+  .transform((value) => (value === "" || value === undefined ? undefined : value));
+
+const optionalTriStateBoolean = z
+  .union([z.boolean(), z.literal("inherit"), z.literal("true"), z.literal("false"), z.literal("")])
+  .optional()
+  .nullable()
+  .transform((value) => {
+    if (value === true || value === "true") return true;
+    if (value === false || value === "false") return false;
+    return null;
+  });
+
 export const contractSchema = z
   .object({
     clientId: z.uuid({ error: "Cliente obrigatório" }),
@@ -45,6 +60,12 @@ export const contractSchema = z
       .or(z.literal(""))
       .transform((v) => (v === "" || v === undefined ? undefined : v)),
     status: contractStatusSchema.default("active"),
+    issuerId: optionalUuid,
+    issuerServiceProfileId: optionalUuid,
+    issRetainedOverride: optionalTriStateBoolean,
+    irrfRetainedOverride: optionalTriStateBoolean,
+    csrfRetainedOverride: optionalTriStateBoolean,
+    inssRetainedOverride: optionalTriStateBoolean,
   })
   .superRefine((data, ctx) => {
     if (data.endDate && data.endDate < data.startDate) {

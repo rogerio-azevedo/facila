@@ -20,8 +20,100 @@ export type CnaeTaxSuggestion = {
   simplesAnexoExplanation?: string;
   suggestedIssRate: number;
   suggestedPTotTribSn?: number;
+  suggestedPTotTribFed?: number;
+  suggestedIrrfRate?: number;
+  suggestedCsrfApplicable?: boolean;
+  suggestedInssRate?: number;
+  suggestedIbsCbsCst: string;
+  suggestedCClassTrib: string;
+  suggestedIbsCbsHint?: string;
   confidence: "curated" | "keyword" | "manual";
 };
+
+function suggestIbsCbsByCnae(cnaeDigits: string): {
+  cst: string;
+  cClassTrib: string;
+  hint?: string;
+  irrfRate?: number;
+  csrfApplicable?: boolean;
+  inssRate?: number;
+} {
+  const div = cnaeDigits.slice(0, 2);
+  const group4 = cnaeDigits.slice(0, 4);
+
+  // Educação — Art. 129 LC 214/2025 (redução 60%)
+  if (div === "85") {
+    return {
+      cst: "200",
+      cClassTrib: "200028",
+      hint: "IBS/CBS: Educação tem redução de 60% (Art. 129 LC 214/2025 · cClassTrib 200028).",
+    };
+  }
+
+  // Saúde humana — Art. 130 LC 214/2025 (redução 60%)
+  if (div === "86") {
+    return {
+      cst: "200",
+      cClassTrib: "200029",
+      hint: "IBS/CBS: Saúde humana tem redução de 60% (Art. 130 LC 214/2025 · cClassTrib 200029).",
+      irrfRate: 1.5,
+      csrfApplicable: true,
+    };
+  }
+
+  // Profissões intelectuais regulamentadas — Art. 127 LC 214/2025 (redução 30%)
+  if (
+    group4 === "6911" ||
+    group4 === "6920" ||
+    group4 === "7111" ||
+    group4 === "7112" ||
+    group4 === "7119" ||
+    group4 === "7500"
+  ) {
+    return {
+      cst: "200",
+      cClassTrib: "200052",
+      hint: "IBS/CBS: Profissão regulamentada pode ter redução de 30% (Art. 127 LC 214/2025 · cClassTrib 200052).",
+      irrfRate: 1.5,
+      csrfApplicable: true,
+    };
+  }
+
+  // Cultura, eventos, produções artísticas/audiovisuais — Art. 139 LC 214/2025 (redução 60%)
+  if (div === "90" || group4 === "5911" || group4 === "5912" || group4 === "8230") {
+    return {
+      cst: "200",
+      cClassTrib: "200039",
+      hint: "IBS/CBS: Cultura/eventos/audiovisual pode ter redução de 60% (Art. 139 LC 214/2025 · cClassTrib 200039).",
+    };
+  }
+
+  // Limpeza, vigilância e conservação (retenção IRRF 1%, CSRF 4,65% e INSS 11%)
+  if (group4 === "8011" || group4 === "8121" || group4 === "8129") {
+    return {
+      cst: "000",
+      cClassTrib: "000001",
+      irrfRate: 1.0,
+      csrfApplicable: true,
+      inssRate: 11,
+    };
+  }
+
+  // Consultoria, TI, publicidade e assessoria empresarial
+  if (div === "62" || div === "63" || group4 === "7020" || group4 === "7311" || group4 === "7319") {
+    return {
+      cst: "000",
+      cClassTrib: "000001",
+      irrfRate: 1.5,
+      csrfApplicable: true,
+    };
+  }
+
+  return {
+    cst: "000",
+    cClassTrib: "000001",
+  };
+}
 
 const SIMPLES_ANEXO_LABELS: Record<SimplesAnexo, string> = {
   III: "Simples Nacional · Anexo III (faixa inicial 6,00%)",
@@ -104,6 +196,8 @@ export function buildCnaeTaxSuggestion(params: {
 
   const isSimplesMeEpp = params.opSimpNac === "3";
   const isMei = params.opSimpNac === "2";
+  const isNonOptant = !isSimplesMeEpp && !isMei;
+  const ibsCbs = suggestIbsCbsByCnae(digits);
 
   const nationalServiceCode =
     curated?.nationalServiceCode ?? params.fallbackNationalServiceCode ?? "";
@@ -116,6 +210,7 @@ export function buildCnaeTaxSuggestion(params: {
   const suggestedPTotTribSn = isSimplesMeEpp
     ? (curated?.suggestedPTotTribSn ?? 6)
     : undefined;
+  const suggestedPTotTribFed = isNonOptant ? 13.45 : undefined;
   const suggestedIssRate = isMei
     ? 0
     : isSimplesMeEpp
@@ -140,6 +235,13 @@ export function buildCnaeTaxSuggestion(params: {
       isSimplesMeEpp && simplesAnexo ? SIMPLES_ANEXO_LABELS[simplesAnexo] : undefined,
     suggestedIssRate,
     suggestedPTotTribSn,
+    suggestedPTotTribFed,
+    suggestedIrrfRate: isNonOptant ? ibsCbs.irrfRate : undefined,
+    suggestedCsrfApplicable: isNonOptant ? ibsCbs.csrfApplicable : undefined,
+    suggestedInssRate: !isMei ? ibsCbs.inssRate : undefined,
+    suggestedIbsCbsCst: ibsCbs.cst,
+    suggestedCClassTrib: ibsCbs.cClassTrib,
+    suggestedIbsCbsHint: ibsCbs.hint,
     confidence,
   };
 }

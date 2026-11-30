@@ -239,6 +239,11 @@ export function IssuerServiceProfilesSection({
                           Mun. · {profile.municipalTaxCode}
                         </span>
                       ) : null}
+                      {profile.cClassTrib && profile.cClassTrib !== "000001" ? (
+                        <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                          IBS/CBS · {profile.cClassTrib}
+                        </span>
+                      ) : null}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -251,6 +256,29 @@ export function IssuerServiceProfilesSection({
                         <p className="text-muted-foreground">
                           Simples {Number(profile.pTotTribSn).toFixed(2)}%
                         </p>
+                      ) : profile.pTotTribFed != null ? (
+                        <p className="text-muted-foreground">
+                          Fed. {Number(profile.pTotTribFed).toFixed(2)}%
+                        </p>
+                      ) : null}
+                      {profile.irrfRetained || profile.csrfRetained || profile.inssRetained ? (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {profile.irrfRetained ? (
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                              IRRF {Number(profile.irrfRate ?? 1.5).toFixed(2)}%
+                            </span>
+                          ) : null}
+                          {profile.csrfRetained ? (
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                              CSRF
+                            </span>
+                          ) : null}
+                          {profile.inssRetained ? (
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                              INSS {Number(profile.inssRate ?? 11).toFixed(2)}%
+                            </span>
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
                   </TableCell>
@@ -367,6 +395,7 @@ export function IssuerServiceProfilesSection({
         opSimpNac={opSimpNac}
         showSimplesFields={showSimplesFields}
         requirePTotTribSn={requirePTotTribSn}
+        defaultIsDefault={!profiles.some((profile) => profile.isDefault)}
         onSaved={() => router.refresh()}
       />
     </div>

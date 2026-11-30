@@ -16,6 +16,32 @@ import {
 } from "@/server/nfse/emit-service-invoice";
 import { markCuiabaLive } from "@/server/dal/municipalities";
 
+const EMIT_ERROR_MESSAGES: Record<string, string> = {
+  "persist-failed":
+    "A NFS-e foi autorizada, mas houve falha ao salvar localmente. Use recuperar emissão.",
+  "account-not-found": "Conta a receber não encontrada.",
+  "account-not-pending": "Apenas contas a receber pendentes podem emitir NFS-e.",
+  "nfse-already-issued": "Esta conta já possui NFS-e ativa.",
+  "nfse-emission-in-progress": "Já existe uma emissão em andamento para esta conta.",
+  "nfse-not-eligible": "Esta conta não está elegível para emissão de NFS-e.",
+  "issuer-not-found":
+    "Nenhum emissor ativo encontrado. Cadastre ou ative um emissor em Emissores.",
+  "issuer-inactive":
+    "O emissor selecionado está inativo. Ative-o ou escolha outro em Emissores.",
+  "default-issuer-not-configured":
+    "Há mais de um emissor ativo. Marque um emissor como padrão em Emissores antes de emitir.",
+  "certificate-not-configured": "Configure o certificado digital do emissor antes de emitir.",
+  "service-profile-not-found":
+    "Nenhuma tributação (serviço) configurada para o emissor. Cadastre em Emissores antes de emitir.",
+  "default-service-profile-not-configured":
+    "Há mais de uma tributação cadastrada. Marque uma como padrão na página do emissor antes de emitir.",
+  "client-not-found": "Cliente da conta a receber não encontrado.",
+  "client-document-invalid":
+    "CPF/CNPJ do cliente inválido ou não informado. Atualize o cadastro do cliente antes de emitir.",
+  "issuer-address-not-found":
+    "Endereço principal do emissor não configurado. Atualize o cadastro do emissor.",
+};
+
 export async function emitServiceInvoiceAction(
   input: unknown,
 ): Promise<EmitServiceInvoiceFormState> {
@@ -48,26 +74,7 @@ export async function emitServiceInvoiceAction(
     }
 
     if (error instanceof Error) {
-      if (error.message === "persist-failed") {
-        return {
-          message:
-            "A NFS-e foi autorizada, mas houve falha ao salvar localmente. Use recuperar emissão.",
-        };
-      }
-
-      if (error.message === "nfse-already-issued") {
-        return { message: "Esta conta já possui NFS-e ativa." };
-      }
-
-      if (error.message === "nfse-emission-in-progress") {
-        return { message: "Já existe uma emissão em andamento para esta conta." };
-      }
-
-      if (error.message === "certificate-not-configured") {
-        return { message: "Configure o certificado digital do emissor antes de emitir." };
-      }
-
-      return { message: error.message };
+      return { message: EMIT_ERROR_MESSAGES[error.message] ?? error.message };
     }
 
     throw error;
@@ -104,11 +111,27 @@ export async function cancelServiceInvoiceAction(input: unknown) {
     return { errors: parsed.error.flatten().fieldErrors };
   }
 
-  await cancelServiceInvoice(parsed.data);
-  revalidatePath("/accounts-receivable");
-  revalidatePath("/service-invoices");
-  revalidatePath(`/service-invoices/${parsed.data.serviceInvoiceId}`);
-  return { success: true as const };
+  try {
+    await cancelServiceInvoice(parsed.data);
+    revalidatePath("/accounts-receivable");
+    revalidatePath("/service-invoices");
+    revalidatePath(`/service-invoices/${parsed.data.serviceInvoiceId}`);
+    return { success: true as const };
+  } catch (error) {
+    if (error instanceof ReceitaRejectionError) {
+      return { message: formatReceitaRejectionError(error) };
+    }
+
+    const message = error instanceof Error ? error.message : "Erro ao cancelar NFS-e.";
+    return {
+      message:
+        message === "cancel-retry-pending"
+          ? "Cancelamento pendente de confirmação na Sefin Nacional. Tente consultar novamente em instantes."
+          : message === "service-invoice-not-cancelable"
+            ? "Apenas notas autorizadas com chave de acesso podem ser canceladas."
+            : EMIT_ERROR_MESSAGES[message] ?? message,
+    };
+  }
 }
 
 export async function markCuiabaLiveAction() {
