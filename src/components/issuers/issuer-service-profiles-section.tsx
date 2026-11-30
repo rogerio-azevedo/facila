@@ -172,13 +172,11 @@ export function IssuerServiceProfilesSection({
           {supportsCadastroLookup ? (
             <Button
               type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
+              variant="outline"
               onClick={() => void handleConsultarCadastro()}
             >
-              <Building2Icon className="size-4" />
-              Prefeitura (ISSNet)
+              <Building2Icon className="size-4 text-primary" />
+              Consultar Prefeitura (ISSNet)
             </Button>
           ) : null}
         </div>

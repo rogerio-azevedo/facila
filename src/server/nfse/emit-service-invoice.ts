@@ -907,6 +907,17 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         unconditionalDiscount: taxBreakdown.unconditionalDiscount,
       });
     } catch (emitError) {
+      if (emitError instanceof ReceitaRejectionError) {
+        console.warn("[nfse-emit] Rejeição Sefin (tentativa 1):", {
+          environment: issuer.environment,
+          layout,
+          dpsNumber,
+          cnpj: issuer.cnpj,
+          inscricaoMunicipal: inscricaoMunicipal ?? null,
+          mensagens: emitError.mensagens,
+        });
+      }
+
       const isE0120 =
         inscricaoMunicipal !== undefined &&
         emitError instanceof ReceitaRejectionError &&
@@ -924,12 +935,33 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         },
       } as BuildDpsParams;
 
-      nfseResult = await emitDpsWithProfile(nfseClient, retryBuildParams, profile, {
-        issuerId: issuer.id,
-        environment: issuer.environment,
-        tribFed: taxBreakdown.tribFed,
-        unconditionalDiscount: taxBreakdown.unconditionalDiscount,
-      });
+      try {
+        nfseResult = await emitDpsWithProfile(nfseClient, retryBuildParams, profile, {
+          issuerId: issuer.id,
+          environment: issuer.environment,
+          tribFed: taxBreakdown.tribFed,
+          unconditionalDiscount: taxBreakdown.unconditionalDiscount,
+        });
+      } catch (retryError) {
+        if (retryError instanceof ReceitaRejectionError) {
+          console.warn("[nfse-emit] Rejeição Sefin (tentativa 2 sem IM):", {
+            environment: issuer.environment,
+            layout,
+            dpsNumber,
+            cnpj: issuer.cnpj,
+            mensagens: retryError.mensagens,
+          });
+
+          const isE0116 = retryError.mensagens.some((item) => item.codigo === "E0116");
+          if (isE0116) {
+            throw new Error(
+              `A Inscrição Municipal cadastrada ("${inscricaoMunicipal}") foi rejeitada pelo CNC NFS-e (${formatReceitaRejectionError(emitError)}), e o município exige IM obrigatória (E0116). Confira o número exato da IM no Portal Nacional da NFS-e (atenção a dígito verificador, traço ou zeros à esquerda) e atualize o emissor.`,
+            );
+          }
+        }
+
+        throw retryError;
+      }
     }
 
     await persistAuthorizedInvoice({
