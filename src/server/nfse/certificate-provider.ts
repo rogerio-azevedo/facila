@@ -117,7 +117,7 @@ export type ResolvedSigningIssuer = {
 /**
  * Resolve qual emissor detém o certificado A1 que será usado no mTLS e assinatura XMLDSig.
  * - `own_a1`: usa o próprio emissor.
- * - `delegated_issuer`: usa o emissor procurador (ex.: Salão Escovato) após validar
+ * - `delegated_issuer`: usa o emissor procurador (ex.: matriz ou salão parceiro) após validar
  *   vínculo no mesmo tenant, ausência de cadeia e status/vigência da procuração RFB.
  */
 export async function resolveSigningIssuerForEmission(

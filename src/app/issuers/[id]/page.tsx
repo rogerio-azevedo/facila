@@ -17,6 +17,7 @@ import { requireCompanyContext } from "@/server/dal/context";
 import { listIssuerServiceProfiles } from "@/server/dal/issuer-service-profiles";
 import {
   getIssuerById,
+  getLinkedProxyIssuerSummary,
   listDelegatedIssuersByProxyId,
   listIssuerOptions,
   listProxyEligibleIssuers,
@@ -59,6 +60,7 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
     profiles,
     bankAccounts,
     proxyEligibleIssuers,
+    linkedProxyIssuer,
     delegatedIssuers,
     allIssuerOptions,
     meiAnnualRevenue,
@@ -67,12 +69,38 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
     listIssuerServiceProfiles(id),
     listBankAccountOptions(),
     listProxyEligibleIssuers(id),
+    issuer.proxyIssuerId ? getLinkedProxyIssuerSummary(issuer.proxyIssuerId) : Promise.resolve(null),
     listDelegatedIssuersByProxyId(id),
     listIssuerOptions(),
     issuer.taxRegime === "mei"
       ? getIssuerAnnualAuthorizedRevenue(id, currentYear)
       : Promise.resolve(null),
   ]);
+
+  const proxyEligibleIssuerOptions = proxyEligibleIssuers.map((item) => ({
+    id: item.id,
+    legalName: item.legalName,
+    tradeName: item.tradeName,
+    cnpj: item.cnpj,
+    certificateExpiresAt: item.certificateExpiresAt?.toISOString() ?? null,
+    certificateExpiryStatus: resolveCertificateExpiryStatus(item.certificateExpiresAt),
+  }));
+
+  const serializedLinkedProxyIssuer = linkedProxyIssuer
+    ? {
+        id: linkedProxyIssuer.id,
+        legalName: linkedProxyIssuer.legalName,
+        tradeName: linkedProxyIssuer.tradeName,
+        cnpj: linkedProxyIssuer.cnpj,
+        status: linkedProxyIssuer.status,
+        certificateMode: linkedProxyIssuer.certificateMode,
+        hasCertificate: linkedProxyIssuer.hasCertificate,
+        certificateExpiresAt: linkedProxyIssuer.certificateExpiresAt?.toISOString() ?? null,
+        certificateExpiryStatus: resolveCertificateExpiryStatus(
+          linkedProxyIssuer.certificateExpiresAt,
+        ),
+      }
+    : null;
 
   const cloneSourceIssuers = allIssuerOptions
     .filter((option) => option.id !== issuer.id)
@@ -124,6 +152,9 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
           proxyAuthorizationProtocol: issuer.proxyAuthorizationProtocol,
           proxyAuthorizationNotes: issuer.proxyAuthorizationNotes,
           certificateFileName: issuer.certificateFileName,
+          hasOwnCertificate: Boolean(
+            issuer.certificateFileKey && issuer.certificatePasswordCiphertext,
+          ),
           certificateUploadedAt: issuer.certificateUploadedAt?.toISOString() ?? null,
           certificateExpiresAt: issuer.certificateExpiresAt?.toISOString() ?? null,
           certificateExpiryStatus,
@@ -131,7 +162,8 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
         }}
         defaultExpirationDateInput={getDefaultProxyExpirationDateInput()}
         canManageCredentials={canManageCredentials}
-        proxyEligibleIssuers={proxyEligibleIssuers}
+        proxyEligibleIssuers={proxyEligibleIssuerOptions}
+        linkedProxyIssuer={serializedLinkedProxyIssuer}
         delegatedIssuers={delegatedIssuers}
       />
 

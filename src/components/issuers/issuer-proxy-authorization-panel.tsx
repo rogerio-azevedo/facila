@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
+  AlertTriangleIcon,
   CheckCircle2Icon,
   CopyIcon,
   ExternalLinkIcon,
@@ -21,6 +22,14 @@ import {
 } from "@/actions/issuers";
 import { IssuerCertificateField } from "@/components/issuers/issuer-certificate-field";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -34,15 +43,39 @@ import { formatCnpjDisplay, type CertificateExpiryStatus } from "@/lib/certifica
 import { formatDate } from "@/lib/format-currency";
 import {
   buildMeiProxyWhatsappInstructions,
+  getLinkedProxyUnavailabilityReason,
   ISSUER_PROXY_STATUS_LABELS,
   type IssuerCertificateMode,
   type IssuerProxyStatus,
 } from "@/lib/issuer-proxy";
-import type {
-  DelegatedIssuerSummary,
-  ProxyEligibleIssuerOption,
-} from "@/server/dal/issuers";
+import type { DelegatedIssuerSummary } from "@/server/dal/issuers";
 import type { VerifyIssuerProxyResult } from "@/server/nfse/verify-issuer-proxy";
+
+export type ProxyEligibleIssuerPanelOption = {
+  id: string;
+  legalName: string;
+  tradeName: string | null;
+  cnpj: string;
+  certificateExpiresAt: string | null;
+  certificateExpiryStatus: CertificateExpiryStatus | null;
+};
+
+export type LinkedProxyIssuerPanelSummary = {
+  id: string;
+  legalName: string;
+  tradeName: string | null;
+  cnpj: string;
+  status: "active" | "inactive";
+  certificateMode: IssuerCertificateMode;
+  hasCertificate: boolean;
+  certificateExpiresAt: string | null;
+  certificateExpiryStatus: CertificateExpiryStatus | null;
+};
+
+type PendingModeChange =
+  | { kind: "to_own_a1" }
+  | { kind: "to_delegated"; proxyIssuerId: string }
+  | { kind: "change_proxy"; proxyIssuerId: string };
 
 type IssuerProxyAuthorizationPanelProps = {
   issuer: {
@@ -63,6 +96,7 @@ type IssuerProxyAuthorizationPanelProps = {
     proxyAuthorizationProtocol: string | null;
     proxyAuthorizationNotes: string | null;
     certificateFileName: string | null;
+    hasOwnCertificate: boolean;
     certificateUploadedAt: string | null;
     certificateExpiresAt: string | null;
     certificateExpiryStatus: CertificateExpiryStatus | null;
@@ -70,7 +104,8 @@ type IssuerProxyAuthorizationPanelProps = {
   };
   defaultExpirationDateInput: string;
   canManageCredentials: boolean;
-  proxyEligibleIssuers: ProxyEligibleIssuerOption[];
+  proxyEligibleIssuers: ProxyEligibleIssuerPanelOption[];
+  linkedProxyIssuer: LinkedProxyIssuerPanelSummary | null;
   delegatedIssuers: DelegatedIssuerSummary[];
 };
 
@@ -92,18 +127,17 @@ export function IssuerProxyAuthorizationPanel({
   defaultExpirationDateInput,
   canManageCredentials,
   proxyEligibleIssuers,
+  linkedProxyIssuer,
   delegatedIssuers,
 }: IssuerProxyAuthorizationPanelProps) {
   const router = useRouter();
-  const [selectedMode, setSelectedMode] = useState<IssuerCertificateMode>(issuer.certificateMode);
-  const [selectedProxyId, setSelectedProxyId] = useState<string>(
-    issuer.proxyIssuerId ?? proxyEligibleIssuers[0]?.id ?? "",
-  );
   const [expiresAtInput, setExpiresAtInput] = useState<string>(() =>
     toDateInput(issuer.proxyAuthorizationExpiresAt, defaultExpirationDateInput),
   );
   const [protocol, setProtocol] = useState<string>(issuer.proxyAuthorizationProtocol ?? "");
   const [notes, setNotes] = useState<string>(issuer.proxyAuthorizationNotes ?? "");
+  const [pendingChange, setPendingChange] = useState<PendingModeChange | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "error"; text: string } | null>(
     null,
   );
@@ -112,19 +146,42 @@ export function IssuerProxyAuthorizationPanel({
   const [pending, startTransition] = useTransition();
   const [testing, startTestTransition] = useTransition();
 
-  const selectedProxy = proxyEligibleIssuers.find((item) => item.id === selectedProxyId) ?? null;
-  const hasDependents = delegatedIssuers.length > 0;
   const isDelegatedSaved = issuer.certificateMode === "delegated_issuer";
+  const hasDependents = delegatedIssuers.length > 0;
+  const selectedProxy =
+    proxyEligibleIssuers.find((item) => item.id === issuer.proxyIssuerId) ?? null;
+  const linkedProxyReason = linkedProxyIssuer
+    ? getLinkedProxyUnavailabilityReason(linkedProxyIssuer)
+    : null;
+  const showLinkedProxyWarning = Boolean(isDelegatedSaved && linkedProxyIssuer && !selectedProxy);
+  const hasSavedProxyDetails =
+    issuer.proxyAuthorizationStatus !== "pending_grant" ||
+    Boolean(
+      issuer.proxyAuthorizationGrantedAt ||
+        issuer.proxyAuthorizationAcceptedAt ||
+        issuer.proxyAuthorizationExpiresAt ||
+        issuer.proxyAuthorizationProtocol ||
+        issuer.proxyAuthorizationNotes,
+    );
+  const issuerDisplayName = issuer.tradeName || issuer.legalName;
+  const pendingTargetProxy =
+    pendingChange && pendingChange.kind !== "to_own_a1"
+      ? (proxyEligibleIssuers.find((item) => item.id === pendingChange.proxyIssuerId) ?? null)
+      : null;
 
-  function saveProxyUpdate(payload: {
-    certificateMode: IssuerCertificateMode;
-    proxyIssuerId: string | null;
-    proxyAuthorizationStatus?: IssuerProxyStatus | null;
-    proxyAuthorizationExpiresAt?: string | null;
-    proxyAuthorizationProtocol?: string | null;
-    proxyAuthorizationNotes?: string | null;
-  }, successText: string) {
+  function saveProxyUpdate(
+    payload: {
+      certificateMode: IssuerCertificateMode;
+      proxyIssuerId: string | null;
+      proxyAuthorizationStatus?: IssuerProxyStatus | null;
+      proxyAuthorizationExpiresAt?: string | null;
+      proxyAuthorizationProtocol?: string | null;
+      proxyAuthorizationNotes?: string | null;
+    },
+    successText: string,
+  ) {
     setFeedback(null);
+    setCopyFeedback(null);
     setDiagnostic(null);
 
     startTransition(async () => {
@@ -142,46 +199,113 @@ export function IssuerProxyAuthorizationPanel({
     });
   }
 
-  function handleModeSwitch(nextMode: IssuerCertificateMode) {
-    setSelectedMode(nextMode);
+  function handleRequestModeSwitch(nextMode: IssuerCertificateMode) {
     setFeedback(null);
-    setDiagnostic(null);
+    setCopyFeedback(null);
+    setDialogError(null);
 
-    if (nextMode === "own_a1" && issuer.certificateMode !== "own_a1") {
-      saveProxyUpdate(
-        {
-          certificateMode: "own_a1",
-          proxyIssuerId: null,
-        },
-        "Modo alterado para Certificado digital A1 próprio.",
-      );
+    if (nextMode === "own_a1") {
+      if (!isDelegatedSaved) return;
+      setPendingChange({ kind: "to_own_a1" });
       return;
     }
 
-    if (nextMode === "delegated_issuer" && selectedProxyId && issuer.certificateMode !== "delegated_issuer") {
-      saveProxyUpdate(
-        {
-          certificateMode: "delegated_issuer",
-          proxyIssuerId: selectedProxyId,
-          proxyAuthorizationStatus: "pending_grant",
-        },
-        "Modo alterado para Procuração Eletrônica RFB. Siga o passo a passo abaixo para ativar.",
-      );
+    if (nextMode === "delegated_issuer") {
+      if (isDelegatedSaved || hasDependents || proxyEligibleIssuers.length === 0) return;
+      setPendingChange({
+        kind: "to_delegated",
+        proxyIssuerId: proxyEligibleIssuers[0]!.id,
+      });
     }
   }
 
-  function handleProxyChange(nextProxyId: string) {
-    setSelectedProxyId(nextProxyId);
-    if (selectedMode === "delegated_issuer") {
-      saveProxyUpdate(
-        {
-          certificateMode: "delegated_issuer",
-          proxyIssuerId: nextProxyId,
-          proxyAuthorizationStatus: "pending_grant",
-        },
-        "Emissor procurador atualizado. Confirme a procuração na Receita Federal para este CNPJ.",
-      );
+  function handleRequestProxyChange(nextProxyId: string) {
+    if (!nextProxyId || nextProxyId === issuer.proxyIssuerId) {
+      return;
     }
+    setFeedback(null);
+    setCopyFeedback(null);
+    setDialogError(null);
+    setPendingChange({ kind: "change_proxy", proxyIssuerId: nextProxyId });
+  }
+
+  function handleDialogOpenChange(open: boolean) {
+    if (!open && !pending) {
+      setPendingChange(null);
+      setDialogError(null);
+    }
+  }
+
+  function handleConfirmPendingChange() {
+    if (!pendingChange) return;
+
+    setDialogError(null);
+    setFeedback(null);
+    setCopyFeedback(null);
+    setDiagnostic(null);
+
+    if (pendingChange.kind === "to_own_a1") {
+      startTransition(async () => {
+        const result = await updateIssuerProxyConfigAction(issuer.id, {
+          certificateMode: "own_a1",
+          proxyIssuerId: null,
+        });
+        if (!result.success) {
+          setDialogError(result.message ?? "Não foi possível alterar o modo de assinatura.");
+          return;
+        }
+
+        setExpiresAtInput(defaultExpirationDateInput);
+        setProtocol("");
+        setNotes("");
+        setPendingChange(null);
+        setFeedback({
+          tone: "success",
+          text: "Modo alterado para Certificado digital A1 próprio.",
+        });
+        router.refresh();
+      });
+      return;
+    }
+
+    if (!pendingChange.proxyIssuerId) {
+      setDialogError("Selecione o emissor procurador (dono do certificado A1).");
+      return;
+    }
+
+    const isSwitchingMode = pendingChange.kind === "to_delegated";
+    const proxyIssuerId = pendingChange.proxyIssuerId;
+
+    startTransition(async () => {
+      const result = await updateIssuerProxyConfigAction(issuer.id, {
+        certificateMode: "delegated_issuer",
+        proxyIssuerId,
+        proxyAuthorizationStatus: "pending_grant",
+      });
+      if (!result.success) {
+        setDialogError(
+          result.message ??
+            (isSwitchingMode
+              ? "Não foi possível alterar o modo de assinatura."
+              : "Não foi possível atualizar o emissor procurador."),
+        );
+        return;
+      }
+
+      setExpiresAtInput(defaultExpirationDateInput);
+      if (isSwitchingMode) {
+        setProtocol("");
+        setNotes("");
+      }
+      setPendingChange(null);
+      setFeedback({
+        tone: "success",
+        text: isSwitchingMode
+          ? "Modo alterado para Procuração Eletrônica RFB. Siga o passo a passo abaixo para ativar."
+          : "Emissor procurador atualizado. Confirme a procuração na Receita Federal para este CNPJ.",
+      });
+      router.refresh();
+    });
   }
 
   async function handleCopyText(text: string, label: string) {
@@ -195,11 +319,23 @@ export function IssuerProxyAuthorizationPanel({
 
   function handleRunDiagnostic() {
     setFeedback(null);
+    setCopyFeedback(null);
     startTestTransition(async () => {
       const result = await verifyIssuerProxyReadinessAction(issuer.id);
       setDiagnostic(result);
     });
   }
+
+  const delegatedCardDisabled =
+    pending || hasDependents || (!isDelegatedSaved && proxyEligibleIssuers.length === 0);
+
+  const delegatedCardSubtitle = hasDependents
+    ? "Indisponível enquanto este emissor atuar como procurador de outros emissores."
+    : !isDelegatedSaved && proxyEligibleIssuers.length === 0
+      ? issuer.hasOwnCertificate
+        ? "Disponível quando houver outro emissor ativo com certificado A1 na empresa."
+        : "Cadastre primeiro o certificado A1 em outro emissor ativo desta empresa para habilitar."
+      : "Emite usando o certificado A1 de um emissor procurador da empresa (ex.: matriz ou salão parceiro).";
 
   return (
     <div className="space-y-4">
@@ -220,9 +356,9 @@ export function IssuerProxyAuthorizationPanel({
             <button
               type="button"
               disabled={pending}
-              onClick={() => handleModeSwitch("own_a1")}
-              className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
-                selectedMode === "own_a1"
+              onClick={() => handleRequestModeSwitch("own_a1")}
+              className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                !isDelegatedSaved
                   ? "border-primary bg-primary/5 ring-1 ring-primary"
                   : "hover:bg-muted/40"
               }`}
@@ -238,10 +374,10 @@ export function IssuerProxyAuthorizationPanel({
 
             <button
               type="button"
-              disabled={pending || hasDependents}
-              onClick={() => handleModeSwitch("delegated_issuer")}
+              disabled={delegatedCardDisabled}
+              onClick={() => handleRequestModeSwitch("delegated_issuer")}
               className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                selectedMode === "delegated_issuer"
+                isDelegatedSaved
                   ? "border-primary bg-primary/5 ring-1 ring-primary"
                   : "hover:bg-muted/40"
               }`}
@@ -249,10 +385,7 @@ export function IssuerProxyAuthorizationPanel({
               <ShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-primary" />
               <div className="space-y-0.5">
                 <p className="text-sm font-semibold">Procuração Eletrônica RFB (sem certificado)</p>
-                <p className="text-xs text-muted-foreground">
-                  Emite usando o certificado A1 de um emissor procurador da empresa (ex.: salão
-                  parceiro ou matriz).
-                </p>
+                <p className="text-xs text-muted-foreground">{delegatedCardSubtitle}</p>
               </div>
             </button>
           </div>
@@ -262,11 +395,41 @@ export function IssuerProxyAuthorizationPanel({
               Este emissor atua como procurador de {delegatedIssuers.length} emissor(es). Para
               alterar o modo, desvincule primeiro os emissores delegados abaixo.
             </p>
+          ) : !isDelegatedSaved && proxyEligibleIssuers.length === 0 ? (
+            issuer.hasOwnCertificate ? (
+              <p className="text-xs text-muted-foreground">
+                Este emissor já possui certificado A1 próprio e não pode ser procurador de si mesmo.
+                Para emitir NFS-e de outro CNPJ (ex.: MEI parceiro) usando este certificado,
+                cadastre o outro emissor em{" "}
+                <Link href="/issuers/new" className="font-medium text-primary underline">
+                  Novo emissor
+                </Link>{" "}
+                e selecione este emissor como procurador.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Nenhum outro emissor ativo com certificado A1 configurado foi encontrado nesta
+                empresa. Importe o certificado A1 deste emissor abaixo ou configure primeiro o
+                certificado A1 no emissor principal da empresa.
+              </p>
+            )
+          ) : null}
+
+          {!isDelegatedSaved && feedback ? (
+            <p
+              className={`text-sm ${
+                feedback.tone === "success"
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-destructive"
+              }`}
+            >
+              {feedback.text}
+            </p>
           ) : null}
         </div>
       ) : null}
 
-      {selectedMode === "own_a1" ? (
+      {!isDelegatedSaved ? (
         <>
           <IssuerCertificateField
             issuerId={issuer.id}
@@ -329,12 +492,11 @@ export function IssuerProxyAuthorizationPanel({
                 Procuração Eletrônica RFB — Serviço 00233 (NFS-e)
               </h3>
               <p className="text-sm text-muted-foreground">
-                Emissão sem certificado próprio do MEI: o certificado A1 do emissor procurador
-                assina e transmite as notas em nome de{" "}
-                <span className="font-medium text-foreground">
-                  {issuer.tradeName || issuer.legalName}
-                </span>
-                .
+                {issuer.taxRegime === "mei"
+                  ? "Emissão sem certificado próprio do MEI:"
+                  : "Emissão sem certificado próprio:"}{" "}
+                o certificado A1 do emissor procurador assina e transmite as notas em nome de{" "}
+                <span className="font-medium text-foreground">{issuerDisplayName}</span>.
               </p>
             </div>
             <span
@@ -347,20 +509,48 @@ export function IssuerProxyAuthorizationPanel({
           {/* Seleção do Procurador */}
           <div className="space-y-2 rounded-md border bg-muted/20 p-3">
             <Label htmlFor="proxy-issuer-select">Emissor Procurador (dono do certificado A1)</Label>
+
+            {showLinkedProxyWarning && linkedProxyIssuer ? (
+              <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+                <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+                <p>
+                  O emissor procurador vinculado (
+                  <Link
+                    href={`/issuers/${linkedProxyIssuer.id}`}
+                    className="font-semibold underline"
+                  >
+                    {linkedProxyIssuer.tradeName || linkedProxyIssuer.legalName} ·{" "}
+                    {formatCnpjDisplay(linkedProxyIssuer.cnpj)}
+                  </Link>
+                  ) {linkedProxyReason ?? "não está elegível para assinatura"}. Regularize o
+                  cadastro do procurador
+                  {proxyEligibleIssuers.length > 0 ? " ou selecione outro emissor abaixo" : ""}.
+                </p>
+              </div>
+            ) : null}
+
             {proxyEligibleIssuers.length === 0 ? (
-              <p className="text-sm text-destructive">
-                Nenhum emissor ativo com certificado A1 configurado foi encontrado nesta empresa.
-                Configure primeiro o certificado A1 no emissor principal (ex.: Salão Escovato).
-              </p>
+              !showLinkedProxyWarning ? (
+                <p className="text-sm text-destructive">
+                  Nenhum outro emissor ativo com certificado A1 configurado foi encontrado nesta
+                  empresa. Configure primeiro o certificado A1 no emissor principal da empresa.
+                </p>
+              ) : null
             ) : (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <Select
-                  value={selectedProxyId}
-                  onValueChange={handleProxyChange}
+                  value={selectedProxy?.id ?? ""}
+                  onValueChange={handleRequestProxyChange}
                   disabled={!canManageCredentials || pending}
                 >
                   <SelectTrigger id="proxy-issuer-select" className="sm:max-w-md">
-                    <SelectValue placeholder="Selecione o emissor procurador" />
+                    <SelectValue
+                      placeholder={
+                        showLinkedProxyWarning
+                          ? "Selecione outro emissor procurador"
+                          : "Selecione o emissor procurador"
+                      }
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     {proxyEligibleIssuers.map((option) => (
@@ -371,10 +561,25 @@ export function IssuerProxyAuthorizationPanel({
                   </SelectContent>
                 </Select>
                 {selectedProxy?.certificateExpiresAt ? (
-                  <span className="text-xs text-muted-foreground">
-                    Certificado A1 do procurador válido até{" "}
-                    <strong>{formatDate(new Date(selectedProxy.certificateExpiresAt))}</strong>
-                  </span>
+                  selectedProxy.certificateExpiryStatus === "expired" ? (
+                    <span className="text-xs font-medium text-destructive">
+                      Certificado A1 do procurador expirado em{" "}
+                      <strong>{formatDate(new Date(selectedProxy.certificateExpiresAt))}</strong>.{" "}
+                      <Link href={`/issuers/${selectedProxy.id}`} className="underline">
+                        Renovar certificado
+                      </Link>
+                    </span>
+                  ) : selectedProxy.certificateExpiryStatus === "expiring_soon" ? (
+                    <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                      Certificado A1 do procurador expira em{" "}
+                      <strong>{formatDate(new Date(selectedProxy.certificateExpiresAt))}</strong>
+                    </span>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      Certificado A1 do procurador válido até{" "}
+                      <strong>{formatDate(new Date(selectedProxy.certificateExpiresAt))}</strong>
+                    </span>
+                  )
                 ) : null}
               </div>
             )}
@@ -611,63 +816,61 @@ export function IssuerProxyAuthorizationPanel({
           ) : null}
 
           {/* Etapa 3: Verificação e prontidão */}
-          {isDelegatedSaved ? (
-            <div className="space-y-3 rounded-md border bg-muted/20 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <p className="text-sm font-semibold">Etapa 3 — Validação mTLS e prontidão</p>
-                  <p className="text-xs text-muted-foreground">
-                    Testa o certificado A1 do procurador, handshake mTLS no Sistema Nacional e dados
-                    fiscais deste emissor.
-                    {issuer.proxyAuthorizationVerifiedAt
-                      ? ` Última emissão/reconciliação confirmada pela Sefin em ${formatDate(new Date(issuer.proxyAuthorizationVerifiedAt))}.`
-                      : ""}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={testing}
-                  onClick={handleRunDiagnostic}
-                >
-                  <RefreshCwIcon className={`mr-1.5 size-3.5 ${testing ? "animate-spin" : ""}`} />
-                  {testing ? "Validando..." : "Validar configuração mTLS"}
-                </Button>
+          <div className="space-y-3 rounded-md border bg-muted/20 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold">Etapa 3 — Validação mTLS e prontidão</p>
+                <p className="text-xs text-muted-foreground">
+                  Testa o certificado A1 do procurador, handshake mTLS no Sistema Nacional e dados
+                  fiscais deste emissor.
+                  {issuer.proxyAuthorizationVerifiedAt
+                    ? ` Última emissão/reconciliação confirmada pela Sefin em ${formatDate(new Date(issuer.proxyAuthorizationVerifiedAt))}.`
+                    : ""}
+                </p>
               </div>
-
-              {diagnostic ? (
-                <div className="space-y-2 rounded-md border bg-background p-3 text-xs">
-                  <p
-                    className={`font-medium ${
-                      diagnostic.ok
-                        ? "text-emerald-700 dark:text-emerald-400"
-                        : "text-amber-700 dark:text-amber-400"
-                    }`}
-                  >
-                    {diagnostic.message}
-                  </p>
-                  {diagnostic.checks.length > 0 ? (
-                    <ul className="space-y-1.5 pt-1">
-                      {diagnostic.checks.map((check) => (
-                        <li key={check.label} className="flex items-start gap-2">
-                          {check.ok ? (
-                            <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
-                          ) : (
-                            <XCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-                          )}
-                          <div>
-                            <span className="font-medium text-foreground">{check.label}:</span>{" "}
-                            <span className="text-muted-foreground">{check.detail}</span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={testing}
+                onClick={handleRunDiagnostic}
+              >
+                <RefreshCwIcon className={`mr-1.5 size-3.5 ${testing ? "animate-spin" : ""}`} />
+                {testing ? "Validando..." : "Validar configuração mTLS"}
+              </Button>
             </div>
-          ) : null}
+
+            {diagnostic ? (
+              <div className="space-y-2 rounded-md border bg-background p-3 text-xs">
+                <p
+                  className={`font-medium ${
+                    diagnostic.ok
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-amber-700 dark:text-amber-400"
+                  }`}
+                >
+                  {diagnostic.message}
+                </p>
+                {diagnostic.checks.length > 0 ? (
+                  <ul className="space-y-1.5 pt-1">
+                    {diagnostic.checks.map((check) => (
+                      <li key={check.label} className="flex items-start gap-2">
+                        {check.ok ? (
+                          <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+                        ) : (
+                          <XCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                        )}
+                        <div>
+                          <span className="font-medium text-foreground">{check.label}:</span>{" "}
+                          <span className="text-muted-foreground">{check.detail}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
 
           {issuer.proxyExpiringSoon && issuer.proxyAuthorizationExpiresAt ? (
             <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
@@ -693,6 +896,126 @@ export function IssuerProxyAuthorizationPanel({
           ) : null}
         </div>
       )}
+
+      <Dialog open={pendingChange !== null} onOpenChange={handleDialogOpenChange}>
+        <DialogContent className="max-w-md">
+          {pendingChange ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {pendingChange.kind === "to_own_a1"
+                    ? "Alterar para Certificado A1 próprio?"
+                    : pendingChange.kind === "to_delegated"
+                      ? "Alterar para Procuração Eletrônica RFB?"
+                      : "Trocar emissor procurador?"}
+                </DialogTitle>
+                <DialogDescription>
+                  {pendingChange.kind === "to_own_a1" ? (
+                    <>
+                      {hasSavedProxyDetails
+                        ? "Ao voltar para Certificado A1 próprio, o vínculo com o emissor procurador e os dados registrados da procuração RFB (status, validade, protocolo e observações) serão removidos."
+                        : "O emissor deixará de usar procuração eletrônica e passará a utilizar certificado digital A1 próprio."}
+                      {!issuer.hasOwnCertificate
+                        ? " Será necessário importar um arquivo .pfx/.p12 deste CNPJ antes de emitir novas NFS-e."
+                        : ""}
+                    </>
+                  ) : pendingChange.kind === "to_delegated" ? (
+                    issuer.hasOwnCertificate ? (
+                      "Este emissor já possui certificado A1 próprio configurado. Ao alterar para Procuração Eletrônica RFB, novas emissões de NFS-e ficarão bloqueadas até a outorga e o aceite da procuração (serviço 00233) na Receita Federal. O arquivo .pfx enviado não será apagado."
+                    ) : (
+                      "Este emissor passará a emitir NFS-e usando o certificado A1 do emissor procurador selecionado abaixo, após outorga e aceite da procuração (serviço 00233) na Receita Federal."
+                    )
+                  ) : (
+                    <>
+                      Ao trocar o emissor procurador para{" "}
+                      <strong>
+                        {pendingTargetProxy
+                          ? pendingTargetProxy.tradeName || pendingTargetProxy.legalName
+                          : "o emissor selecionado"}
+                      </strong>
+                      , o status da procuração será reiniciado para{" "}
+                      <strong>{ISSUER_PROXY_STATUS_LABELS.pending_grant}</strong> e uma nova
+                      autorização (serviço 00233) precisará ser outorgada e aceita na Receita
+                      Federal para este CNPJ.
+                    </>
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+
+              {pendingChange.kind === "to_delegated" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="confirm-proxy-issuer-select">
+                    Emissor Procurador (dono do certificado A1)
+                  </Label>
+                  <Select
+                    value={pendingChange.proxyIssuerId}
+                    onValueChange={(value) =>
+                      setPendingChange({ kind: "to_delegated", proxyIssuerId: value })
+                    }
+                    disabled={pending}
+                  >
+                    <SelectTrigger id="confirm-proxy-issuer-select" className="w-full">
+                      <SelectValue placeholder="Selecione o emissor procurador" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {proxyEligibleIssuers.map((option) => (
+                        <SelectItem key={option.id} value={option.id}>
+                          {option.tradeName || option.legalName} · {formatCnpjDisplay(option.cnpj)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {pendingTargetProxy?.certificateExpiresAt ? (
+                    <p
+                      className={`text-xs ${
+                        pendingTargetProxy.certificateExpiryStatus === "expired"
+                          ? "font-medium text-destructive"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {pendingTargetProxy.certificateExpiryStatus === "expired"
+                        ? "Certificado A1 expirado em "
+                        : "Certificado A1 válido até "}
+                      <strong>
+                        {formatDate(new Date(pendingTargetProxy.certificateExpiresAt))}
+                      </strong>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {dialogError ? <p className="text-sm text-destructive">{dialogError}</p> : null}
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => handleDialogOpenChange(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  variant={
+                    pendingChange.kind === "to_own_a1" && hasSavedProxyDetails
+                      ? "destructive"
+                      : "default"
+                  }
+                  disabled={pending}
+                  onClick={handleConfirmPendingChange}
+                >
+                  {pending
+                    ? "Salvando…"
+                    : pendingChange.kind === "change_proxy"
+                      ? "Confirmar troca"
+                      : "Confirmar alteração"}
+                </Button>
+              </DialogFooter>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

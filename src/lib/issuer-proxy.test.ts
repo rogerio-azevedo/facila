@@ -5,6 +5,7 @@ import {
   computeMeiAnnualLimitUsage,
   enrichDelegatedSefinError,
   getEffectiveProxyStatus,
+  getLinkedProxyUnavailabilityReason,
   isProxyExpiringSoon,
   validateDelegatedIssuerReadiness,
 } from "@/lib/issuer-proxy";
@@ -195,5 +196,52 @@ describe("issuer-proxy", () => {
         proxyLegalName: "Salão Escovato",
       }),
     ).toBe("[E0120] Inscrição municipal não encontrada");
+  });
+
+  it("reports unavailability reason for a linked proxy issuer", () => {
+    expect(
+      getLinkedProxyUnavailabilityReason({
+        status: "inactive",
+        certificateMode: "own_a1",
+        hasCertificate: true,
+        certificateExpiryStatus: "valid",
+      }),
+    ).toBe("está inativo");
+
+    expect(
+      getLinkedProxyUnavailabilityReason({
+        status: "active",
+        certificateMode: "delegated_issuer",
+        hasCertificate: true,
+        certificateExpiryStatus: "valid",
+      }),
+    ).toBe("não está configurado com certificado digital A1 próprio");
+
+    expect(
+      getLinkedProxyUnavailabilityReason({
+        status: "active",
+        certificateMode: "own_a1",
+        hasCertificate: false,
+        certificateExpiryStatus: null,
+      }),
+    ).toBe("está sem certificado digital A1 configurado");
+
+    expect(
+      getLinkedProxyUnavailabilityReason({
+        status: "active",
+        certificateMode: "own_a1",
+        hasCertificate: true,
+        certificateExpiryStatus: "expired",
+      }),
+    ).toBe("está com o certificado digital A1 expirado");
+
+    expect(
+      getLinkedProxyUnavailabilityReason({
+        status: "active",
+        certificateMode: "own_a1",
+        hasCertificate: true,
+        certificateExpiryStatus: "valid",
+      }),
+    ).toBeNull();
   });
 });

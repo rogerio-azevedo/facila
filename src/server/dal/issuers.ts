@@ -66,6 +66,17 @@ export type ProxyEligibleIssuerOption = {
   certificateUploadedAt: Date | null;
 };
 
+export type LinkedProxyIssuerSummary = {
+  id: string;
+  legalName: string;
+  tradeName: string | null;
+  cnpj: string;
+  status: "active" | "inactive";
+  certificateMode: IssuerCertificateMode;
+  hasCertificate: boolean;
+  certificateExpiresAt: Date | null;
+};
+
 export type DelegatedIssuerSummary = {
   id: string;
   legalName: string;
@@ -306,6 +317,45 @@ export async function listProxyEligibleIssuers(
     .from(issuers)
     .where(and(...conditions))
     .orderBy(desc(issuers.isDefault), asc(issuers.legalName));
+}
+
+export async function getLinkedProxyIssuerSummary(
+  proxyIssuerId: string,
+): Promise<LinkedProxyIssuerSummary | null> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "issuers:read")) {
+    throw new ForbiddenError();
+  }
+
+  const row = await db.query.issuers.findFirst({
+    columns: {
+      id: true,
+      legalName: true,
+      tradeName: true,
+      cnpj: true,
+      status: true,
+      certificateMode: true,
+      certificateFileKey: true,
+      certificatePasswordCiphertext: true,
+      certificateExpiresAt: true,
+    },
+    where: and(eq(issuers.id, proxyIssuerId), eq(issuers.companyId, ctx.companyId)),
+  });
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    legalName: row.legalName,
+    tradeName: row.tradeName,
+    cnpj: row.cnpj,
+    status: row.status,
+    certificateMode: row.certificateMode,
+    hasCertificate: Boolean(row.certificateFileKey && row.certificatePasswordCiphertext),
+    certificateExpiresAt: row.certificateExpiresAt,
+  };
 }
 
 export async function listDelegatedIssuersByProxyId(

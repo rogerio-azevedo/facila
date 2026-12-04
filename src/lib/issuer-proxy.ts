@@ -1,4 +1,4 @@
-import { formatCnpjDisplay } from "@/lib/certificate-cnpj";
+import { formatCnpjDisplay, type CertificateExpiryStatus } from "@/lib/certificate-cnpj";
 
 export type IssuerCertificateMode = "own_a1" | "delegated_issuer" | "platform_proxy";
 
@@ -57,6 +57,27 @@ export function isProxyExpiringSoon(
   const exp = expiresAt instanceof Date ? expiresAt : new Date(expiresAt);
   const diffMs = exp.getTime() - referenceDate.getTime();
   return diffMs >= 0 && diffMs <= withinDays * 24 * 60 * 60 * 1000;
+}
+
+export function getLinkedProxyUnavailabilityReason(proxy: {
+  status: "active" | "inactive";
+  certificateMode: IssuerCertificateMode;
+  hasCertificate: boolean;
+  certificateExpiryStatus: CertificateExpiryStatus | null;
+}): string | null {
+  if (proxy.status !== "active") {
+    return "está inativo";
+  }
+  if (proxy.certificateMode !== "own_a1") {
+    return "não está configurado com certificado digital A1 próprio";
+  }
+  if (!proxy.hasCertificate) {
+    return "está sem certificado digital A1 configurado";
+  }
+  if (proxy.certificateExpiryStatus === "expired") {
+    return "está com o certificado digital A1 expirado";
+  }
+  return null;
 }
 
 export type DelegatedReadinessCheckResult =
