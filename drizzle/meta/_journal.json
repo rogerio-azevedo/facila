@@ -113,6 +113,13 @@
       "when": 1796100000000,
       "tag": "0015_nfse_reconciliation_and_fks",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796105000000,
+      "tag": "0016_issuer_proxy_and_mei",
+      "breakpoints": true
     }
   ]
 }

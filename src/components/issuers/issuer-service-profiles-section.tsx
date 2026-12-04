@@ -2,6 +2,7 @@
 
 import {
   Building2Icon,
+  CopyIcon,
   PencilIcon,
   PlusIcon,
   SparklesIcon,
@@ -12,10 +13,18 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import {
+  cloneIssuerServiceProfilesAction,
   consultarCadastroMunicipalAction,
   deleteIssuerServiceProfileAction,
   setDefaultIssuerServiceProfileAction,
 } from "@/actions/issuer-service-profiles";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { CnpjTaxSetupDialog } from "@/components/issuers/cnpj-tax-setup-dialog";
 import {
   IssuerServiceProfileDialog,
@@ -49,6 +58,7 @@ type IssuerServiceProfilesSectionProps = {
   codMunicipioIbge: string;
   opSimpNac: "1" | "2" | "3";
   profiles: IssuerServiceProfileListItem[];
+  cloneSourceIssuers?: Array<{ id: string; label: string }>;
   showSimplesFields?: boolean;
   requirePTotTribSn?: boolean;
 };
@@ -58,6 +68,7 @@ export function IssuerServiceProfilesSection({
   codMunicipioIbge,
   opSimpNac,
   profiles,
+  cloneSourceIssuers = [],
   showSimplesFields = false,
   requirePTotTribSn = false,
 }: IssuerServiceProfilesSectionProps) {
@@ -78,6 +89,12 @@ export function IssuerServiceProfilesSection({
   );
   const [pending, startTransition] = useTransition();
   const [deletePending, startDeleteTransition] = useTransition();
+  const [cloneSourceId, setCloneSourceId] = useState<string>(cloneSourceIssuers[0]?.id ?? "");
+  const [cloneMessage, setCloneMessage] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [cloning, startCloneTransition] = useTransition();
 
   const supportsCadastroLookup = codMunicipioIbge === CUIABA_IBGE;
 
@@ -126,6 +143,21 @@ export function IssuerServiceProfilesSection({
     startTransition(async () => {
       await setDefaultIssuerServiceProfileAction(issuerId, profileId);
       router.refresh();
+    });
+  }
+
+  function handleCloneProfiles() {
+    if (!cloneSourceId) return;
+    setCloneMessage(null);
+    startCloneTransition(async () => {
+      const result = await cloneIssuerServiceProfilesAction(issuerId, cloneSourceId);
+      setCloneMessage({
+        tone: result.success ? "success" : "error",
+        text: result.message ?? "Tributações copiadas.",
+      });
+      if (result.success) {
+        router.refresh();
+      }
     });
   }
 
@@ -181,6 +213,49 @@ export function IssuerServiceProfilesSection({
           ) : null}
         </div>
       </div>
+
+      {cloneSourceIssuers.length > 0 ? (
+        <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              Copiar tributações de outro emissor:
+            </span>
+            <Select value={cloneSourceId} onValueChange={setCloneSourceId} disabled={cloning}>
+              <SelectTrigger className="h-8 w-full text-xs sm:w-[260px]">
+                <SelectValue placeholder="Selecione um emissor" />
+              </SelectTrigger>
+              <SelectContent>
+                {cloneSourceIssuers.map((source) => (
+                  <SelectItem key={source.id} value={source.id}>
+                    {source.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!cloneSourceId || cloning}
+              onClick={handleCloneProfiles}
+            >
+              <CopyIcon className="mr-1.5 size-3.5" />
+              {cloning ? "Copiando..." : "Copiar tributações"}
+            </Button>
+          </div>
+          {cloneMessage ? (
+            <p
+              className={`text-xs ${
+                cloneMessage.tone === "success"
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-destructive"
+              }`}
+            >
+              {cloneMessage.text}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {profiles.length === 0 ? (
         <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-dashed bg-muted/30 p-4 sm:flex-row sm:items-center">

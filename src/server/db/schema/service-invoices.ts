@@ -10,6 +10,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { accountsReceivable } from "./accounts-receivable";
+import { users } from "./auth";
 import { companies } from "./companies";
 import { issuerServiceProfiles } from "./issuer-service-profiles";
 import { issuers } from "./issuers";
@@ -38,6 +39,12 @@ export const serviceInvoices = pgTable(
     issuerId: uuid("issuer_id")
       .notNull()
       .references(() => issuers.id, { onDelete: "restrict" }),
+    signedByIssuerId: uuid("signed_by_issuer_id").references(() => issuers.id, {
+      onDelete: "set null",
+    }),
+    emittedByUserId: text("emitted_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     accountReceivableId: uuid("account_receivable_id")
       .notNull()
       .references((): AnyPgColumn => accountsReceivable.id, { onDelete: "restrict" }),
@@ -87,5 +94,6 @@ export const serviceInvoices = pgTable(
     index("service_invoices_account_receivable_id_idx").on(table.accountReceivableId),
     index("service_invoices_access_key_idx").on(table.accessKey),
     index("service_invoices_dps_id_idx").on(table.dpsId),
+    index("service_invoices_signed_by_issuer_id_idx").on(table.signedByIssuerId),
   ],
 );

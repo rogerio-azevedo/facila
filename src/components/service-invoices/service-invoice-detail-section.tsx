@@ -59,6 +59,7 @@ type ServiceInvoiceDetailSectionProps = {
   };
   clientName: string;
   issuerName: string;
+  signedByIssuerName?: string | null;
 };
 
 export function ServiceInvoiceDetailSection({
@@ -66,6 +67,7 @@ export function ServiceInvoiceDetailSection({
   accountReceivable,
   clientName,
   issuerName,
+  signedByIssuerName,
 }: ServiceInvoiceDetailSectionProps) {
   const [cancelReason, setCancelReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -152,6 +154,12 @@ export function ServiceInvoiceDetailSection({
         <p>
           <span className="text-muted-foreground">Emissor:</span> {issuerName}
         </p>
+        {signedByIssuerName ? (
+          <p>
+            <span className="text-muted-foreground">Assinada por (Procurador RFB):</span>{" "}
+            {signedByIssuerName}
+          </p>
+        ) : null}
         <p>
           <span className="text-muted-foreground">Competência:</span>{" "}
           {formatCompetenceMonth(accountReceivable.competenceDate)}

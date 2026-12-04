@@ -52,6 +52,7 @@ export type AccountReceivableListItem = {
   bankAccountId: string | null;
   categoryId: string | null;
   costCenterId: string | null;
+  issuerId: string | null;
   nfseStatus: "none" | "pending" | "authorized" | "rejected" | "error" | "canceled";
   activeServiceInvoiceId: string | null;
   boletoProvider: string | null;
@@ -153,6 +154,7 @@ const listSelect = {
   bankAccountId: accountsReceivable.bankAccountId,
   categoryId: accountsReceivable.categoryId,
   costCenterId: accountsReceivable.costCenterId,
+  issuerId: accountsReceivable.issuerId,
   nfseStatus: accountsReceivable.nfseStatus,
   activeServiceInvoiceId: accountsReceivable.activeServiceInvoiceId,
   boletoProvider: accountsReceivable.boletoProvider,
@@ -186,6 +188,10 @@ function buildListWhere(
 
   if (query.clientId) {
     conditions.push(eq(accountsReceivable.clientId, query.clientId));
+  }
+
+  if (query.issuerId) {
+    conditions.push(eq(accountsReceivable.issuerId, query.issuerId));
   }
 
   if (query.origin) {

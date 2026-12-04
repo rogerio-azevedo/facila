@@ -27,9 +27,12 @@ export default async function ServiceInvoiceDetailPage({
     notFound();
   }
 
-  const [accountReceivable, issuer] = await Promise.all([
+  const [accountReceivable, issuer, signedByIssuer] = await Promise.all([
     getAccountReceivableById(invoice.accountReceivableId),
     getIssuerById(invoice.issuerId),
+    invoice.signedByIssuerId && invoice.signedByIssuerId !== invoice.issuerId
+      ? getIssuerById(invoice.signedByIssuerId)
+      : Promise.resolve(null),
   ]);
 
   if (!accountReceivable) {
@@ -60,6 +63,7 @@ export default async function ServiceInvoiceDetailPage({
         }}
         clientName={client?.name ?? "-"}
         issuerName={issuer?.legalName ?? "-"}
+        signedByIssuerName={signedByIssuer ? signedByIssuer.tradeName || signedByIssuer.legalName : null}
       />
     </div>
   );

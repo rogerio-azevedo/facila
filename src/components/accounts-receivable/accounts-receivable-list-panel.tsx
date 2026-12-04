@@ -21,9 +21,13 @@ import {
 
 type AccountsReceivableListPanelProps = {
   rows: AccountReceivableTableRow[];
+  showIssuer?: boolean;
 };
 
-export function AccountsReceivableListPanel({ rows }: AccountsReceivableListPanelProps) {
+export function AccountsReceivableListPanel({
+  rows,
+  showIssuer = false,
+}: AccountsReceivableListPanelProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const nfseBatch = useNfseBatchEmission();
   const interBatch = useInterBatchBoleto();
@@ -146,6 +150,7 @@ export function AccountsReceivableListPanel({ rows }: AccountsReceivableListPane
       <AccountsReceivableTable
         rows={rows}
         showClient
+        showIssuer={showIssuer}
         selectable
         selectedIds={selectedIds}
         onToggleSelection={toggleSelection}

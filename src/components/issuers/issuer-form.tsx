@@ -50,6 +50,9 @@ import {
   stripCnaeCodePrefix,
 } from "@/lib/format-cnae";
 import { formatCep, formatCnpj, formatPhone } from "@/lib/format-document";
+import { formatCnpjDisplay } from "@/lib/certificate-cnpj";
+import type { IssuerCertificateMode } from "@/lib/issuer-proxy";
+import type { ProxyEligibleIssuerOption } from "@/server/dal/issuers";
 import {
   deriveDefaultIbsCbsRegime,
   deriveDefaultPisCofinsRegime,
@@ -91,6 +94,8 @@ type IssuerFields = {
   dpsSeries: string;
   nextDpsNumber: string;
   environment: "homologacao" | "producao";
+  certificateMode: IssuerCertificateMode;
+  proxyIssuerId: string;
   defaultBankAccountId: string;
   status: "active" | "inactive";
   isDefault: boolean;
@@ -119,6 +124,7 @@ type IssuerFormProps = {
   mode: "create" | "edit";
   issuerId?: string;
   bankAccountOptions?: Array<{ id: string; label: string }>;
+  proxyEligibleIssuers?: ProxyEligibleIssuerOption[];
   initialIssuer?: Partial<IssuerFields>;
   initialAddress?: Partial<AddressFields> & { latitude?: number; longitude?: number };
   initialCnaes?: Array<{ code: string; label: string; isPrimary: boolean }>;
@@ -145,6 +151,8 @@ const defaultIssuer: IssuerFields = {
   dpsSeries: "1",
   nextDpsNumber: "1",
   environment: "homologacao",
+  certificateMode: "own_a1",
+  proxyIssuerId: "",
   defaultBankAccountId: "",
   status: "active",
   isDefault: false,
@@ -204,6 +212,7 @@ export function IssuerForm({
   mode,
   issuerId,
   bankAccountOptions = [],
+  proxyEligibleIssuers = [],
   initialIssuer,
   initialAddress,
   initialCnaes = [],
@@ -330,6 +339,8 @@ export function IssuerForm({
       const data = result.data;
 
       const lookedUpTaxRegime = deriveTaxRegimeFromOpSimpNac(data.opSimpNac);
+      const shouldSuggestProxy =
+        isCreateMode && data.opSimpNac === "2" && proxyEligibleIssuers.length > 0;
 
       setIssuer((prev) => ({
         ...prev,
@@ -355,6 +366,10 @@ export function IssuerForm({
             ? "simples_outside"
             : deriveDefaultIbsCbsRegime(lookedUpTaxRegime),
         regApTribSn: data.opSimpNac === "3" ? prev.regApTribSn || "1" : "",
+        certificateMode: shouldSuggestProxy ? "delegated_issuer" : prev.certificateMode,
+        proxyIssuerId: shouldSuggestProxy
+          ? prev.proxyIssuerId || proxyEligibleIssuers[0]!.id
+          : prev.proxyIssuerId,
       }));
 
       setAddress((prev) => ({
@@ -602,6 +617,9 @@ export function IssuerForm({
         dpsSeries: issuer.dpsSeries,
         nextDpsNumber: issuer.nextDpsNumber.trim() === "" ? 1 : issuer.nextDpsNumber,
         environment: issuer.environment,
+        certificateMode: issuer.certificateMode,
+        proxyIssuerId:
+          issuer.certificateMode === "delegated_issuer" ? issuer.proxyIssuerId || null : null,
         defaultBankAccountId: issuer.defaultBankAccountId || null,
         status: issuer.status,
         isDefault: issuer.isDefault,
@@ -1295,6 +1313,87 @@ export function IssuerForm({
           </div>
         </CardContent>
       </Card>
+
+      {isCreateMode ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Assinatura digital da NFS-e</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 md:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => updateIssuerField("certificateMode", "own_a1")}
+                className={`rounded-lg border p-3 text-left transition-colors ${
+                  issuer.certificateMode === "own_a1"
+                    ? "border-primary bg-primary/5 ring-1 ring-primary"
+                    : "hover:bg-muted/40"
+                }`}
+              >
+                <p className="text-sm font-semibold">Certificado digital A1 próprio</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Você fará o upload do arquivo .pfx/.p12 deste CNPJ após criar o emissor.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={proxyEligibleIssuers.length === 0}
+                onClick={() => {
+                  updateIssuerField("certificateMode", "delegated_issuer");
+                  if (!issuer.proxyIssuerId && proxyEligibleIssuers[0]) {
+                    updateIssuerField("proxyIssuerId", proxyEligibleIssuers[0].id);
+                  }
+                }}
+                className={`rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                  issuer.certificateMode === "delegated_issuer"
+                    ? "border-primary bg-primary/5 ring-1 ring-primary"
+                    : "hover:bg-muted/40"
+                }`}
+              >
+                <p className="text-sm font-semibold">
+                  Procuração Eletrônica RFB (MEI sem certificado)
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {proxyEligibleIssuers.length > 0
+                    ? "Usa o certificado A1 de outro emissor desta empresa com procuração 00233."
+                    : "Cadastre primeiro o certificado A1 em um emissor principal para habilitar."}
+                </p>
+              </button>
+            </div>
+
+            {issuer.certificateMode === "delegated_issuer" && proxyEligibleIssuers.length > 0 ? (
+              <div className="space-y-2">
+                <Label htmlFor="proxyIssuerId">Emissor procurador (dono do certificado A1)</Label>
+                <Select
+                  value={issuer.proxyIssuerId || proxyEligibleIssuers[0]!.id}
+                  onValueChange={(value) => updateIssuerField("proxyIssuerId", value)}
+                >
+                  <SelectTrigger id="proxyIssuerId" className="md:max-w-md">
+                    <SelectValue placeholder="Selecione o emissor procurador" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {proxyEligibleIssuers.map((proxy) => (
+                      <SelectItem key={proxy.id} value={proxy.id}>
+                        {proxy.tradeName || proxy.legalName} · {formatCnpjDisplay(proxy.cnpj)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Após criar o emissor, você verá o passo a passo e o botão para copiar as
+                  instruções de procuração (serviço 00233) no WhatsApp do profissional.
+                </p>
+                {issuerErrors?.proxyIssuerId?.map((err) => (
+                  <p key={err} className="text-sm text-destructive">
+                    {err}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {formState.errors?.form?.map((err) => (
         <p key={err} className="text-sm text-destructive">

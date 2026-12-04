@@ -2,23 +2,37 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { toggleIssuerEnvironmentAction } from "@/actions/issuer-environment";
-import { IssuerCertificateField } from "@/components/issuers/issuer-certificate-field";
 import { IssuerForm } from "@/components/issuers/issuer-form";
+import { IssuerMeiLimitCard } from "@/components/issuers/issuer-mei-limit-card";
+import { IssuerProxyAuthorizationPanel } from "@/components/issuers/issuer-proxy-authorization-panel";
 import { IssuerServiceProfilesSection } from "@/components/issuers/issuer-service-profiles-section";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { resolveCertificateExpiryStatus } from "@/lib/certificate-cnpj";
 import { formatCnpj } from "@/lib/format-document";
+import { getEffectiveProxyStatus, isProxyExpiringSoon } from "@/lib/issuer-proxy";
 import { getPrimaryAddressForIssuer } from "@/server/dal/addresses";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { requireCompanyContext } from "@/server/dal/context";
 import { listIssuerServiceProfiles } from "@/server/dal/issuer-service-profiles";
-import { getIssuerById } from "@/server/dal/issuers";
+import {
+  getIssuerById,
+  listDelegatedIssuersByProxyId,
+  listIssuerOptions,
+  listProxyEligibleIssuers,
+} from "@/server/dal/issuers";
+import { getIssuerAnnualAuthorizedRevenue } from "@/server/dal/service-invoices";
 import { can } from "@/server/policies";
 
 type IssuerDetailPageProps = {
   params: Promise<{ id: string }>;
 };
+
+function getDefaultProxyExpirationDateInput(): string {
+  const target = new Date();
+  target.setUTCFullYear(target.getUTCFullYear() + 2);
+  return target.toISOString().slice(0, 10);
+}
 
 export default async function IssuerDetailPage({ params }: IssuerDetailPageProps) {
   const { id } = await params;
@@ -28,14 +42,44 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
     notFound();
   }
 
+  const currentYear = new Date().getUTCFullYear();
   const canManageCredentials = can(ctx, "issuers:credentials");
   const certificateExpiryStatus = resolveCertificateExpiryStatus(issuer.certificateExpiresAt);
+  const effectiveProxyStatus = getEffectiveProxyStatus(
+    issuer.proxyAuthorizationStatus,
+    issuer.proxyAuthorizationExpiresAt,
+  );
+  const proxyExpiringSoon = isProxyExpiringSoon(
+    issuer.proxyAuthorizationStatus,
+    issuer.proxyAuthorizationExpiresAt,
+  );
 
-  const [address, profiles, bankAccounts] = await Promise.all([
+  const [
+    address,
+    profiles,
+    bankAccounts,
+    proxyEligibleIssuers,
+    delegatedIssuers,
+    allIssuerOptions,
+    meiAnnualRevenue,
+  ] = await Promise.all([
     getPrimaryAddressForIssuer(id),
     listIssuerServiceProfiles(id),
     listBankAccountOptions(),
+    listProxyEligibleIssuers(id),
+    listDelegatedIssuersByProxyId(id),
+    listIssuerOptions(),
+    issuer.taxRegime === "mei"
+      ? getIssuerAnnualAuthorizedRevenue(id, currentYear)
+      : Promise.resolve(null),
   ]);
+
+  const cloneSourceIssuers = allIssuerOptions
+    .filter((option) => option.id !== issuer.id)
+    .map((option) => ({
+      id: option.id,
+      label: option.tradeName || option.legalName,
+    }));
 
   return (
     <div className="space-y-4">
@@ -49,14 +93,46 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
         }
       />
 
-      <IssuerCertificateField
-        issuerId={issuer.id}
-        fileName={issuer.certificateFileName}
-        uploadedAt={issuer.certificateUploadedAt}
-        expiresAt={issuer.certificateExpiresAt}
-        expiryStatus={certificateExpiryStatus}
-        subjectCn={issuer.certificateSubjectCn}
+      {meiAnnualRevenue ? (
+        <IssuerMeiLimitCard
+          year={currentYear}
+          authorizedTotal={meiAnnualRevenue.totalAmount}
+          invoiceCount={meiAnnualRevenue.invoiceCount}
+        />
+      ) : null}
+
+      <IssuerProxyAuthorizationPanel
+        issuer={{
+          id: issuer.id,
+          legalName: issuer.legalName,
+          tradeName: issuer.tradeName,
+          cnpj: issuer.cnpj,
+          taxRegime: issuer.taxRegime,
+          certificateMode: issuer.certificateMode,
+          proxyIssuerId: issuer.proxyIssuerId,
+          proxyAuthorizationStatus: issuer.proxyAuthorizationStatus,
+          effectiveProxyStatus,
+          proxyExpiringSoon,
+          proxyAuthorizationGrantedAt:
+            issuer.proxyAuthorizationGrantedAt?.toISOString() ?? null,
+          proxyAuthorizationAcceptedAt:
+            issuer.proxyAuthorizationAcceptedAt?.toISOString() ?? null,
+          proxyAuthorizationExpiresAt:
+            issuer.proxyAuthorizationExpiresAt?.toISOString() ?? null,
+          proxyAuthorizationVerifiedAt:
+            issuer.proxyAuthorizationVerifiedAt?.toISOString() ?? null,
+          proxyAuthorizationProtocol: issuer.proxyAuthorizationProtocol,
+          proxyAuthorizationNotes: issuer.proxyAuthorizationNotes,
+          certificateFileName: issuer.certificateFileName,
+          certificateUploadedAt: issuer.certificateUploadedAt?.toISOString() ?? null,
+          certificateExpiresAt: issuer.certificateExpiresAt?.toISOString() ?? null,
+          certificateExpiryStatus,
+          certificateSubjectCn: issuer.certificateSubjectCn,
+        }}
+        defaultExpirationDateInput={getDefaultProxyExpirationDateInput()}
         canManageCredentials={canManageCredentials}
+        proxyEligibleIssuers={proxyEligibleIssuers}
+        delegatedIssuers={delegatedIssuers}
       />
 
       <IssuerServiceProfilesSection
@@ -64,6 +140,7 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
         codMunicipioIbge={issuer.codMunicipioIbge}
         opSimpNac={issuer.opSimpNac as "1" | "2" | "3"}
         profiles={profiles}
+        cloneSourceIssuers={cloneSourceIssuers}
         showSimplesFields={issuer.opSimpNac !== "1"}
         requirePTotTribSn={issuer.opSimpNac === "3"}
       />
@@ -95,6 +172,8 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
           dpsSeries: issuer.dpsSeries,
           nextDpsNumber: String(issuer.nextDpsNumber),
           environment: issuer.environment,
+          certificateMode: issuer.certificateMode,
+          proxyIssuerId: issuer.proxyIssuerId ?? "",
           defaultBankAccountId: issuer.defaultBankAccountId ?? "",
           status: issuer.status,
           isDefault: issuer.isDefault,

@@ -20,9 +20,13 @@ import {
 
 type AccountsReceivableFiltersProps = {
   query: AccountReceivableListQuery;
+  issuers?: Array<{ id: string; label: string }>;
 };
 
-export function AccountsReceivableFilters({ query }: AccountsReceivableFiltersProps) {
+export function AccountsReceivableFilters({
+  query,
+  issuers = [],
+}: AccountsReceivableFiltersProps) {
   const router = useRouter();
   const [search, setSearch] = useState(query.q);
 
@@ -130,6 +134,33 @@ export function AccountsReceivableFilters({ query }: AccountsReceivableFiltersPr
           ))}
         </SelectContent>
       </Select>
+
+      {issuers.length > 1 ? (
+        <Select
+          value={query.issuerId ?? "all"}
+          onValueChange={(value) => {
+            router.replace(
+              buildAccountsReceivableListHref({
+                ...query,
+                issuerId: value === "all" ? undefined : value,
+                page: 1,
+              }),
+            );
+          }}
+        >
+          <SelectTrigger className="w-full md:w-[220px]">
+            <SelectValue placeholder="Emissor" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos os emissores</SelectItem>
+            {issuers.map((issuer) => (
+              <SelectItem key={issuer.id} value={issuer.id}>
+                {issuer.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
     </div>
   );
 }

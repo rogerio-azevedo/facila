@@ -25,6 +25,20 @@ export const issuerIbsCbsRegimeSchema = z.enum([
   "mei_exempt",
 ]);
 
+export const issuerCertificateModeSchema = z.enum([
+  "own_a1",
+  "delegated_issuer",
+  "platform_proxy",
+]);
+
+export const issuerProxyStatusSchema = z.enum([
+  "pending_grant",
+  "pending_acceptance",
+  "active",
+  "expired",
+  "revoked",
+]);
+
 export const issuerCnaeInputSchema = z.object({
   code: z
     .string()
@@ -80,6 +94,15 @@ const issuerBaseSchema = z.object({
     .int({ message: "Próximo RPS deve ser um número inteiro" })
     .min(1, { message: "Próximo RPS deve ser no mínimo 1" }),
   environment: issuerEnvironmentSchema.default("homologacao"),
+  certificateMode: issuerCertificateModeSchema.default("own_a1"),
+  proxyIssuerId: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(z.literal(""))
+    .transform((v) => (!v ? null : v))
+    .pipe(z.uuid({ error: "Emissor procurador inválido" }).nullable()),
   defaultBankAccountId: z
     .string()
     .trim()
@@ -121,6 +144,7 @@ function transformIssuerBase(data: z.infer<typeof issuerBaseSchema>) {
     municipalRegistration: data.municipalRegistration || undefined,
     stateRegistration: data.stateRegistration || undefined,
     regApTribSn: opSimpNac === "3" ? data.regApTribSn || undefined : undefined,
+    proxyIssuerId: data.certificateMode === "delegated_issuer" ? data.proxyIssuerId : null,
     certificatePassword: data.certificatePassword || undefined,
   };
 }
@@ -137,6 +161,13 @@ function refineIssuerFiscalFields(
       code: "custom",
       message: "Regime de apuração do Simples Nacional é obrigatório para ME/EPP",
       path: ["regApTribSn"],
+    });
+  }
+  if (data.certificateMode === "delegated_issuer" && !data.proxyIssuerId) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Selecione o emissor procurador (dono do certificado A1)",
+      path: ["proxyIssuerId"],
     });
   }
 }
@@ -170,6 +201,67 @@ export type IssuerInput = z.infer<typeof issuerSchema>;
 export type IssuerUpdateInput = z.infer<typeof issuerUpdateSchema>;
 export type IssuerCnaeInput = z.infer<typeof issuerCnaeInputSchema>;
 
+export const issuerProxyConfigSchema = z
+  .object({
+    certificateMode: issuerCertificateModeSchema,
+    proxyIssuerId: z
+      .string()
+      .trim()
+      .optional()
+      .nullable()
+      .or(z.literal(""))
+      .transform((v) => (!v ? null : v))
+      .pipe(z.uuid({ error: "Emissor procurador inválido" }).nullable()),
+    proxyAuthorizationStatus: issuerProxyStatusSchema.optional().nullable(),
+    proxyAuthorizationExpiresAt: z
+      .string()
+      .trim()
+      .optional()
+      .nullable()
+      .or(z.literal(""))
+      .transform((v) => {
+        if (!v) return null;
+        const parsed = new Date(`${v}T23:59:59.000Z`);
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+      }),
+    proxyAuthorizationProtocol: z
+      .string()
+      .max(120)
+      .trim()
+      .optional()
+      .nullable()
+      .transform((v) => (v ? v : null)),
+    proxyAuthorizationNotes: z
+      .string()
+      .max(500)
+      .trim()
+      .optional()
+      .nullable()
+      .transform((v) => (v ? v : null)),
+  })
+  .superRefine((data, ctx) => {
+    if (data.certificateMode === "delegated_issuer" && !data.proxyIssuerId) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Selecione o emissor procurador (dono do certificado A1)",
+        path: ["proxyIssuerId"],
+      });
+    }
+    if (
+      data.certificateMode === "delegated_issuer" &&
+      data.proxyAuthorizationStatus === "active" &&
+      !data.proxyAuthorizationExpiresAt
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Informe a data de validade da procuração cadastrada na Receita Federal",
+        path: ["proxyAuthorizationExpiresAt"],
+      });
+    }
+  });
+
+export type IssuerProxyConfigInput = z.infer<typeof issuerProxyConfigSchema>;
+
 const allowedPageSizes = [10, 20, 50] as const;
 
 export const issuerListQuerySchema = z.object({
@@ -177,6 +269,9 @@ export const issuerListQuerySchema = z.object({
     .string()
     .optional()
     .transform((value) => value?.trim() ?? ""),
+  taxRegime: issuerTaxRegimeSchema.optional(),
+  certificateMode: issuerCertificateModeSchema.optional(),
+  proxyStatus: issuerProxyStatusSchema.optional(),
   page: z.coerce.number().int().min(1).catch(1),
   pageSize: z.coerce
     .number()
@@ -201,6 +296,9 @@ export function parseIssuerListQuery(
 
   return issuerListQuerySchema.parse({
     q: get("q"),
+    taxRegime: get("taxRegime"),
+    certificateMode: get("certificateMode"),
+    proxyStatus: get("proxyStatus"),
     page: get("page"),
     pageSize: get("pageSize"),
   });

@@ -149,6 +149,7 @@ export const accountReceivableListQuerySchema = z.object({
     .optional()
     .transform((value) => value?.trim() ?? ""),
   clientId: z.uuid().optional(),
+  issuerId: z.uuid().optional(),
   status: listStatusSchema.optional(),
   origin: accountReceivableOriginSchema.optional(),
   competenceMonth: z
@@ -176,6 +177,7 @@ export function parseAccountReceivableListQuery(
   return accountReceivableListQuerySchema.parse({
     q: get("q"),
     clientId: get("clientId"),
+    issuerId: get("issuerId"),
     status: get("status"),
     origin: get("origin"),
     competenceMonth: get("competenceMonth"),

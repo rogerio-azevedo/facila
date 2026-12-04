@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   pgEnum,
@@ -8,6 +10,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { bankAccounts } from "./bank-accounts";
 import { companies } from "./companies";
@@ -37,6 +40,20 @@ export const issuerIbsCbsRegimeEnum = pgEnum("issuer_ibs_cbs_regime", [
   "mei_exempt",
 ]);
 
+export const issuerCertificateModeEnum = pgEnum("issuer_certificate_mode", [
+  "own_a1",
+  "delegated_issuer",
+  "platform_proxy",
+]);
+
+export const issuerProxyStatusEnum = pgEnum("issuer_proxy_status", [
+  "pending_grant",
+  "pending_acceptance",
+  "active",
+  "expired",
+  "revoked",
+]);
+
 export const issuers = pgTable(
   "issuers",
   {
@@ -64,6 +81,17 @@ export const issuers = pgTable(
     dpsSeries: text("dps_series").notNull().default("1"),
     nextDpsNumber: integer("next_dps_number").notNull().default(1),
     environment: issuerEnvironmentEnum("environment").notNull().default("homologacao"),
+    certificateMode: issuerCertificateModeEnum("certificate_mode").notNull().default("own_a1"),
+    proxyIssuerId: uuid("proxy_issuer_id").references((): AnyPgColumn => issuers.id, {
+      onDelete: "restrict",
+    }),
+    proxyAuthorizationStatus: issuerProxyStatusEnum("proxy_authorization_status"),
+    proxyAuthorizationGrantedAt: timestamp("proxy_authorization_granted_at", { mode: "date" }),
+    proxyAuthorizationAcceptedAt: timestamp("proxy_authorization_accepted_at", { mode: "date" }),
+    proxyAuthorizationExpiresAt: timestamp("proxy_authorization_expires_at", { mode: "date" }),
+    proxyAuthorizationVerifiedAt: timestamp("proxy_authorization_verified_at", { mode: "date" }),
+    proxyAuthorizationProtocol: text("proxy_authorization_protocol"),
+    proxyAuthorizationNotes: text("proxy_authorization_notes"),
     certificateFileKey: text("certificate_file_key"),
     certificateFileName: text("certificate_file_name"),
     certificateUploadedAt: timestamp("certificate_uploaded_at", { mode: "date" }),
@@ -82,5 +110,14 @@ export const issuers = pgTable(
     index("issuers_company_id_idx").on(table.companyId),
     uniqueIndex("issuers_company_cnpj_idx").on(table.companyId, table.cnpj),
     index("issuers_cod_municipio_ibge_idx").on(table.codMunicipioIbge),
+    index("issuers_proxy_issuer_id_idx").on(table.proxyIssuerId),
+    check(
+      "issuers_proxy_not_self_check",
+      sql`${table.proxyIssuerId} IS NULL OR ${table.proxyIssuerId} <> ${table.id}`,
+    ),
+    check(
+      "issuers_delegated_requires_proxy_check",
+      sql`${table.certificateMode} <> 'delegated_issuer' OR ${table.proxyIssuerId} IS NOT NULL`,
+    ),
   ],
 );

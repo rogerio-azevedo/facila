@@ -13,6 +13,10 @@ export function buildAccountsReceivableListHref(
     search.set("clientId", params.clientId);
   }
 
+  if (params.issuerId) {
+    search.set("issuerId", params.issuerId);
+  }
+
   if (params.status) {
     search.set("status", params.status);
   }

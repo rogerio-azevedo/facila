@@ -21,6 +21,7 @@ export function getAccountReceivableRowLabel(row: AccountReceivableTableRow) {
   const contractLabel =
     row.contractName ?? (row.contractId ? "Contrato removido" : row.description ?? "Avulso");
   const clientLabel = row.clientName ?? "Cliente";
+  const issuerSuffix = row.issuerName ? ` · Emissor: ${row.issuerName}` : "";
 
-  return `${clientLabel} · ${contractLabel}`;
+  return `${clientLabel} · ${contractLabel}${issuerSuffix}`;
 }

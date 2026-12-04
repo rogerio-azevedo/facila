@@ -9,8 +9,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDocument } from "@/lib/format-document";
+import { type CertificateExpiryStatus } from "@/lib/certificate-cnpj";
 import { formatDate } from "@/lib/format-currency";
+import { formatDocument } from "@/lib/format-document";
+import {
+  ISSUER_PROXY_STATUS_LABELS,
+  type IssuerCertificateMode,
+  type IssuerProxyStatus,
+} from "@/lib/issuer-proxy";
 import type { IssuerTaxRegime } from "@/lib/nfse-tributacao-options";
 import { issuerEnvironmentLabels, issuerStatusLabels } from "@/schemas/issuers";
 
@@ -32,33 +38,71 @@ export type IssuerTableRow = {
   environment: "homologacao" | "producao";
   status: "active" | "inactive";
   isDefault: boolean;
+  certificateMode: IssuerCertificateMode;
+  proxyIssuerName: string | null;
+  effectiveProxyStatus: IssuerProxyStatus | null;
+  proxyAuthorizationExpiresAt: Date | null;
+  delegatedCount: number;
   certificateExpiresAt: Date | null;
   certificateUploadedAt: Date | null;
+  certificateExpiryStatus: CertificateExpiryStatus | null;
 };
 
 type IssuersTableProps = {
   rows: IssuerTableRow[];
 };
 
-function getCertificateStatus(row: IssuerTableRow) {
+function renderCertificateCell(row: IssuerTableRow) {
+  if (row.certificateMode === "delegated_issuer") {
+    const status = row.effectiveProxyStatus ?? "pending_grant";
+    const statusColor =
+      status === "active"
+        ? "text-emerald-700 dark:text-emerald-400"
+        : status === "expired" || status === "revoked"
+          ? "text-destructive"
+          : "text-amber-700 dark:text-amber-400";
+
+    return (
+      <div className="space-y-0.5 text-xs">
+        <p className={`font-medium ${statusColor}`}>{ISSUER_PROXY_STATUS_LABELS[status]}</p>
+        <p className="text-muted-foreground">
+          Via {row.proxyIssuerName ?? "procurador"}
+          {status === "active" && row.proxyAuthorizationExpiresAt
+            ? ` · até ${formatDate(new Date(row.proxyAuthorizationExpiresAt))}`
+            : ""}
+        </p>
+      </div>
+    );
+  }
+
   if (!row.certificateUploadedAt) {
-    return "Sem certificado";
+    return <span className="text-xs text-muted-foreground">Sem certificado</span>;
   }
 
-  if (!row.certificateExpiresAt) {
-    return "Configurado";
-  }
+  const label =
+    row.certificateExpiryStatus === "expired"
+      ? "Expirado"
+      : row.certificateExpiryStatus === "expiring_soon" && row.certificateExpiresAt
+        ? `Expira em ${formatDate(new Date(row.certificateExpiresAt))}`
+        : row.certificateExpiresAt
+          ? `Válido até ${formatDate(new Date(row.certificateExpiresAt))}`
+          : "Configurado";
 
-  const expires = new Date(row.certificateExpiresAt);
-  if (expires.getTime() < Date.now()) {
-    return "Expirado";
-  }
+  const color =
+    row.certificateExpiryStatus === "expired"
+      ? "text-destructive font-medium"
+      : row.certificateExpiryStatus === "expiring_soon"
+        ? "text-amber-700 dark:text-amber-400 font-medium"
+        : "text-foreground";
 
-  if (expires.getTime() - Date.now() < 1000 * 60 * 60 * 24 * 30) {
-    return `Expira em ${formatDate(expires)}`;
-  }
-
-  return `Válido até ${formatDate(expires)}`;
+  return (
+    <div className="space-y-0.5 text-xs">
+      <p className={color}>{label}</p>
+      {row.delegatedCount > 0 ? (
+        <p className="text-primary">Procurador de {row.delegatedCount} emissor(es)</p>
+      ) : null}
+    </div>
+  );
 }
 
 export function IssuersTable({ rows }: IssuersTableProps) {
@@ -83,7 +127,7 @@ export function IssuersTable({ rows }: IssuersTableProps) {
               Ambiente
             </TableHead>
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Certificado
+              Certificado / Procuração
             </TableHead>
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Status
@@ -124,7 +168,7 @@ export function IssuersTable({ rows }: IssuersTableProps) {
                   {row.municipalityName}/{row.municipalityUf}
                 </TableCell>
                 <TableCell className="py-2">{issuerEnvironmentLabels[row.environment]}</TableCell>
-                <TableCell className="py-2">{getCertificateStatus(row)}</TableCell>
+                <TableCell className="py-2">{renderCertificateCell(row)}</TableCell>
                 <TableCell className="py-2">{issuerStatusLabels[row.status]}</TableCell>
                 <TableCell className="py-2 text-right">
                   <Button asChild size="sm">

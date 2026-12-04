@@ -26,6 +26,8 @@ export type BuildNfseClientIssuer = Pick<
 export function buildNfseClient(
   issuer: BuildNfseClientIssuer,
   options?: {
+    /** Emissor detentor do certificado A1 (em modo procuração, é o emissor procurador). */
+    signingIssuer?: BuildNfseClientIssuer;
     serviceInvoiceId?: string;
     internal?: boolean;
     retryStore?: RetryStore;
@@ -34,6 +36,7 @@ export function buildNfseClient(
   const ambiente =
     issuer.environment === "producao" ? Ambiente.Producao : Ambiente.ProducaoRestrita;
   const layout = resolveNfseLayout(issuer.environment);
+  const certOwner = options?.signingIssuer ?? issuer;
 
   const retryStore =
     options?.retryStore ??
@@ -48,8 +51,8 @@ export function buildNfseClient(
     layout,
     ambiente,
     certificado: new IssuerCertificateProvider(
-      issuer.id,
-      options?.internal ? { companyId: issuer.companyId } : undefined,
+      certOwner.id,
+      options?.internal ? { companyId: certOwner.companyId } : undefined,
     ),
     emitente: {
       cnpj: issuer.cnpj,

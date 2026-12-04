@@ -52,6 +52,9 @@ export default async function ServiceInvoicesPage({ searchParams }: ServiceInvoi
   const clientNameById = new Map(
     clientSummaries.map((client) => [client.id, client.name] as const),
   );
+  const issuerNameById = new Map(
+    issuersResult.items.map((issuer) => [issuer.id, issuer.tradeName || issuer.legalName] as const),
+  );
 
   const rows = items.map((item) => {
     const accountReceivable = accountReceivableById.get(item.accountReceivableId);
@@ -66,6 +69,11 @@ export default async function ServiceInvoicesPage({ searchParams }: ServiceInvoi
       authorizedAt: item.authorizedAt,
       createdAt: item.createdAt,
       accountReceivableId: item.accountReceivableId,
+      issuerName: issuerNameById.get(item.issuerId),
+      signedByProxyName:
+        item.signedByIssuerId && item.signedByIssuerId !== item.issuerId
+          ? issuerNameById.get(item.signedByIssuerId) ?? "Procurador"
+          : null,
       clientName: accountReceivable
         ? clientNameById.get(accountReceivable.clientId)
         : undefined,
@@ -94,7 +102,7 @@ export default async function ServiceInvoicesPage({ searchParams }: ServiceInvoi
           legalName: issuer.legalName,
         }))}
       />
-      <ServiceInvoicesTable rows={rows} />
+      <ServiceInvoicesTable rows={rows} showIssuer={issuersResult.items.length > 1} />
       <ServiceInvoicesPagination query={query} total={total} />
     </div>
   );

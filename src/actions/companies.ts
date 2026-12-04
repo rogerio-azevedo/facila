@@ -57,7 +57,10 @@ import {
   countContractsForCompanyInternal,
   deleteAllContractsForCompanyInternal,
 } from "@/server/dal/contracts";
-import { countIssuersForCompanyInternal } from "@/server/dal/issuers";
+import {
+  clearProxyReferencesForCompanyInternal,
+  countIssuersForCompanyInternal,
+} from "@/server/dal/issuers";
 import {
   countServiceInvoicesForCompanyInternal,
   deleteAllServiceInvoicesForCompanyInternal,
@@ -384,6 +387,7 @@ export async function deleteCompanyAction(input: unknown): Promise<PlatformCompa
     await deleteAllContractsForCompanyInternal(company.id, tx);
     await deleteAllSuppliersForCompanyInternal(company.id, tx);
     await deleteCompanyFinanceSettingsForCompanyInternal(company.id, tx);
+    await clearProxyReferencesForCompanyInternal(company.id, tx);
 
     // Demais tabelas (clientes, emissores, endereços, contas bancárias, plano de contas,
     // centros de custo, lotes, membros e convites) fazem ON DELETE CASCADE sem restrições.

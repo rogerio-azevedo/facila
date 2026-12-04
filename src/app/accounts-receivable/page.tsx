@@ -16,6 +16,7 @@ import {
   listContractIdsByNameSearch,
   listContractSummariesByIds,
 } from "@/server/dal/contracts";
+import { listIssuerOptions } from "@/server/dal/issuers";
 
 type AccountsReceivablePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -34,11 +35,12 @@ export default async function AccountsReceivablePage({
   const contractIds = query.q ? await listContractIdsByNameSearch(query.q) : undefined;
   const { items, total, summary } = await listAccountsReceivable(query, { contractIds });
 
-  const [clientSummaries, contractSummaries] = await Promise.all([
+  const [clientSummaries, contractSummaries, issuerOptions] = await Promise.all([
     listClientsByIds([...new Set(items.map((item) => item.clientId))]),
     listContractSummariesByIds([
       ...new Set(items.map((item) => item.contractId).filter(Boolean) as string[]),
     ]),
+    listIssuerOptions(),
   ]);
 
   const clientNameById = new Map(
@@ -47,11 +49,16 @@ export default async function AccountsReceivablePage({
   const contractNameById = new Map(
     contractSummaries.map((contract) => [contract.id, contract.name] as const),
   );
+  const issuerNameById = new Map(
+    issuerOptions.map((issuer) => [issuer.id, issuer.tradeName || issuer.legalName] as const),
+  );
 
   const rows = items.map((item) => ({
     id: item.id,
     clientId: item.clientId,
     clientName: clientNameById.get(item.clientId),
+    issuerId: item.issuerId,
+    issuerName: item.issuerId ? issuerNameById.get(item.issuerId) ?? null : null,
     contractId: item.contractId,
     contractName: item.contractId ? contractNameById.get(item.contractId) : null,
     description: item.description,
@@ -145,10 +152,14 @@ export default async function AccountsReceivablePage({
       </div>
 
       <AccountsReceivableFilters
-        key={`${query.q}-${query.status}-${query.origin}-${query.competenceMonth}`}
+        key={`${query.q}-${query.status}-${query.origin}-${query.competenceMonth}-${query.issuerId}`}
         query={query}
+        issuers={issuerOptions.map((issuer) => ({
+          id: issuer.id,
+          label: issuer.tradeName || issuer.legalName,
+        }))}
       />
-      <AccountsReceivableListPanel rows={rows} />
+      <AccountsReceivableListPanel rows={rows} showIssuer={issuerOptions.length > 1} />
       <AccountsReceivablePagination query={query} total={total} />
     </div>
   );

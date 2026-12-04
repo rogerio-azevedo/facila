@@ -27,6 +27,8 @@ export type ServiceInvoiceTableRow = {
   authorizedAt: Date | null;
   createdAt: Date;
   clientName?: string;
+  issuerName?: string;
+  signedByProxyName?: string | null;
   amount?: string;
   competenceDate?: Date;
   accountReceivableId: string;
@@ -34,9 +36,14 @@ export type ServiceInvoiceTableRow = {
 
 type ServiceInvoicesTableProps = {
   rows: ServiceInvoiceTableRow[];
+  showIssuer?: boolean;
 };
 
-export function ServiceInvoicesTable({ rows }: ServiceInvoicesTableProps) {
+export function ServiceInvoicesTable({
+  rows,
+  showIssuer = false,
+}: ServiceInvoicesTableProps) {
+  const colSpan = showIssuer ? 9 : 8;
   return (
     <div className="rounded-lg border bg-card">
       <Table>
@@ -48,6 +55,11 @@ export function ServiceInvoicesTable({ rows }: ServiceInvoicesTableProps) {
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Cliente
             </TableHead>
+            {showIssuer ? (
+              <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Emissor
+              </TableHead>
+            ) : null}
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Competência
             </TableHead>
@@ -71,7 +83,7 @@ export function ServiceInvoicesTable({ rows }: ServiceInvoicesTableProps) {
         <TableBody>
           {rows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
+              <TableCell colSpan={colSpan} className="h-24 text-center text-muted-foreground">
                 Nenhuma NFS-e encontrada
               </TableCell>
             </TableRow>
@@ -88,6 +100,16 @@ export function ServiceInvoicesTable({ rows }: ServiceInvoicesTableProps) {
                   )}
                 </TableCell>
                 <TableCell className="py-2">{row.clientName ?? "-"}</TableCell>
+                {showIssuer ? (
+                  <TableCell className="py-2">
+                    <div className="text-xs font-medium">{row.issuerName ?? "-"}</div>
+                    {row.signedByProxyName ? (
+                      <div className="text-[11px] text-muted-foreground">
+                        Procurador: {row.signedByProxyName}
+                      </div>
+                    ) : null}
+                  </TableCell>
+                ) : null}
                 <TableCell className="py-2">
                   {row.competenceDate ? formatCompetenceMonth(row.competenceDate) : "-"}
                 </TableCell>

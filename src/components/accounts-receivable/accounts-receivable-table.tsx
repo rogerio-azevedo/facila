@@ -21,6 +21,8 @@ export type AccountReceivableTableRow = {
   id: string;
   clientId: string;
   clientName?: string;
+  issuerId?: string | null;
+  issuerName?: string | null;
   contractId: string | null;
   contractName?: string | null;
   description?: string;
@@ -48,6 +50,7 @@ export type AccountReceivableTableRow = {
 type AccountsReceivableTableProps = {
   rows: AccountReceivableTableRow[];
   showClient?: boolean;
+  showIssuer?: boolean;
   selectable?: boolean;
   selectedIds?: Set<string>;
   onToggleSelection?: (id: string, checked: boolean) => void;
@@ -103,6 +106,7 @@ function getContractLabel(row: AccountReceivableTableRow) {
 export function AccountsReceivableTable({
   rows,
   showClient = false,
+  showIssuer = false,
   selectable = false,
   selectedIds,
   onToggleSelection,
@@ -110,7 +114,7 @@ export function AccountsReceivableTable({
   allSelected = false,
   someSelected = false,
 }: AccountsReceivableTableProps) {
-  const colSpan = 8 + (showClient ? 1 : 0) + (selectable ? 1 : 0);
+  const colSpan = 8 + (showClient ? 1 : 0) + (showIssuer ? 1 : 0) + (selectable ? 1 : 0);
 
   return (
     <div className="rounded-lg border bg-card">
@@ -138,6 +142,11 @@ export function AccountsReceivableTable({
             {showClient ? (
               <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 Cliente
+              </TableHead>
+            ) : null}
+            {showIssuer ? (
+              <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Emissor
               </TableHead>
             ) : null}
             <TableHead className="h-9 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -193,6 +202,11 @@ export function AccountsReceivableTable({
                   ) : null}
                   {showClient ? (
                     <TableCell className="py-2">{row.clientName ?? "-"}</TableCell>
+                  ) : null}
+                  {showIssuer ? (
+                    <TableCell className="py-2 text-xs text-muted-foreground">
+                      {row.issuerName ?? "Padrão"}
+                    </TableCell>
                   ) : null}
                   <TableCell className="py-2">
                     <div className="flex flex-wrap items-center gap-1.5">

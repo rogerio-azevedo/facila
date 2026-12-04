@@ -40,6 +40,7 @@ import {
 import {
   getIssuerById,
   getIssuerByIdInternal,
+  markIssuerProxyVerifiedInternal,
   releaseReservedDpsNumber,
   reserveNextDpsNumber,
   resolveDefaultIssuer,
@@ -59,12 +60,14 @@ import { db } from "@/server/db";
 import { accountsReceivable, serviceInvoices } from "@/server/db/schema";
 import { requireCompanyContext } from "@/server/dal/context";
 import { buildNfseClient } from "@/server/nfse/client";
+import { resolveSigningIssuerForEmission } from "@/server/nfse/certificate-provider";
 import { resolveNfseLayout } from "@/server/nfse/layout";
 import { PostgresRetryStore } from "@/server/nfse/retry-store";
 import { uploadNfseFile } from "@/server/storage/r2-certificates";
 import { canEmitNfseByStatus } from "@/lib/account-receivable-nfse-eligibility";
 import { formatReceitaRejectionError } from "@/lib/format-receita-rejection";
 import { resolveEmissionNbsCode } from "@/lib/format-nbs";
+import { enrichDelegatedSefinError } from "@/lib/issuer-proxy";
 import {
   normalizeNfseCep,
   normalizeNfseDocument,
@@ -298,10 +301,14 @@ async function resolveNonOptantAliqIss(
 function validateIssuerForEmission(issuer: {
   opSimpNac: string;
   regApTribSn: string | null;
+  certificateMode: "own_a1" | "delegated_issuer" | "platform_proxy";
   certificateFileKey: string | null;
   certificatePasswordCiphertext: string | null;
 }) {
-  if (!issuer.certificateFileKey || !issuer.certificatePasswordCiphertext) {
+  if (
+    issuer.certificateMode === "own_a1" &&
+    (!issuer.certificateFileKey || !issuer.certificatePasswordCiphertext)
+  ) {
     throw new Error("certificate-not-configured");
   }
 
@@ -609,9 +616,13 @@ export async function recoverPersistFailedEmissionInternal(
     nfse = parseNfseXml(nfseXml);
   } else {
     // Ex.: UnreadableAuthorizedNfseError salvou apenas chaveAcesso — busca XML autorizado na Sefin
+    const { signingIssuer } = await resolveSigningIssuerForEmission(issuer, {
+      internal: options?.internal,
+      requireActiveProxy: false,
+    });
     const client = buildNfseClient(
       { ...issuer, environment },
-      { serviceInvoiceId: failedInvoice.id, internal: options?.internal },
+      { signingIssuer, serviceInvoiceId: failedInvoice.id, internal: options?.internal },
     );
     try {
       const fetched = await client.fetchByChave(accessKey);
@@ -764,6 +775,11 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
     throw new Error("issuer-not-found");
   }
 
+  const { signingIssuer, isDelegated } = await resolveSigningIssuerForEmission(issuerDetail, {
+    internal: false,
+    requireActiveProxy: true,
+  });
+
   const layout = resolveNfseLayout(issuer.environment);
 
   // Lock pessimista (FOR UPDATE) na conta a receber para impedir emissões duplicadas em cliques concorrentes
@@ -821,6 +837,8 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       {
         companyId: ctx.companyId,
         issuerId: issuer.id,
+        signedByIssuerId: signingIssuer.id,
+        emittedByUserId: ctx.userId,
         accountReceivableId: account.id,
         issuerServiceProfileId: profile.id,
         dpsSeries: issuer.dpsSeries,
@@ -856,6 +874,7 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
   });
 
   const nfseClient = buildNfseClient(issuerDetail, {
+    signingIssuer,
     serviceInvoiceId: invoice.id,
     retryStore,
   });
@@ -916,8 +935,10 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
   const inscricaoMunicipal =
     issuer.municipalRegistration?.replace(/[^a-zA-Z0-9]/g, "").slice(0, 15) || undefined;
 
+  // MEI (opSimpNac = "2" / ibsCbsRegime = "mei_exempt") é dispensado do grupo IBS/CBS na NT 009/2026 (LC 214/2025).
+  const isMeiExempt = issuer.opSimpNac === "2" || issuer.ibsCbsRegime === "mei_exempt";
   const ibsCbs =
-    layout === "nt009" && nbsCode
+    layout === "nt009" && nbsCode && !isMeiExempt
       ? buildIbsCbsFromProfileNt009(profile, {
           cTribNac: profile.nationalServiceCode,
           client: {
@@ -1213,12 +1234,17 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       throw error;
     }
 
-    const message =
+    const rawMessage =
       error instanceof ReceitaRejectionError
         ? formatReceitaRejectionError(error)
         : error instanceof Error
           ? error.message
           : "Erro desconhecido";
+    const message = enrichDelegatedSefinError(rawMessage, {
+      isDelegated,
+      proxyLegalName: signingIssuer.tradeName || signingIssuer.legalName,
+      environment: issuer.environment,
+    });
 
     await updateServiceInvoice(invoice.id, {
       status: "rejected",
@@ -1234,6 +1260,10 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       })
       .where(eq(accountsReceivable.id, account.id));
 
+    if (isDelegated && message !== rawMessage) {
+      throw new Error(message);
+    }
+
     throw error;
   } finally {
     await nfseClient.close().catch(() => undefined);
@@ -1243,6 +1273,10 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
   // para que falhas de R2/PDF/DB JAMAIS deletem a nota nem liberem o nDPS.
   if (activePrepared) {
     await retryStore.delete(pendingEmissionId(activePrepared.idDps)).catch(() => undefined);
+  }
+
+  if (isDelegated) {
+    await markIssuerProxyVerifiedInternal(ctx.companyId, issuer.id).catch(() => undefined);
   }
 
   try {
@@ -1323,12 +1357,18 @@ export async function cancelServiceInvoice(input: {
     throw new Error("issuer-not-found");
   }
 
+  const { signingIssuer, isDelegated } = await resolveSigningIssuerForEmission(issuer, {
+    internal: false,
+    requireActiveProxy: true,
+  });
+
   const client = buildNfseClient(
     {
       ...issuer,
       environment: invoice.environment,
     },
     {
+      signingIssuer,
       serviceInvoiceId: invoice.id,
     },
   );
@@ -1341,6 +1381,24 @@ export async function cancelServiceInvoice(input: {
       xMotivo: input.reason,
       dhEvento: new Date(Date.now() - 10_000),
     });
+  } catch (error) {
+    if (isDelegated) {
+      const rawMessage =
+        error instanceof ReceitaRejectionError
+          ? formatReceitaRejectionError(error)
+          : error instanceof Error
+            ? error.message
+            : "Erro desconhecido";
+      const enriched = enrichDelegatedSefinError(rawMessage, {
+        isDelegated: true,
+        proxyLegalName: signingIssuer.tradeName || signingIssuer.legalName,
+        environment: invoice.environment,
+      });
+      if (enriched !== rawMessage) {
+        throw new Error(enriched);
+      }
+    }
+    throw error;
   } finally {
     await client.close().catch(() => undefined);
   }

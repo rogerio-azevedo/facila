@@ -29,7 +29,7 @@ import {
   stripDpsPrefixForE2400,
 } from "@/lib/nfse-reconcile-helpers";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
-import { getIssuerByIdInternal } from "@/server/dal/issuers";
+import { getIssuerByIdInternal, markIssuerProxyVerifiedInternal } from "@/server/dal/issuers";
 import {
   buildPersistFailedReason,
   getServiceInvoiceById,
@@ -42,7 +42,10 @@ import {
 import { db } from "@/server/db";
 import { accountsReceivable } from "@/server/db/schema";
 import { cancelLinkedInterBoletoForAccount } from "@/server/inter/boleto";
-import { IssuerCertificateProvider } from "@/server/nfse/certificate-provider";
+import {
+  IssuerCertificateProvider,
+  resolveSigningIssuerForEmission,
+} from "@/server/nfse/certificate-provider";
 import { buildNfseClient, type BuildNfseClientIssuer } from "@/server/nfse/client";
 import {
   persistAuthorizedInvoice,
@@ -76,6 +79,7 @@ export type ReconcileBatchSummary = {
 
 async function fetchDpsStatusWithoutPrefix(
   issuer: BuildNfseClientIssuer,
+  signingIssuer: BuildNfseClientIssuer,
   strippedIdDps: string,
   options?: { internal?: boolean },
 ): Promise<DpsStatusResult> {
@@ -85,8 +89,8 @@ async function fetchDpsStatusWithoutPrefix(
   const targetUrl = new URL(`${baseUrl}/dps/${encodeURIComponent(strippedIdDps)}`);
 
   const cert = await new IssuerCertificateProvider(
-    issuer.id,
-    options?.internal ? { companyId: issuer.companyId } : undefined,
+    signingIssuer.id,
+    options?.internal ? { companyId: signingIssuer.companyId } : undefined,
   ).load();
 
   const response = await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
@@ -171,6 +175,7 @@ async function fetchDpsStatusWithoutPrefix(
 async function queryDpsStatusWithE2400Fallback(
   client: NfseClient,
   issuer: BuildNfseClientIssuer,
+  signingIssuer: BuildNfseClientIssuer,
   idDps: string,
   options?: { internal?: boolean },
 ): Promise<DpsStatusResult> {
@@ -186,7 +191,7 @@ async function queryDpsStatusWithE2400Fallback(
       throw error;
     }
 
-    return fetchDpsStatusWithoutPrefix(issuer, stripped, options);
+    return fetchDpsStatusWithoutPrefix(issuer, signingIssuer, stripped, options);
   }
 }
 
@@ -341,6 +346,11 @@ export async function reconcileServiceInvoiceInternal(
     environment: invoice.environment,
   };
 
+  const { signingIssuer, isDelegated } = await resolveSigningIssuerForEmission(issuer, {
+    internal: true,
+    requireActiveProxy: false,
+  });
+
   const singleInvoiceStore = new PostgresRetryStore({
     companyId: invoice.companyId,
     issuerId: invoice.issuerId,
@@ -350,6 +360,7 @@ export async function reconcileServiceInvoiceInternal(
   });
 
   const client = buildNfseClient(issuerForEnv, {
+    signingIssuer,
     serviceInvoiceId: invoice.id,
     internal: options?.internal,
     retryStore: singleInvoiceStore,
@@ -359,9 +370,15 @@ export async function reconcileServiceInvoiceInternal(
     // 1. Consulta direta `GET /dps/{idDps}`: se a Sefin já gerou a NFS-e, baixa e persiste sem re-POST
     let dpsStatus: DpsStatusResult | null = null;
     try {
-      dpsStatus = await queryDpsStatusWithE2400Fallback(client, issuerForEnv, idDps, {
-        internal: options?.internal,
-      });
+      dpsStatus = await queryDpsStatusWithE2400Fallback(
+        client,
+        issuerForEnv,
+        signingIssuer,
+        idDps,
+        {
+          internal: options?.internal,
+        },
+      );
     } catch (lookupError) {
       if (!(lookupError instanceof NotFoundError)) {
         const message = defaultIsTransient(lookupError)
@@ -423,6 +440,12 @@ export async function reconcileServiceInvoiceInternal(
       await deleteRetryEntriesByServiceInvoiceIdInternal(invoice.companyId, invoice.id).catch(
         () => undefined,
       );
+
+      if (isDelegated) {
+        await markIssuerProxyVerifiedInternal(invoice.companyId, invoice.issuerId).catch(
+          () => undefined,
+        );
+      }
 
       return {
         serviceInvoiceId: invoice.id,
@@ -637,6 +660,22 @@ export async function reconcileAllPendingNfseInternal(): Promise<ReconcileBatchS
       continue;
     }
 
+    let signingIssuer;
+    try {
+      const resolved = await resolveSigningIssuerForEmission(issuer, {
+        internal: true,
+        requireActiveProxy: false,
+      });
+      signingIssuer = resolved.signingIssuer;
+    } catch (error) {
+      summary.errors += 1;
+      console.error("[nfse-reconcile] Falha ao resolver certificado do procurador:", {
+        scope,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      continue;
+    }
+
     const rowById = new Map(cancelRows.map((row) => [row.id, row]));
     const baseStore = new PostgresRetryStore(scope);
     const cancelOnlyStore: RetryStore = {
@@ -647,7 +686,7 @@ export async function reconcileAllPendingNfseInternal(): Promise<ReconcileBatchS
 
     const client = buildNfseClient(
       { ...issuer, environment: scope.environment },
-      { internal: true, retryStore: cancelOnlyStore },
+      { signingIssuer, internal: true, retryStore: cancelOnlyStore },
     );
 
     try {

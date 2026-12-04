@@ -5,19 +5,42 @@ import { redirect } from "next/navigation";
 
 import { addressSchema } from "@/schemas/addresses";
 import { issuerServiceProfileSchema } from "@/schemas/issuer-service-profiles";
-import { issuerSchema, issuerUpdateSchema, type IssuerFormState } from "@/schemas/issuers";
+import {
+  issuerProxyConfigSchema,
+  issuerSchema,
+  issuerUpdateSchema,
+  type IssuerFormState,
+} from "@/schemas/issuers";
 import {
   createIssuerAddress,
   upsertPrimaryAddressForIssuer,
 } from "@/server/dal/addresses";
+import { ForbiddenError } from "@/server/dal/context";
 import { createIssuerServiceProfile } from "@/server/dal/issuer-service-profiles";
 import {
   createIssuer,
   ensureIssuerCnae,
   isDuplicateIssuerCnpjError,
   updateIssuer,
+  updateIssuerProxyConfig,
 } from "@/server/dal/issuers";
 import { db } from "@/server/db";
+import {
+  verifyIssuerProxyReadiness,
+  type VerifyIssuerProxyResult,
+} from "@/server/nfse/verify-issuer-proxy";
+
+const PROXY_ERROR_MESSAGES: Record<string, string> = {
+  "proxy-self-reference": "Um emissor não pode ser procurador de si mesmo.",
+  "proxy-issuer-not-found": "Emissor procurador não encontrado nesta empresa.",
+  "proxy-issuer-required": "Selecione o emissor procurador (dono do certificado A1).",
+  "proxy-chain-not-allowed":
+    "Procuração em cadeia não é permitida. Escolha um emissor que possua certificado digital A1 próprio.",
+  "issuer-has-delegated-dependents":
+    "Este emissor atua como procurador de outros emissores (MEI). Desvincule os emissores delegados antes de alterar o modo de certificado.",
+  "platform-proxy-not-configured":
+    "O modo de procuração institucional da plataforma ainda não está ativo.",
+};
 
 export async function createIssuerWithAddressAction(input: unknown): Promise<IssuerFormState> {
   const payload = input as {
@@ -82,6 +105,13 @@ export async function createIssuerWithAddressAction(input: unknown): Promise<Iss
         },
       };
     }
+    if (error instanceof Error && PROXY_ERROR_MESSAGES[error.message]) {
+      return {
+        errors: {
+          issuer: { proxyIssuerId: [PROXY_ERROR_MESSAGES[error.message]!] },
+        },
+      };
+    }
     throw error;
   }
 }
@@ -130,6 +160,13 @@ export async function updateIssuerWithAddressAction(
         },
       };
     }
+    if (error instanceof Error && PROXY_ERROR_MESSAGES[error.message]) {
+      return {
+        errors: {
+          issuer: { proxyIssuerId: [PROXY_ERROR_MESSAGES[error.message]!] },
+        },
+      };
+    }
     throw error;
   }
 
@@ -146,4 +183,63 @@ export async function setIssuerEnvironmentAction(
   await updateIssuerEnvironment(issuerId, environment);
   revalidatePath(`/issuers/${issuerId}`);
   revalidatePath("/issuers");
+}
+
+export async function updateIssuerProxyConfigAction(
+  issuerId: string,
+  input: unknown,
+): Promise<{ success?: boolean; message?: string }> {
+  const parsed = issuerProxyConfigSchema.safeParse(input);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0]?.message ?? "Configuração de procuração inválida.";
+    return { message: firstIssue };
+  }
+
+  try {
+    const updated = await updateIssuerProxyConfig(issuerId, parsed.data);
+    if (!updated) {
+      return { message: "Emissor não encontrado." };
+    }
+
+    revalidatePath("/issuers");
+    revalidatePath(`/issuers/${issuerId}`);
+    if (parsed.data.proxyIssuerId) {
+      revalidatePath(`/issuers/${parsed.data.proxyIssuerId}`);
+    }
+
+    return { success: true };
+  } catch (error) {
+    if (error instanceof ForbiddenError) {
+      return {
+        message: "Apenas administradores podem alterar o modo de certificado ou procuração.",
+      };
+    }
+    if (error instanceof Error) {
+      return { message: PROXY_ERROR_MESSAGES[error.message] ?? error.message };
+    }
+    throw error;
+  }
+}
+
+export async function verifyIssuerProxyReadinessAction(
+  issuerId: string,
+): Promise<VerifyIssuerProxyResult> {
+  try {
+    return await verifyIssuerProxyReadiness(issuerId);
+  } catch (error) {
+    return {
+      ok: false,
+      mtlsConnected: false,
+      hasAddress: false,
+      hasServiceProfile: false,
+      proxyStatusActive: false,
+      checks: [],
+      message:
+        error instanceof ForbiddenError
+          ? "Sem permissão para validar a configuração deste emissor."
+          : error instanceof Error
+            ? error.message
+            : "Falha ao validar a configuração do emissor.",
+    };
+  }
 }

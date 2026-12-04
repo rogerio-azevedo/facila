@@ -521,13 +521,23 @@ export async function buildAccountantPackZip(rawMonth?: string | null): Promise<
     ),
   );
 
-  // 6. XMLs e DANFSes (Autorizadas e Canceladas)
+  // 6. XMLs e DANFSes (Autorizadas e Canceladas — agrupados por emissor quando há múltiplos emissores)
   let xmlAttached = 0;
   let pdfAttached = 0;
+  const distinctIssuerCount = new Set(invs.map((row) => row.issuerCnpj)).size;
 
   for (const row of invs) {
+    const statusSubfolder =
+      row.invoice.status === "canceled" ? "canceladas" : "autorizadas";
+    const safeIssuerPrefix = row.issuerLegalName
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .slice(0, 32);
     const folder =
-      row.invoice.status === "canceled" ? "nfse/canceladas" : "nfse/autorizadas";
+      distinctIssuerCount > 1
+        ? `nfse/${row.issuerCnpj}_${safeIssuerPrefix}/${statusSubfolder}`
+        : `nfse/${statusSubfolder}`;
 
     const [xmlRes, pdfRes] = await Promise.all([
       loadNfseXmlBufferForServiceInvoice(row.invoice, { allowCanceled: true }).catch(

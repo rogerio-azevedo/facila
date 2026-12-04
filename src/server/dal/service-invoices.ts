@@ -1,10 +1,10 @@
 import "server-only";
 
-import { and, count, desc, eq, inArray, lte, or } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 
 import type { ServiceInvoiceListQuery } from "@/schemas/service-invoices";
 import { db, type DbTransaction } from "@/server/db";
-import { serviceInvoices } from "@/server/db/schema";
+import { accountsReceivable, serviceInvoices } from "@/server/db/schema";
 import {
   ForbiddenError,
   requireCompanyContext,
@@ -17,6 +17,7 @@ export type ServiceInvoiceRecord = typeof serviceInvoices.$inferSelect;
 export type ServiceInvoiceListItem = {
   id: string;
   issuerId: string;
+  signedByIssuerId: string | null;
   accountReceivableId: string;
   dpsSeries: string;
   dpsNumber: number;
@@ -35,6 +36,8 @@ export type ServiceInvoiceListResult = {
 export type CreateServiceInvoiceInput = {
   companyId: string;
   issuerId: string;
+  signedByIssuerId?: string | null;
+  emittedByUserId?: string | null;
   accountReceivableId: string;
   issuerServiceProfileId?: string | null;
   dpsSeries: string;
@@ -92,6 +95,8 @@ export async function createServiceInvoice(
     .values({
       companyId: input.companyId,
       issuerId: input.issuerId,
+      signedByIssuerId: input.signedByIssuerId ?? null,
+      emittedByUserId: input.emittedByUserId ?? null,
       accountReceivableId: input.accountReceivableId,
       issuerServiceProfileId: input.issuerServiceProfileId ?? null,
       dpsSeries: input.dpsSeries,
@@ -178,6 +183,7 @@ export async function listServiceInvoices(
       .select({
         id: serviceInvoices.id,
         issuerId: serviceInvoices.issuerId,
+        signedByIssuerId: serviceInvoices.signedByIssuerId,
         accountReceivableId: serviceInvoices.accountReceivableId,
         dpsSeries: serviceInvoices.dpsSeries,
         dpsNumber: serviceInvoices.dpsNumber,
@@ -326,4 +332,44 @@ export async function listPendingReconciliationInvoicesInternal(options?: {
     orderBy: [desc(serviceInvoices.updatedAt)],
     limit,
   });
+}
+
+/**
+ * Soma o faturamento bruto (produção) das NFS-e autorizadas de um emissor no ano-calendário.
+ * Usado para o termômetro do teto anual do MEI (R$ 81.000/ano).
+ */
+export async function getIssuerAnnualAuthorizedRevenue(
+  issuerId: string,
+  year: number = new Date().getFullYear(),
+): Promise<{ totalAmount: number; invoiceCount: number }> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "issuers:read")) {
+    throw new ForbiddenError();
+  }
+
+  const startOfYear = new Date(Date.UTC(year, 0, 1, 0, 0, 0));
+  const startOfNextYear = new Date(Date.UTC(year + 1, 0, 1, 0, 0, 0));
+
+  const [row] = await db
+    .select({
+      totalAmount: sql<string>`coalesce(sum(coalesce(${serviceInvoices.vServ}, ${accountsReceivable.amount})), 0)::text`,
+      invoiceCount: count(),
+    })
+    .from(serviceInvoices)
+    .leftJoin(accountsReceivable, eq(serviceInvoices.accountReceivableId, accountsReceivable.id))
+    .where(
+      and(
+        eq(serviceInvoices.companyId, ctx.companyId),
+        eq(serviceInvoices.issuerId, issuerId),
+        eq(serviceInvoices.status, "authorized"),
+        eq(serviceInvoices.environment, "producao"),
+        gte(sql`coalesce(${serviceInvoices.authorizedAt}, ${serviceInvoices.createdAt})`, startOfYear),
+        lt(sql`coalesce(${serviceInvoices.authorizedAt}, ${serviceInvoices.createdAt})`, startOfNextYear),
+      ),
+    );
+
+  return {
+    totalAmount: Number(row?.totalAmount ?? 0),
+    invoiceCount: Number(row?.invoiceCount ?? 0),
+  };
 }
