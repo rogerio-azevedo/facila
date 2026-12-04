@@ -11,6 +11,7 @@ import { serviceInvoiceStatusLabels } from "@/schemas/service-invoices";
 import { getAccountReceivableById } from "@/server/dal/accounts-receivable";
 import { getClientById } from "@/server/dal/clients";
 import { getIssuerById } from "@/server/dal/issuers";
+import { getProxyCertificateSummary } from "@/server/dal/proxy-certificates";
 import { getServiceInvoiceById } from "@/server/dal/service-invoices";
 
 type ServiceInvoiceDetailPageProps = {
@@ -27,11 +28,14 @@ export default async function ServiceInvoiceDetailPage({
     notFound();
   }
 
-  const [accountReceivable, issuer, signedByIssuer] = await Promise.all([
+  const [accountReceivable, issuer, signedByIssuer, signedByProxyCertificate] = await Promise.all([
     getAccountReceivableById(invoice.accountReceivableId),
     getIssuerById(invoice.issuerId),
     invoice.signedByIssuerId && invoice.signedByIssuerId !== invoice.issuerId
       ? getIssuerById(invoice.signedByIssuerId)
+      : Promise.resolve(null),
+    invoice.signedByProxyCertificateId
+      ? getProxyCertificateSummary(invoice.signedByProxyCertificateId)
       : Promise.resolve(null),
   ]);
 
@@ -40,6 +44,11 @@ export default async function ServiceInvoiceDetailPage({
   }
 
   const client = await getClientById(accountReceivable.clientId);
+  const signedByProxyName = signedByProxyCertificate
+    ? `${signedByProxyCertificate.label} (${signedByProxyCertificate.holderType === "cpf" ? "e-CPF" : "e-CNPJ"})`
+    : signedByIssuer
+      ? signedByIssuer.tradeName || signedByIssuer.legalName
+      : null;
 
   return (
     <div className="space-y-4">
@@ -63,7 +72,7 @@ export default async function ServiceInvoiceDetailPage({
         }}
         clientName={client?.name ?? "-"}
         issuerName={issuer?.legalName ?? "-"}
-        signedByIssuerName={signedByIssuer ? signedByIssuer.tradeName || signedByIssuer.legalName : null}
+        signedByIssuerName={signedByProxyName}
       />
     </div>
   );

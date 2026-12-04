@@ -103,6 +103,14 @@ const issuerBaseSchema = z.object({
     .or(z.literal(""))
     .transform((v) => (!v ? null : v))
     .pipe(z.uuid({ error: "Emissor procurador inválido" }).nullable()),
+  proxyCertificateId: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(z.literal(""))
+    .transform((v) => (!v ? null : v))
+    .pipe(z.uuid({ error: "Certificado procurador inválido" }).nullable()),
   defaultBankAccountId: z
     .string()
     .trim()
@@ -145,6 +153,8 @@ function transformIssuerBase(data: z.infer<typeof issuerBaseSchema>) {
     stateRegistration: data.stateRegistration || undefined,
     regApTribSn: opSimpNac === "3" ? data.regApTribSn || undefined : undefined,
     proxyIssuerId: data.certificateMode === "delegated_issuer" ? data.proxyIssuerId : null,
+    proxyCertificateId:
+      data.certificateMode === "delegated_issuer" ? data.proxyCertificateId : null,
     certificatePassword: data.certificatePassword || undefined,
   };
 }
@@ -163,12 +173,22 @@ function refineIssuerFiscalFields(
       path: ["regApTribSn"],
     });
   }
-  if (data.certificateMode === "delegated_issuer" && !data.proxyIssuerId) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Selecione o emissor procurador (dono do certificado A1)",
-      path: ["proxyIssuerId"],
-    });
+  if (data.certificateMode === "delegated_issuer") {
+    const hasProxyIssuer = Boolean(data.proxyIssuerId);
+    const hasProxyCertificate = Boolean(data.proxyCertificateId);
+    if (!hasProxyIssuer && !hasProxyCertificate) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Selecione o procurador (dono do certificado A1)",
+        path: ["proxyIssuerId"],
+      });
+    } else if (hasProxyIssuer && hasProxyCertificate) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Selecione apenas um procurador (emissor ou certificado A1)",
+        path: ["proxyIssuerId"],
+      });
+    }
   }
 }
 
@@ -212,6 +232,14 @@ export const issuerProxyConfigSchema = z
       .or(z.literal(""))
       .transform((v) => (!v ? null : v))
       .pipe(z.uuid({ error: "Emissor procurador inválido" }).nullable()),
+    proxyCertificateId: z
+      .string()
+      .trim()
+      .optional()
+      .nullable()
+      .or(z.literal(""))
+      .transform((v) => (!v ? null : v))
+      .pipe(z.uuid({ error: "Certificado procurador inválido" }).nullable()),
     proxyAuthorizationStatus: issuerProxyStatusSchema.optional().nullable(),
     proxyAuthorizationExpiresAt: z
       .string()
@@ -240,12 +268,22 @@ export const issuerProxyConfigSchema = z
       .transform((v) => (v ? v : null)),
   })
   .superRefine((data, ctx) => {
-    if (data.certificateMode === "delegated_issuer" && !data.proxyIssuerId) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Selecione o emissor procurador (dono do certificado A1)",
-        path: ["proxyIssuerId"],
-      });
+    if (data.certificateMode === "delegated_issuer") {
+      const hasProxyIssuer = Boolean(data.proxyIssuerId);
+      const hasProxyCertificate = Boolean(data.proxyCertificateId);
+      if (!hasProxyIssuer && !hasProxyCertificate) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Selecione o procurador (dono do certificado A1)",
+          path: ["proxyIssuerId"],
+        });
+      } else if (hasProxyIssuer && hasProxyCertificate) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Selecione apenas um procurador (emissor ou certificado A1)",
+          path: ["proxyIssuerId"],
+        });
+      }
     }
     if (
       data.certificateMode === "delegated_issuer" &&

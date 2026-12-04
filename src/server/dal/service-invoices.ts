@@ -18,6 +18,7 @@ export type ServiceInvoiceListItem = {
   id: string;
   issuerId: string;
   signedByIssuerId: string | null;
+  signedByProxyCertificateId: string | null;
   accountReceivableId: string;
   dpsSeries: string;
   dpsNumber: number;
@@ -37,6 +38,7 @@ export type CreateServiceInvoiceInput = {
   companyId: string;
   issuerId: string;
   signedByIssuerId?: string | null;
+  signedByProxyCertificateId?: string | null;
   emittedByUserId?: string | null;
   accountReceivableId: string;
   issuerServiceProfileId?: string | null;
@@ -96,6 +98,7 @@ export async function createServiceInvoice(
       companyId: input.companyId,
       issuerId: input.issuerId,
       signedByIssuerId: input.signedByIssuerId ?? null,
+      signedByProxyCertificateId: input.signedByProxyCertificateId ?? null,
       emittedByUserId: input.emittedByUserId ?? null,
       accountReceivableId: input.accountReceivableId,
       issuerServiceProfileId: input.issuerServiceProfileId ?? null,
@@ -184,6 +187,7 @@ export async function listServiceInvoices(
         id: serviceInvoices.id,
         issuerId: serviceInvoices.issuerId,
         signedByIssuerId: serviceInvoices.signedByIssuerId,
+        signedByProxyCertificateId: serviceInvoices.signedByProxyCertificateId,
         accountReceivableId: serviceInvoices.accountReceivableId,
         dpsSeries: serviceInvoices.dpsSeries,
         dpsNumber: serviceInvoices.dpsNumber,

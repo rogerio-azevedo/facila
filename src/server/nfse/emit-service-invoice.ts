@@ -60,7 +60,7 @@ import { db } from "@/server/db";
 import { accountsReceivable, serviceInvoices } from "@/server/db/schema";
 import { requireCompanyContext } from "@/server/dal/context";
 import { buildNfseClient } from "@/server/nfse/client";
-import { resolveSigningIssuerForEmission } from "@/server/nfse/certificate-provider";
+import { resolveSigningCertificateForEmission } from "@/server/nfse/certificate-provider";
 import { resolveNfseLayout } from "@/server/nfse/layout";
 import { PostgresRetryStore } from "@/server/nfse/retry-store";
 import { uploadNfseFile } from "@/server/storage/r2-certificates";
@@ -616,13 +616,17 @@ export async function recoverPersistFailedEmissionInternal(
     nfse = parseNfseXml(nfseXml);
   } else {
     // Ex.: UnreadableAuthorizedNfseError salvou apenas chaveAcesso — busca XML autorizado na Sefin
-    const { signingIssuer } = await resolveSigningIssuerForEmission(issuer, {
+    const resolvedSigning = await resolveSigningCertificateForEmission(issuer, {
       internal: options?.internal,
       requireActiveProxy: false,
     });
     const client = buildNfseClient(
       { ...issuer, environment },
-      { signingIssuer, serviceInvoiceId: failedInvoice.id, internal: options?.internal },
+      {
+        certificateProvider: resolvedSigning.certificateProvider,
+        serviceInvoiceId: failedInvoice.id,
+        internal: options?.internal,
+      },
     );
     try {
       const fetched = await client.fetchByChave(accessKey);
@@ -775,10 +779,11 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
     throw new Error("issuer-not-found");
   }
 
-  const { signingIssuer, isDelegated } = await resolveSigningIssuerForEmission(issuerDetail, {
+  const resolvedSigning = await resolveSigningCertificateForEmission(issuerDetail, {
     internal: false,
     requireActiveProxy: true,
   });
+  const { isDelegated } = resolvedSigning;
 
   const layout = resolveNfseLayout(issuer.environment);
 
@@ -837,7 +842,8 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       {
         companyId: ctx.companyId,
         issuerId: issuer.id,
-        signedByIssuerId: signingIssuer.id,
+        signedByIssuerId: resolvedSigning.signedByIssuerId,
+        signedByProxyCertificateId: resolvedSigning.signedByProxyCertificateId,
         emittedByUserId: ctx.userId,
         accountReceivableId: account.id,
         issuerServiceProfileId: profile.id,
@@ -874,7 +880,7 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
   });
 
   const nfseClient = buildNfseClient(issuerDetail, {
-    signingIssuer,
+    certificateProvider: resolvedSigning.certificateProvider,
     serviceInvoiceId: invoice.id,
     retryStore,
   });
@@ -1242,7 +1248,7 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
           : "Erro desconhecido";
     const message = enrichDelegatedSefinError(rawMessage, {
       isDelegated,
-      proxyLegalName: signingIssuer.tradeName || signingIssuer.legalName,
+      proxyLegalName: resolvedSigning.signerDisplayName,
       environment: issuer.environment,
     });
 
@@ -1357,10 +1363,11 @@ export async function cancelServiceInvoice(input: {
     throw new Error("issuer-not-found");
   }
 
-  const { signingIssuer, isDelegated } = await resolveSigningIssuerForEmission(issuer, {
+  const resolvedSigning = await resolveSigningCertificateForEmission(issuer, {
     internal: false,
     requireActiveProxy: true,
   });
+  const { isDelegated } = resolvedSigning;
 
   const client = buildNfseClient(
     {
@@ -1368,7 +1375,7 @@ export async function cancelServiceInvoice(input: {
       environment: invoice.environment,
     },
     {
-      signingIssuer,
+      certificateProvider: resolvedSigning.certificateProvider,
       serviceInvoiceId: invoice.id,
     },
   );
@@ -1391,7 +1398,7 @@ export async function cancelServiceInvoice(input: {
             : "Erro desconhecido";
       const enriched = enrichDelegatedSefinError(rawMessage, {
         isDelegated: true,
-        proxyLegalName: signingIssuer.tradeName || signingIssuer.legalName,
+        proxyLegalName: resolvedSigning.signerDisplayName,
         environment: invoice.environment,
       });
       if (enriched !== rawMessage) {

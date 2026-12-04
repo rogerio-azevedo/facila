@@ -24,6 +24,7 @@ export * from "./cnae-codes";
 export * from "./national-service-codes";
 export * from "./ibs-cbs-tax-classifications";
 export * from "./ibs-cbs-presumed-credits";
+export * from "./proxy-certificates";
 export * from "./issuers";
 export * from "./issuer-cnaes";
 export * from "./issuer-service-profiles";

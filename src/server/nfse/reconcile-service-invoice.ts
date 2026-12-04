@@ -16,6 +16,7 @@ import {
   defaultIsTransient,
   isPendingEmission,
   isPendingEventoCancelamento,
+  type CertificateProvider,
   type DpsStatusResult,
   type NfseClient,
   type PendingEvent,
@@ -42,10 +43,7 @@ import {
 import { db } from "@/server/db";
 import { accountsReceivable } from "@/server/db/schema";
 import { cancelLinkedInterBoletoForAccount } from "@/server/inter/boleto";
-import {
-  IssuerCertificateProvider,
-  resolveSigningIssuerForEmission,
-} from "@/server/nfse/certificate-provider";
+import { resolveSigningCertificateForEmission } from "@/server/nfse/certificate-provider";
 import { buildNfseClient, type BuildNfseClientIssuer } from "@/server/nfse/client";
 import {
   persistAuthorizedInvoice,
@@ -79,19 +77,15 @@ export type ReconcileBatchSummary = {
 
 async function fetchDpsStatusWithoutPrefix(
   issuer: BuildNfseClientIssuer,
-  signingIssuer: BuildNfseClientIssuer,
+  certificateProvider: CertificateProvider,
   strippedIdDps: string,
-  options?: { internal?: boolean },
 ): Promise<DpsStatusResult> {
   const ambiente =
     issuer.environment === "producao" ? Ambiente.Producao : Ambiente.ProducaoRestrita;
   const baseUrl = AMBIENTE_ENDPOINTS[ambiente].sefin.replace(/\/$/, "");
   const targetUrl = new URL(`${baseUrl}/dps/${encodeURIComponent(strippedIdDps)}`);
 
-  const cert = await new IssuerCertificateProvider(
-    signingIssuer.id,
-    options?.internal ? { companyId: signingIssuer.companyId } : undefined,
-  ).load();
+  const cert = await certificateProvider.load();
 
   const response = await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
     const req = https.request(
@@ -175,9 +169,8 @@ async function fetchDpsStatusWithoutPrefix(
 async function queryDpsStatusWithE2400Fallback(
   client: NfseClient,
   issuer: BuildNfseClientIssuer,
-  signingIssuer: BuildNfseClientIssuer,
+  certificateProvider: CertificateProvider,
   idDps: string,
-  options?: { internal?: boolean },
 ): Promise<DpsStatusResult> {
   try {
     return await client.fetchDpsStatus(idDps);
@@ -191,7 +184,7 @@ async function queryDpsStatusWithE2400Fallback(
       throw error;
     }
 
-    return fetchDpsStatusWithoutPrefix(issuer, signingIssuer, stripped, options);
+    return fetchDpsStatusWithoutPrefix(issuer, certificateProvider, stripped);
   }
 }
 
@@ -346,10 +339,11 @@ export async function reconcileServiceInvoiceInternal(
     environment: invoice.environment,
   };
 
-  const { signingIssuer, isDelegated } = await resolveSigningIssuerForEmission(issuer, {
+  const resolvedSigning = await resolveSigningCertificateForEmission(issuer, {
     internal: true,
     requireActiveProxy: false,
   });
+  const { isDelegated } = resolvedSigning;
 
   const singleInvoiceStore = new PostgresRetryStore({
     companyId: invoice.companyId,
@@ -360,7 +354,7 @@ export async function reconcileServiceInvoiceInternal(
   });
 
   const client = buildNfseClient(issuerForEnv, {
-    signingIssuer,
+    certificateProvider: resolvedSigning.certificateProvider,
     serviceInvoiceId: invoice.id,
     internal: options?.internal,
     retryStore: singleInvoiceStore,
@@ -373,11 +367,8 @@ export async function reconcileServiceInvoiceInternal(
       dpsStatus = await queryDpsStatusWithE2400Fallback(
         client,
         issuerForEnv,
-        signingIssuer,
+        resolvedSigning.certificateProvider,
         idDps,
-        {
-          internal: options?.internal,
-        },
       );
     } catch (lookupError) {
       if (!(lookupError instanceof NotFoundError)) {
@@ -660,13 +651,13 @@ export async function reconcileAllPendingNfseInternal(): Promise<ReconcileBatchS
       continue;
     }
 
-    let signingIssuer;
+    let certificateProvider: CertificateProvider;
     try {
-      const resolved = await resolveSigningIssuerForEmission(issuer, {
+      const resolved = await resolveSigningCertificateForEmission(issuer, {
         internal: true,
         requireActiveProxy: false,
       });
-      signingIssuer = resolved.signingIssuer;
+      certificateProvider = resolved.certificateProvider;
     } catch (error) {
       summary.errors += 1;
       console.error("[nfse-reconcile] Falha ao resolver certificado do procurador:", {
@@ -686,7 +677,7 @@ export async function reconcileAllPendingNfseInternal(): Promise<ReconcileBatchS
 
     const client = buildNfseClient(
       { ...issuer, environment: scope.environment },
-      { signingIssuer, internal: true, retryStore: cancelOnlyStore },
+      { certificateProvider, internal: true, retryStore: cancelOnlyStore },
     );
 
     try {

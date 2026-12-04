@@ -120,6 +120,13 @@
       "when": 1796105000000,
       "tag": "0016_issuer_proxy_and_mei",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796110000000,
+      "tag": "0017_proxy_certificates",
+      "breakpoints": true
     }
   ]
 }

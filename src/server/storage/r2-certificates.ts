@@ -18,7 +18,7 @@ import { getR2Bucket, getR2Client, isR2Configured, R2_PREFIX } from "@/server/st
 const MAX_CERTIFICATE_SIZE_BYTES = 5 * 1024 * 1024;
 const DOWNLOAD_URL_EXPIRES_IN = 600;
 
-function useLocalCertificateStorage(): boolean {
+function shouldUseLocalCertificateStorage(): boolean {
   if (process.env.NODE_ENV !== "development") {
     return false;
   }
@@ -33,6 +33,15 @@ export function buildCertificateFileKey(
 ): string {
   const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
   return `${R2_PREFIX.certificates}/${companyId}/${issuerId}/${Date.now()}_${safeName}.enc`;
+}
+
+export function buildProxyCertificateFileKey(
+  companyId: string,
+  proxyCertificateId: string,
+  filename: string,
+): string {
+  const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+  return `${R2_PREFIX.certificates}/${companyId}/proxies/${proxyCertificateId}/${Date.now()}_${safeName}.enc`;
 }
 
 export function buildNfseFileKey(
@@ -65,22 +74,20 @@ export function validateCertificateFile(file: File) {
   }
 }
 
-export async function uploadEncryptedCertificate(params: {
-  companyId: string;
-  issuerId: string;
+async function uploadEncryptedCertificateAtKey(params: {
+  key: string;
   file: File;
   previousKey?: string | null;
 }): Promise<{ key: string; size: number }> {
   validateCertificateFile(params.file);
 
-  const key = buildCertificateFileKey(params.companyId, params.issuerId, params.file.name);
   const raw = Buffer.from(await params.file.arrayBuffer());
   const encrypted = encryptBuffer(raw);
 
-  if (useLocalCertificateStorage()) {
-    await writeLocalCertificateFile(key, encrypted);
+  if (shouldUseLocalCertificateStorage()) {
+    await writeLocalCertificateFile(params.key, encrypted);
 
-    if (params.previousKey && params.previousKey !== key) {
+    if (params.previousKey && params.previousKey !== params.key) {
       try {
         await deleteLocalCertificateFile(params.previousKey);
       } catch {
@@ -88,7 +95,7 @@ export async function uploadEncryptedCertificate(params: {
       }
     }
 
-    return { key, size: params.file.size };
+    return { key: params.key, size: params.file.size };
   }
 
   const bucket = getR2Bucket();
@@ -96,13 +103,13 @@ export async function uploadEncryptedCertificate(params: {
   await getR2Client().send(
     new PutObjectCommand({
       Bucket: bucket,
-      Key: key,
+      Key: params.key,
       Body: encrypted,
       ContentType: "application/octet-stream",
     }),
   );
 
-  if (params.previousKey && params.previousKey !== key) {
+  if (params.previousKey && params.previousKey !== params.key) {
     try {
       await deleteCertificateFile(params.previousKey);
     } catch {
@@ -110,11 +117,43 @@ export async function uploadEncryptedCertificate(params: {
     }
   }
 
-  return { key, size: params.file.size };
+  return { key: params.key, size: params.file.size };
+}
+
+export async function uploadEncryptedCertificate(params: {
+  companyId: string;
+  issuerId: string;
+  file: File;
+  previousKey?: string | null;
+}): Promise<{ key: string; size: number }> {
+  const key = buildCertificateFileKey(params.companyId, params.issuerId, params.file.name);
+  return uploadEncryptedCertificateAtKey({
+    key,
+    file: params.file,
+    previousKey: params.previousKey,
+  });
+}
+
+export async function uploadEncryptedProxyCertificate(params: {
+  companyId: string;
+  proxyCertificateId: string;
+  file: File;
+  previousKey?: string | null;
+}): Promise<{ key: string; size: number }> {
+  const key = buildProxyCertificateFileKey(
+    params.companyId,
+    params.proxyCertificateId,
+    params.file.name,
+  );
+  return uploadEncryptedCertificateAtKey({
+    key,
+    file: params.file,
+    previousKey: params.previousKey,
+  });
 }
 
 export async function readEncryptedCertificate(key: string): Promise<Buffer> {
-  if (useLocalCertificateStorage()) {
+  if (shouldUseLocalCertificateStorage()) {
     const encrypted = await readLocalCertificateFile(key);
     return decryptBuffer(encrypted);
   }
@@ -138,7 +177,7 @@ export async function readEncryptedCertificate(key: string): Promise<Buffer> {
 }
 
 export async function deleteCertificateFile(key: string): Promise<void> {
-  if (useLocalCertificateStorage()) {
+  if (shouldUseLocalCertificateStorage()) {
     await deleteLocalCertificateFile(key);
     return;
   }

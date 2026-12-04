@@ -29,6 +29,7 @@ export type IssuerListItem = {
   isDefault: boolean;
   certificateMode: IssuerCertificateMode;
   proxyIssuerId: string | null;
+  proxyCertificateId: string | null;
   proxyIssuerName: string | null;
   proxyIssuerCnpj: string | null;
   proxyAuthorizationStatus: IssuerProxyStatus | null;
@@ -50,6 +51,7 @@ export type IssuerOption = {
   pisCofinsRegime: "none" | "cumulativo" | "nao_cumulativo";
   certificateMode: IssuerCertificateMode;
   proxyIssuerId: string | null;
+  proxyCertificateId: string | null;
   proxyAuthorizationStatus: IssuerProxyStatus | null;
   proxyAuthorizationExpiresAt: Date | null;
   defaultBankAccountId: string | null;
@@ -183,6 +185,7 @@ export async function listIssuers(query: IssuerListQuery): Promise<IssuerListRes
         isDefault: issuers.isDefault,
         certificateMode: issuers.certificateMode,
         proxyIssuerId: issuers.proxyIssuerId,
+        proxyCertificateId: issuers.proxyCertificateId,
         proxyAuthorizationStatus: issuers.proxyAuthorizationStatus,
         proxyAuthorizationExpiresAt: issuers.proxyAuthorizationExpiresAt,
         certificateExpiresAt: issuers.certificateExpiresAt,
@@ -274,6 +277,7 @@ export async function listIssuerOptions(): Promise<IssuerOption[]> {
       pisCofinsRegime: issuers.pisCofinsRegime,
       certificateMode: issuers.certificateMode,
       proxyIssuerId: issuers.proxyIssuerId,
+      proxyCertificateId: issuers.proxyCertificateId,
       proxyAuthorizationStatus: issuers.proxyAuthorizationStatus,
       proxyAuthorizationExpiresAt: issuers.proxyAuthorizationExpiresAt,
       defaultBankAccountId: issuers.defaultBankAccountId,
@@ -385,6 +389,46 @@ export async function listDelegatedIssuersByProxyId(
       ),
     )
     .orderBy(asc(issuers.legalName));
+}
+
+export async function countDelegatedIssuersByProxyCertificateIds(
+  proxyCertificateIds: string[],
+): Promise<Map<string, number>> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "issuers:read")) {
+    throw new ForbiddenError();
+  }
+
+  if (proxyCertificateIds.length === 0) {
+    return new Map();
+  }
+
+  const rows = await db
+    .select({
+      proxyCertificateId: issuers.proxyCertificateId,
+      total: count(),
+    })
+    .from(issuers)
+    .where(
+      and(
+        eq(issuers.companyId, ctx.companyId),
+        inArray(issuers.proxyCertificateId, proxyCertificateIds),
+      ),
+    )
+    .groupBy(issuers.proxyCertificateId);
+
+  return new Map(
+    rows
+      .filter((row) => row.proxyCertificateId !== null)
+      .map((row) => [row.proxyCertificateId!, Number(row.total)] as const),
+  );
+}
+
+export async function countDelegatedIssuersByProxyCertificateId(
+  proxyCertificateId: string,
+): Promise<number> {
+  const counts = await countDelegatedIssuersByProxyCertificateIds([proxyCertificateId]);
+  return counts.get(proxyCertificateId) ?? 0;
 }
 
 export async function getIssuerByIdInternal(
@@ -598,12 +642,19 @@ export async function createIssuer(
     const certificateMode = input.certificateMode ?? "own_a1";
     const proxyIssuerId =
       certificateMode === "delegated_issuer" ? input.proxyIssuerId ?? null : null;
+    const proxyCertificateId =
+      certificateMode === "delegated_issuer" ? input.proxyCertificateId ?? null : null;
 
     if (certificateMode === "delegated_issuer") {
-      if (!proxyIssuerId) {
+      if (proxyIssuerId && proxyCertificateId) {
+        throw new Error("proxy-ambiguous-target");
+      }
+      if (!proxyIssuerId && !proxyCertificateId) {
         throw new Error("proxy-issuer-required");
       }
-      await assertValidProxyIssuer(ctx.companyId, null, proxyIssuerId, innerTx);
+      if (proxyIssuerId) {
+        await assertValidProxyIssuer(ctx.companyId, null, proxyIssuerId, innerTx);
+      }
     }
 
     let shouldBeDefault = input.isDefault;
@@ -654,6 +705,7 @@ export async function createIssuer(
         environment: input.environment,
         certificateMode,
         proxyIssuerId,
+        proxyCertificateId,
         proxyAuthorizationStatus: certificateMode === "delegated_issuer" ? "pending_grant" : null,
         defaultBankAccountId: input.defaultBankAccountId ?? null,
         status: input.status,
@@ -760,6 +812,7 @@ export async function updateIssuerProxyConfig(
         .set({
           certificateMode: "own_a1",
           proxyIssuerId: null,
+          proxyCertificateId: null,
           proxyAuthorizationStatus: null,
           proxyAuthorizationGrantedAt: null,
           proxyAuthorizationAcceptedAt: null,
@@ -776,7 +829,7 @@ export async function updateIssuerProxyConfig(
     }
 
     if (input.certificateMode === "delegated_issuer") {
-      // Impede converter em delegado um emissor que já serve de procurador para outros MEIs
+      // Impede converter em delegado um emissor que já serve de procurador para outros emissores
       const [dependentRow] = await tx
         .select({ total: count() })
         .from(issuers)
@@ -786,13 +839,24 @@ export async function updateIssuerProxyConfig(
         throw new Error("issuer-has-delegated-dependents");
       }
 
-      if (!input.proxyIssuerId) {
+      const nextProxyIssuerId = input.proxyIssuerId ?? null;
+      const nextProxyCertificateId = input.proxyCertificateId ?? null;
+
+      if (nextProxyIssuerId && nextProxyCertificateId) {
+        throw new Error("proxy-ambiguous-target");
+      }
+
+      if (!nextProxyIssuerId && !nextProxyCertificateId) {
         throw new Error("proxy-issuer-required");
       }
 
-      await assertValidProxyIssuer(ctx.companyId, id, input.proxyIssuerId, tx);
+      if (nextProxyIssuerId) {
+        await assertValidProxyIssuer(ctx.companyId, id, nextProxyIssuerId, tx);
+      }
 
-      const proxyChanged = existing.proxyIssuerId !== input.proxyIssuerId;
+      const proxyChanged =
+        existing.proxyIssuerId !== nextProxyIssuerId ||
+        existing.proxyCertificateId !== nextProxyCertificateId;
       const nextStatus: IssuerProxyStatus =
         input.proxyAuthorizationStatus ??
         (proxyChanged ? "pending_grant" : existing.proxyAuthorizationStatus ?? "pending_grant");
@@ -817,7 +881,8 @@ export async function updateIssuerProxyConfig(
         .update(issuers)
         .set({
           certificateMode: "delegated_issuer",
-          proxyIssuerId: input.proxyIssuerId,
+          proxyIssuerId: nextProxyIssuerId,
+          proxyCertificateId: nextProxyCertificateId,
           proxyAuthorizationStatus: nextStatus,
           proxyAuthorizationGrantedAt: grantedAt,
           proxyAuthorizationAcceptedAt: acceptedAt,
@@ -870,9 +935,15 @@ export async function clearProxyReferencesForCompanyInternal(
     .set({
       certificateMode: "own_a1",
       proxyIssuerId: null,
+      proxyCertificateId: null,
       updatedAt: new Date(),
     })
-    .where(and(eq(issuers.companyId, companyId), isNotNull(issuers.proxyIssuerId)));
+    .where(
+      and(
+        eq(issuers.companyId, companyId),
+        or(isNotNull(issuers.proxyIssuerId), isNotNull(issuers.proxyCertificateId)),
+      ),
+    );
 }
 
 export async function updateIssuerCertificateMeta(

@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   certificateMatchesIssuerCnpj,
+  extractCertificateIdentityFromDer,
   extractCnpjFromCertificateDer,
   extractCnpjFromCertificatePem,
   extractCnpjFromSubjectCn,
+  extractCpfFromSubjectCn,
+  extractHolderNameFromSubjectCn,
   formatCnpjDisplay,
+  formatCpfDisplay,
   normalizeCnpjValue,
 } from "@/lib/certificate-cnpj";
 
@@ -104,5 +108,27 @@ describe("certificate-cnpj", () => {
     expect(certificateMatchesIssuerCnpj("99999999000191", "11222333000181")).toBe(false);
     expect(certificateMatchesIssuerCnpj(null, "11222333000181")).toBe(false);
     expect(formatCnpjDisplay("12abc345000195")).toBe("12.ABC.345/0001-95");
+    expect(formatCpfDisplay("12345678901")).toBe("123.456.789-01");
+  });
+
+  it("extracts CPF and holder name from e-CPF ICP-Brasil OID 2.16.76.1.3.1 and Subject CN", () => {
+    const der = buildMockCertificateDerWithSanOtherName(
+      Buffer.from([0x60, 0x4c, 0x01, 0x03, 0x01]),
+      0x04,
+      "010119901234567890100000000000000000000000000",
+    );
+
+    expect(extractCertificateIdentityFromDer(der, "GRACIELA CONTADORA:12345678901")).toEqual({
+      holderType: "cpf",
+      document: "12345678901",
+      holderName: "GRACIELA CONTADORA",
+      source: "icp_oid",
+    });
+
+    expect(extractCpfFromSubjectCn("GRACIELA CONTADORA:12345678901")).toBe("12345678901");
+    expect(extractCpfFromSubjectCn("GRACIELA 123.456.789-01")).toBe("12345678901");
+    expect(extractHolderNameFromSubjectCn("CN=GRACIELA CONTADORA:12345678901")).toBe(
+      "GRACIELA CONTADORA",
+    );
   });
 });

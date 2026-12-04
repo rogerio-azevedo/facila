@@ -39,26 +39,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCnpjDisplay, type CertificateExpiryStatus } from "@/lib/certificate-cnpj";
+import {
+  formatCnpjDisplay,
+  formatProxyDocumentDisplay,
+  type CertificateExpiryStatus,
+} from "@/lib/certificate-cnpj";
 import { formatDate } from "@/lib/format-currency";
 import {
   buildMeiProxyWhatsappInstructions,
+  decodeProxyTargetValue,
+  encodeProxyTargetValue,
+  getLinkedProxyCertificateUnavailabilityReason,
   getLinkedProxyUnavailabilityReason,
   ISSUER_PROXY_STATUS_LABELS,
   type IssuerCertificateMode,
   type IssuerProxyStatus,
+  type ProxyHolderType,
+  type ProxyTargetOption,
 } from "@/lib/issuer-proxy";
 import type { DelegatedIssuerSummary } from "@/server/dal/issuers";
 import type { VerifyIssuerProxyResult } from "@/server/nfse/verify-issuer-proxy";
-
-export type ProxyEligibleIssuerPanelOption = {
-  id: string;
-  legalName: string;
-  tradeName: string | null;
-  cnpj: string;
-  certificateExpiresAt: string | null;
-  certificateExpiryStatus: CertificateExpiryStatus | null;
-};
 
 export type LinkedProxyIssuerPanelSummary = {
   id: string;
@@ -72,10 +72,20 @@ export type LinkedProxyIssuerPanelSummary = {
   certificateExpiryStatus: CertificateExpiryStatus | null;
 };
 
+export type LinkedProxyCertificatePanelSummary = {
+  id: string;
+  label: string;
+  holderType: ProxyHolderType;
+  holderDocument: string;
+  status: "active" | "inactive";
+  certificateExpiresAt: string;
+  certificateExpiryStatus: CertificateExpiryStatus | null;
+};
+
 type PendingModeChange =
   | { kind: "to_own_a1" }
-  | { kind: "to_delegated"; proxyIssuerId: string }
-  | { kind: "change_proxy"; proxyIssuerId: string };
+  | { kind: "to_delegated"; targetValue: string }
+  | { kind: "change_proxy"; targetValue: string };
 
 type IssuerProxyAuthorizationPanelProps = {
   issuer: {
@@ -86,6 +96,7 @@ type IssuerProxyAuthorizationPanelProps = {
     taxRegime: "mei" | "simples_nacional" | "lucro_presumido" | "lucro_real";
     certificateMode: IssuerCertificateMode;
     proxyIssuerId: string | null;
+    proxyCertificateId: string | null;
     proxyAuthorizationStatus: IssuerProxyStatus | null;
     effectiveProxyStatus: IssuerProxyStatus;
     proxyExpiringSoon: boolean;
@@ -104,8 +115,9 @@ type IssuerProxyAuthorizationPanelProps = {
   };
   defaultExpirationDateInput: string;
   canManageCredentials: boolean;
-  proxyEligibleIssuers: ProxyEligibleIssuerPanelOption[];
+  proxyTargets: ProxyTargetOption[];
   linkedProxyIssuer: LinkedProxyIssuerPanelSummary | null;
+  linkedProxyCertificate: LinkedProxyCertificatePanelSummary | null;
   delegatedIssuers: DelegatedIssuerSummary[];
 };
 
@@ -122,12 +134,26 @@ function toDateInput(iso: string | null | undefined, fallback: string): string {
   return iso.slice(0, 10);
 }
 
+function buildTargetPayloadIds(targetValue: string): {
+  proxyIssuerId: string | null;
+  proxyCertificateId: string | null;
+} {
+  const decoded = decodeProxyTargetValue(targetValue);
+  if (!decoded) {
+    return { proxyIssuerId: null, proxyCertificateId: null };
+  }
+  return decoded.kind === "issuer"
+    ? { proxyIssuerId: decoded.id, proxyCertificateId: null }
+    : { proxyIssuerId: null, proxyCertificateId: decoded.id };
+}
+
 export function IssuerProxyAuthorizationPanel({
   issuer,
   defaultExpirationDateInput,
   canManageCredentials,
-  proxyEligibleIssuers,
+  proxyTargets,
   linkedProxyIssuer,
+  linkedProxyCertificate,
   delegatedIssuers,
 }: IssuerProxyAuthorizationPanelProps) {
   const router = useRouter();
@@ -148,12 +174,25 @@ export function IssuerProxyAuthorizationPanel({
 
   const isDelegatedSaved = issuer.certificateMode === "delegated_issuer";
   const hasDependents = delegatedIssuers.length > 0;
-  const selectedProxy =
-    proxyEligibleIssuers.find((item) => item.id === issuer.proxyIssuerId) ?? null;
-  const linkedProxyReason = linkedProxyIssuer
+  const currentTargetValue = issuer.proxyIssuerId
+    ? encodeProxyTargetValue("issuer", issuer.proxyIssuerId)
+    : issuer.proxyCertificateId
+      ? encodeProxyTargetValue("certificate", issuer.proxyCertificateId)
+      : "";
+  const selectedProxy = proxyTargets.find((item) => item.value === currentTargetValue) ?? null;
+
+  const linkedProxyIssuerReason = linkedProxyIssuer
     ? getLinkedProxyUnavailabilityReason(linkedProxyIssuer)
     : null;
-  const showLinkedProxyWarning = Boolean(isDelegatedSaved && linkedProxyIssuer && !selectedProxy);
+  const linkedProxyCertReason = linkedProxyCertificate
+    ? getLinkedProxyCertificateUnavailabilityReason(linkedProxyCertificate)
+    : null;
+  const showLinkedIssuerWarning = Boolean(isDelegatedSaved && linkedProxyIssuer && !selectedProxy);
+  const showLinkedCertWarning = Boolean(
+    isDelegatedSaved && linkedProxyCertificate && !selectedProxy,
+  );
+  const showAnyLinkedWarning = showLinkedIssuerWarning || showLinkedCertWarning;
+
   const hasSavedProxyDetails =
     issuer.proxyAuthorizationStatus !== "pending_grant" ||
     Boolean(
@@ -164,15 +203,17 @@ export function IssuerProxyAuthorizationPanel({
         issuer.proxyAuthorizationNotes,
     );
   const issuerDisplayName = issuer.tradeName || issuer.legalName;
+  const isMei = issuer.taxRegime === "mei";
   const pendingTargetProxy =
     pendingChange && pendingChange.kind !== "to_own_a1"
-      ? (proxyEligibleIssuers.find((item) => item.id === pendingChange.proxyIssuerId) ?? null)
+      ? (proxyTargets.find((item) => item.value === pendingChange.targetValue) ?? null)
       : null;
 
   function saveProxyUpdate(
     payload: {
       certificateMode: IssuerCertificateMode;
       proxyIssuerId: string | null;
+      proxyCertificateId: string | null;
       proxyAuthorizationStatus?: IssuerProxyStatus | null;
       proxyAuthorizationExpiresAt?: string | null;
       proxyAuthorizationProtocol?: string | null;
@@ -211,22 +252,22 @@ export function IssuerProxyAuthorizationPanel({
     }
 
     if (nextMode === "delegated_issuer") {
-      if (isDelegatedSaved || hasDependents || proxyEligibleIssuers.length === 0) return;
+      if (isDelegatedSaved || hasDependents || proxyTargets.length === 0) return;
       setPendingChange({
         kind: "to_delegated",
-        proxyIssuerId: proxyEligibleIssuers[0]!.id,
+        targetValue: proxyTargets[0]!.value,
       });
     }
   }
 
-  function handleRequestProxyChange(nextProxyId: string) {
-    if (!nextProxyId || nextProxyId === issuer.proxyIssuerId) {
+  function handleRequestProxyChange(nextTargetValue: string) {
+    if (!nextTargetValue || nextTargetValue === currentTargetValue) {
       return;
     }
     setFeedback(null);
     setCopyFeedback(null);
     setDialogError(null);
-    setPendingChange({ kind: "change_proxy", proxyIssuerId: nextProxyId });
+    setPendingChange({ kind: "change_proxy", targetValue: nextTargetValue });
   }
 
   function handleDialogOpenChange(open: boolean) {
@@ -249,6 +290,7 @@ export function IssuerProxyAuthorizationPanel({
         const result = await updateIssuerProxyConfigAction(issuer.id, {
           certificateMode: "own_a1",
           proxyIssuerId: null,
+          proxyCertificateId: null,
         });
         if (!result.success) {
           setDialogError(result.message ?? "Não foi possível alterar o modo de assinatura.");
@@ -268,18 +310,19 @@ export function IssuerProxyAuthorizationPanel({
       return;
     }
 
-    if (!pendingChange.proxyIssuerId) {
-      setDialogError("Selecione o emissor procurador (dono do certificado A1).");
+    const ids = buildTargetPayloadIds(pendingChange.targetValue);
+    if (!ids.proxyIssuerId && !ids.proxyCertificateId) {
+      setDialogError("Selecione o procurador (dono do certificado A1).");
       return;
     }
 
     const isSwitchingMode = pendingChange.kind === "to_delegated";
-    const proxyIssuerId = pendingChange.proxyIssuerId;
 
     startTransition(async () => {
       const result = await updateIssuerProxyConfigAction(issuer.id, {
         certificateMode: "delegated_issuer",
-        proxyIssuerId,
+        proxyIssuerId: ids.proxyIssuerId,
+        proxyCertificateId: ids.proxyCertificateId,
         proxyAuthorizationStatus: "pending_grant",
       });
       if (!result.success) {
@@ -287,7 +330,7 @@ export function IssuerProxyAuthorizationPanel({
           result.message ??
             (isSwitchingMode
               ? "Não foi possível alterar o modo de assinatura."
-              : "Não foi possível atualizar o emissor procurador."),
+              : "Não foi possível atualizar o procurador."),
         );
         return;
       }
@@ -302,7 +345,7 @@ export function IssuerProxyAuthorizationPanel({
         tone: "success",
         text: isSwitchingMode
           ? "Modo alterado para Procuração Eletrônica RFB. Siga o passo a passo abaixo para ativar."
-          : "Emissor procurador atualizado. Confirme a procuração na Receita Federal para este CNPJ.",
+          : "Procurador atualizado. Confirme a procuração na Receita Federal para este CNPJ.",
       });
       router.refresh();
     });
@@ -327,15 +370,19 @@ export function IssuerProxyAuthorizationPanel({
   }
 
   const delegatedCardDisabled =
-    pending || hasDependents || (!isDelegatedSaved && proxyEligibleIssuers.length === 0);
+    pending || hasDependents || (!isDelegatedSaved && proxyTargets.length === 0);
 
   const delegatedCardSubtitle = hasDependents
     ? "Indisponível enquanto este emissor atuar como procurador de outros emissores."
-    : !isDelegatedSaved && proxyEligibleIssuers.length === 0
+    : !isDelegatedSaved && proxyTargets.length === 0
       ? issuer.hasOwnCertificate
-        ? "Disponível quando houver outro emissor ativo com certificado A1 na empresa."
-        : "Cadastre primeiro o certificado A1 em outro emissor ativo desta empresa para habilitar."
-      : "Emite usando o certificado A1 de um emissor procurador da empresa (ex.: matriz ou salão parceiro).";
+        ? "Disponível quando houver outro emissor A1 ou procurador (e-CPF / e-CNPJ) cadastrado."
+        : "Cadastre um certificado A1 em outro emissor ou em Procuradores (e-CPF / e-CNPJ) para habilitar."
+      : "Emite usando o certificado A1 de outro emissor da empresa ou de um procurador (e-CPF / e-CNPJ).";
+
+  const selectedProxyPayloadIds = selectedProxy
+    ? buildTargetPayloadIds(selectedProxy.value)
+    : { proxyIssuerId: null, proxyCertificateId: null };
 
   return (
     <div className="space-y-4">
@@ -348,7 +395,8 @@ export function IssuerProxyAuthorizationPanel({
               <span className="font-medium text-foreground">
                 Procuração Eletrônica da Receita Federal (serviço 00233)
               </span>{" "}
-              usando o certificado A1 de outro emissor da empresa (ideal para MEIs).
+              usando o certificado A1 de outro emissor da empresa ou de um procurador cadastrado
+              (e-CPF / e-CNPJ).
             </p>
           </div>
 
@@ -395,22 +443,29 @@ export function IssuerProxyAuthorizationPanel({
               Este emissor atua como procurador de {delegatedIssuers.length} emissor(es). Para
               alterar o modo, desvincule primeiro os emissores delegados abaixo.
             </p>
-          ) : !isDelegatedSaved && proxyEligibleIssuers.length === 0 ? (
+          ) : !isDelegatedSaved && proxyTargets.length === 0 ? (
             issuer.hasOwnCertificate ? (
               <p className="text-xs text-muted-foreground">
                 Este emissor já possui certificado A1 próprio e não pode ser procurador de si mesmo.
-                Para emitir NFS-e de outro CNPJ (ex.: MEI parceiro) usando este certificado,
-                cadastre o outro emissor em{" "}
+                Para emitir NFS-e de outro CNPJ usando este certificado, cadastre o outro emissor em{" "}
                 <Link href="/issuers/new" className="font-medium text-primary underline">
                   Novo emissor
-                </Link>{" "}
-                e selecione este emissor como procurador.
+                </Link>
+                . Se quiser emitir usando o e-CPF de um contador, cadastre-o em{" "}
+                <Link href="/issuers#procuradores" className="font-medium text-primary underline">
+                  Procuradores (A1)
+                </Link>
+                .
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Nenhum outro emissor ativo com certificado A1 configurado foi encontrado nesta
-                empresa. Importe o certificado A1 deste emissor abaixo ou configure primeiro o
-                certificado A1 no emissor principal da empresa.
+                Nenhum outro emissor ativo ou certificado de procurador (e-CPF / e-CNPJ) foi
+                encontrado nesta empresa. Importe o certificado A1 deste emissor abaixo ou cadastre
+                um procurador em{" "}
+                <Link href="/issuers#procuradores" className="font-medium text-primary underline">
+                  Emissores → Procuradores (A1)
+                </Link>
+                .
               </p>
             )
           ) : null}
@@ -492,10 +547,10 @@ export function IssuerProxyAuthorizationPanel({
                 Procuração Eletrônica RFB — Serviço 00233 (NFS-e)
               </h3>
               <p className="text-sm text-muted-foreground">
-                {issuer.taxRegime === "mei"
+                {isMei
                   ? "Emissão sem certificado próprio do MEI:"
                   : "Emissão sem certificado próprio:"}{" "}
-                o certificado A1 do emissor procurador assina e transmite as notas em nome de{" "}
+                o certificado A1 do procurador assina e transmite as notas em nome de{" "}
                 <span className="font-medium text-foreground">{issuerDisplayName}</span>.
               </p>
             </div>
@@ -508,9 +563,9 @@ export function IssuerProxyAuthorizationPanel({
 
           {/* Seleção do Procurador */}
           <div className="space-y-2 rounded-md border bg-muted/20 p-3">
-            <Label htmlFor="proxy-issuer-select">Emissor Procurador (dono do certificado A1)</Label>
+            <Label htmlFor="proxy-target-select">Procurador (dono do certificado A1)</Label>
 
-            {showLinkedProxyWarning && linkedProxyIssuer ? (
+            {showLinkedIssuerWarning && linkedProxyIssuer ? (
               <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
                 <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
                 <p>
@@ -522,40 +577,67 @@ export function IssuerProxyAuthorizationPanel({
                     {linkedProxyIssuer.tradeName || linkedProxyIssuer.legalName} ·{" "}
                     {formatCnpjDisplay(linkedProxyIssuer.cnpj)}
                   </Link>
-                  ) {linkedProxyReason ?? "não está elegível para assinatura"}. Regularize o
+                  ) {linkedProxyIssuerReason ?? "não está elegível para assinatura"}. Regularize o
                   cadastro do procurador
-                  {proxyEligibleIssuers.length > 0 ? " ou selecione outro emissor abaixo" : ""}.
+                  {proxyTargets.length > 0 ? " ou selecione outro procurador abaixo" : ""}.
                 </p>
               </div>
             ) : null}
 
-            {proxyEligibleIssuers.length === 0 ? (
-              !showLinkedProxyWarning ? (
+            {showLinkedCertWarning && linkedProxyCertificate ? (
+              <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+                <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+                <p>
+                  O certificado procurador vinculado (
+                  <Link href="/issuers#procuradores" className="font-semibold underline">
+                    {linkedProxyCertificate.label} (
+                    {linkedProxyCertificate.holderType === "cpf" ? "e-CPF" : "e-CNPJ"}) ·{" "}
+                    {formatProxyDocumentDisplay(
+                      linkedProxyCertificate.holderType,
+                      linkedProxyCertificate.holderDocument,
+                    )}
+                  </Link>
+                  ) {linkedProxyCertReason ?? "não está elegível para assinatura"}. Regularize em{" "}
+                  <Link href="/issuers#procuradores" className="underline">
+                    Procuradores (A1)
+                  </Link>
+                  {proxyTargets.length > 0 ? " ou selecione outro procurador abaixo" : ""}.
+                </p>
+              </div>
+            ) : null}
+
+            {proxyTargets.length === 0 ? (
+              !showAnyLinkedWarning ? (
                 <p className="text-sm text-destructive">
-                  Nenhum outro emissor ativo com certificado A1 configurado foi encontrado nesta
-                  empresa. Configure primeiro o certificado A1 no emissor principal da empresa.
+                  Nenhum outro emissor ativo ou certificado de procurador (e-CPF / e-CNPJ) foi
+                  encontrado nesta empresa. Cadastre um procurador em{" "}
+                  <Link href="/issuers#procuradores" className="underline">
+                    Emissores → Procuradores (A1)
+                  </Link>
+                  .
                 </p>
               ) : null
             ) : (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <Select
-                  value={selectedProxy?.id ?? ""}
+                  value={selectedProxy?.value ?? ""}
                   onValueChange={handleRequestProxyChange}
                   disabled={!canManageCredentials || pending}
                 >
-                  <SelectTrigger id="proxy-issuer-select" className="sm:max-w-md">
+                  <SelectTrigger id="proxy-target-select" className="sm:max-w-lg">
                     <SelectValue
                       placeholder={
-                        showLinkedProxyWarning
-                          ? "Selecione outro emissor procurador"
-                          : "Selecione o emissor procurador"
+                        showAnyLinkedWarning
+                          ? "Selecione outro procurador"
+                          : "Selecione o procurador"
                       }
                     />
                   </SelectTrigger>
                   <SelectContent>
-                    {proxyEligibleIssuers.map((option) => (
-                      <SelectItem key={option.id} value={option.id}>
-                        {option.tradeName || option.legalName} · {formatCnpjDisplay(option.cnpj)}
+                    {proxyTargets.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label} ({option.holderType === "cpf" ? "e-CPF" : "e-CNPJ"}) ·{" "}
+                        {formatProxyDocumentDisplay(option.holderType, option.document)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -565,7 +647,14 @@ export function IssuerProxyAuthorizationPanel({
                     <span className="text-xs font-medium text-destructive">
                       Certificado A1 do procurador expirado em{" "}
                       <strong>{formatDate(new Date(selectedProxy.certificateExpiresAt))}</strong>.{" "}
-                      <Link href={`/issuers/${selectedProxy.id}`} className="underline">
+                      <Link
+                        href={
+                          selectedProxy.kind === "issuer"
+                            ? `/issuers/${selectedProxy.id}`
+                            : "/issuers#procuradores"
+                        }
+                        className="underline"
+                      >
                         Renovar certificado
                       </Link>
                     </span>
@@ -587,11 +676,13 @@ export function IssuerProxyAuthorizationPanel({
 
           {selectedProxy ? (
             <div className="grid gap-4 lg:grid-cols-2">
-              {/* Etapa 1: Outorga pelo MEI */}
+              {/* Etapa 1: Outorga pelo contribuinte */}
               <div className="space-y-3 rounded-md border p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-sm font-semibold">
-                    Etapa 1 — Outorga pelo MEI (via gov.br)
+                    {isMei
+                      ? "Etapa 1 — Outorga pelo MEI (via gov.br)"
+                      : "Etapa 1 — Outorga pela empresa (via gov.br)"}
                   </h4>
                   {issuer.proxyAuthorizationGrantedAt ? (
                     <span className="text-xs text-emerald-700 dark:text-emerald-400">
@@ -602,7 +693,7 @@ export function IssuerProxyAuthorizationPanel({
 
                 <ol className="list-decimal space-y-1.5 pl-4 text-xs text-muted-foreground">
                   <li>
-                    O titular do MEI acessa{" "}
+                    {isMei ? "O titular do MEI acessa " : "O responsável legal da empresa acessa "}
                     <a
                       href="https://servicos.receitafederal.gov.br"
                       target="_blank"
@@ -616,17 +707,28 @@ export function IssuerProxyAuthorizationPanel({
                   </li>
                   <li className="text-foreground">
                     <strong>Importante:</strong> no topo da tela, alternar o perfil do CPF para o{" "}
-                    <strong>CNPJ do MEI ({formatCnpjDisplay(issuer.cnpj)})</strong>.
+                    <strong>
+                      {isMei ? "CNPJ do MEI" : "CNPJ da empresa"} ({formatCnpjDisplay(issuer.cnpj)})
+                    </strong>
+                    .
                   </li>
                   <li>
-                    Ir em <strong>Controle de Acesso → Minhas Autorizações de Acesso → Concedidas → + Nova Autorização</strong>.
+                    Ir em{" "}
+                    <strong>
+                      Controle de Acesso → Minhas Autorizações de Acesso → Concedidas → + Nova
+                      Autorização
+                    </strong>
+                    .
                   </li>
                   <li>
-                    Informar o CNPJ do procurador{" "}
+                    Informar o{" "}
+                    {selectedProxy.holderType === "cpf"
+                      ? "CPF do procurador "
+                      : "CNPJ do procurador "}
                     <strong className="font-mono text-foreground">
-                      {formatCnpjDisplay(selectedProxy.cnpj)}
+                      {formatProxyDocumentDisplay(selectedProxy.holderType, selectedProxy.document)}
                     </strong>{" "}
-                    ({selectedProxy.tradeName || selectedProxy.legalName}) e marcar{" "}
+                    ({selectedProxy.label}) e marcar{" "}
                     <strong>apenas o serviço 00233 - NFS-e</strong>.
                   </li>
                   <li>Assinar pelo app gov.br.</li>
@@ -639,13 +741,17 @@ export function IssuerProxyAuthorizationPanel({
                     variant="outline"
                     onClick={() =>
                       void handleCopyText(
-                        selectedProxy.cnpj.replace(/\D/g, ""),
-                        "CNPJ do procurador copiado!",
+                        selectedProxy.document.replace(/[^0-9A-Za-z]/g, ""),
+                        selectedProxy.holderType === "cpf"
+                          ? "CPF do procurador copiado!"
+                          : "CNPJ do procurador copiado!",
                       )
                     }
                   >
                     <CopyIcon className="mr-1.5 size-3.5" />
-                    Copiar CNPJ do procurador
+                    {selectedProxy.holderType === "cpf"
+                      ? "Copiar CPF do procurador"
+                      : "Copiar CNPJ do procurador"}
                   </Button>
                   <Button
                     type="button"
@@ -654,12 +760,14 @@ export function IssuerProxyAuthorizationPanel({
                     onClick={() =>
                       void handleCopyText(
                         buildMeiProxyWhatsappInstructions({
-                          meiLegalName: issuer.tradeName || issuer.legalName,
+                          meiLegalName: issuerDisplayName,
                           meiCnpj: issuer.cnpj,
-                          proxyLegalName: selectedProxy.tradeName || selectedProxy.legalName,
-                          proxyCnpj: selectedProxy.cnpj,
+                          proxyLegalName: selectedProxy.label,
+                          proxyCnpj: selectedProxy.document,
+                          proxyHolderType: selectedProxy.holderType,
+                          issuerTaxRegime: issuer.taxRegime,
                         }),
-                        "Instruções prontas copiadas! Cole no WhatsApp do profissional.",
+                        "Instruções prontas copiadas! Cole no WhatsApp do cliente/profissional.",
                       )
                     }
                   >
@@ -679,7 +787,8 @@ export function IssuerProxyAuthorizationPanel({
                         saveProxyUpdate(
                           {
                             certificateMode: "delegated_issuer",
-                            proxyIssuerId: selectedProxy.id,
+                            proxyIssuerId: selectedProxyPayloadIds.proxyIssuerId,
+                            proxyCertificateId: selectedProxyPayloadIds.proxyCertificateId,
                             proxyAuthorizationStatus: "pending_acceptance",
                             proxyAuthorizationExpiresAt: expiresAtInput || null,
                             proxyAuthorizationProtocol: protocol || null,
@@ -689,7 +798,9 @@ export function IssuerProxyAuthorizationPanel({
                         )
                       }
                     >
-                      Marcar que o MEI já outorgou (aguarda aceite)
+                      {isMei
+                        ? "Marcar que o MEI já outorgou (aguarda aceite)"
+                        : "Marcar que a empresa já outorgou (aguarda aceite)"}
                     </Button>
                   </div>
                 ) : null}
@@ -709,11 +820,18 @@ export function IssuerProxyAuthorizationPanel({
                 </div>
 
                 <p className="text-xs text-muted-foreground">
-                  O responsável por{" "}
-                  <strong className="text-foreground">
-                    {selectedProxy.tradeName || selectedProxy.legalName}
-                  </strong>{" "}
-                  deve acessar{" "}
+                  {selectedProxy.holderType === "cpf" ? (
+                    <>
+                      O procurador <strong className="text-foreground">{selectedProxy.label}</strong>{" "}
+                      deve acessar{" "}
+                    </>
+                  ) : (
+                    <>
+                      O responsável por{" "}
+                      <strong className="text-foreground">{selectedProxy.label}</strong> deve
+                      acessar{" "}
+                    </>
+                  )}
                   <a
                     href="https://servicos.receitafederal.gov.br"
                     target="_blank"
@@ -722,6 +840,7 @@ export function IssuerProxyAuthorizationPanel({
                   >
                     servicos.receitafederal.gov.br
                   </a>{" "}
+                  {selectedProxy.holderType === "cpf" ? "(com gov.br ou e-CPF)" : "(no perfil CNPJ)"}{" "}
                   → <strong>Minhas Autorizações de Acesso → Recebidas → Validar/Aceitar</strong>.
                   Sem esse aceite a procuração não fica ativa na Sefin.
                 </p>
@@ -755,7 +874,7 @@ export function IssuerProxyAuthorizationPanel({
                     id="proxy-notes"
                     value={notes}
                     onChange={(event) => setNotes(event.target.value)}
-                    placeholder="Ex.: Contrato Salão-Parceiro #12"
+                    placeholder="Ex.: Procuração contabilidade"
                     disabled={!canManageCredentials || pending}
                   />
                 </div>
@@ -770,7 +889,8 @@ export function IssuerProxyAuthorizationPanel({
                         saveProxyUpdate(
                           {
                             certificateMode: "delegated_issuer",
-                            proxyIssuerId: selectedProxy.id,
+                            proxyIssuerId: selectedProxyPayloadIds.proxyIssuerId,
+                            proxyCertificateId: selectedProxyPayloadIds.proxyCertificateId,
                             proxyAuthorizationStatus: "active",
                             proxyAuthorizationExpiresAt: expiresAtInput,
                             proxyAuthorizationProtocol: protocol || null,
@@ -796,7 +916,8 @@ export function IssuerProxyAuthorizationPanel({
                           saveProxyUpdate(
                             {
                               certificateMode: "delegated_issuer",
-                              proxyIssuerId: selectedProxy.id,
+                              proxyIssuerId: selectedProxyPayloadIds.proxyIssuerId,
+                              proxyCertificateId: selectedProxyPayloadIds.proxyCertificateId,
                               proxyAuthorizationStatus: "revoked",
                               proxyAuthorizationExpiresAt: expiresAtInput || null,
                               proxyAuthorizationProtocol: protocol || null,
@@ -907,13 +1028,13 @@ export function IssuerProxyAuthorizationPanel({
                     ? "Alterar para Certificado A1 próprio?"
                     : pendingChange.kind === "to_delegated"
                       ? "Alterar para Procuração Eletrônica RFB?"
-                      : "Trocar emissor procurador?"}
+                      : "Trocar procurador?"}
                 </DialogTitle>
                 <DialogDescription>
                   {pendingChange.kind === "to_own_a1" ? (
                     <>
                       {hasSavedProxyDetails
-                        ? "Ao voltar para Certificado A1 próprio, o vínculo com o emissor procurador e os dados registrados da procuração RFB (status, validade, protocolo e observações) serão removidos."
+                        ? "Ao voltar para Certificado A1 próprio, o vínculo com o procurador e os dados registrados da procuração RFB (status, validade, protocolo e observações) serão removidos."
                         : "O emissor deixará de usar procuração eletrônica e passará a utilizar certificado digital A1 próprio."}
                       {!issuer.hasOwnCertificate
                         ? " Será necessário importar um arquivo .pfx/.p12 deste CNPJ antes de emitir novas NFS-e."
@@ -923,17 +1044,13 @@ export function IssuerProxyAuthorizationPanel({
                     issuer.hasOwnCertificate ? (
                       "Este emissor já possui certificado A1 próprio configurado. Ao alterar para Procuração Eletrônica RFB, novas emissões de NFS-e ficarão bloqueadas até a outorga e o aceite da procuração (serviço 00233) na Receita Federal. O arquivo .pfx enviado não será apagado."
                     ) : (
-                      "Este emissor passará a emitir NFS-e usando o certificado A1 do emissor procurador selecionado abaixo, após outorga e aceite da procuração (serviço 00233) na Receita Federal."
+                      "Este emissor passará a emitir NFS-e usando o certificado A1 do procurador selecionado abaixo, após outorga e aceite da procuração (serviço 00233) na Receita Federal."
                     )
                   ) : (
                     <>
-                      Ao trocar o emissor procurador para{" "}
-                      <strong>
-                        {pendingTargetProxy
-                          ? pendingTargetProxy.tradeName || pendingTargetProxy.legalName
-                          : "o emissor selecionado"}
-                      </strong>
-                      , o status da procuração será reiniciado para{" "}
+                      Ao trocar o procurador para{" "}
+                      <strong>{pendingTargetProxy?.label ?? "o procurador selecionado"}</strong>, o
+                      status da procuração será reiniciado para{" "}
                       <strong>{ISSUER_PROXY_STATUS_LABELS.pending_grant}</strong> e uma nova
                       autorização (serviço 00233) precisará ser outorgada e aceita na Receita
                       Federal para este CNPJ.
@@ -944,23 +1061,24 @@ export function IssuerProxyAuthorizationPanel({
 
               {pendingChange.kind === "to_delegated" ? (
                 <div className="space-y-2">
-                  <Label htmlFor="confirm-proxy-issuer-select">
-                    Emissor Procurador (dono do certificado A1)
+                  <Label htmlFor="confirm-proxy-target-select">
+                    Procurador (dono do certificado A1)
                   </Label>
                   <Select
-                    value={pendingChange.proxyIssuerId}
+                    value={pendingChange.targetValue}
                     onValueChange={(value) =>
-                      setPendingChange({ kind: "to_delegated", proxyIssuerId: value })
+                      setPendingChange({ kind: "to_delegated", targetValue: value })
                     }
                     disabled={pending}
                   >
-                    <SelectTrigger id="confirm-proxy-issuer-select" className="w-full">
-                      <SelectValue placeholder="Selecione o emissor procurador" />
+                    <SelectTrigger id="confirm-proxy-target-select" className="w-full">
+                      <SelectValue placeholder="Selecione o procurador" />
                     </SelectTrigger>
                     <SelectContent>
-                      {proxyEligibleIssuers.map((option) => (
-                        <SelectItem key={option.id} value={option.id}>
-                          {option.tradeName || option.legalName} · {formatCnpjDisplay(option.cnpj)}
+                      {proxyTargets.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label} ({option.holderType === "cpf" ? "e-CPF" : "e-CNPJ"}) ·{" "}
+                          {formatProxyDocumentDisplay(option.holderType, option.document)}
                         </SelectItem>
                       ))}
                     </SelectContent>

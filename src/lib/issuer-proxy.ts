@@ -1,6 +1,45 @@
-import { formatCnpjDisplay, type CertificateExpiryStatus } from "@/lib/certificate-cnpj";
+import {
+  formatCnpjDisplay,
+  formatProxyDocumentDisplay,
+  type CertificateExpiryStatus,
+} from "@/lib/certificate-cnpj";
 
 export type IssuerCertificateMode = "own_a1" | "delegated_issuer" | "platform_proxy";
+
+export type ProxyHolderType = "cpf" | "cnpj";
+export type ProxyTargetKind = "issuer" | "certificate";
+
+export type ProxyTargetOption = {
+  kind: ProxyTargetKind;
+  id: string;
+  value: string;
+  label: string;
+  holderType: ProxyHolderType;
+  document: string;
+  certificateExpiresAt: string | null;
+  certificateExpiryStatus: CertificateExpiryStatus | null;
+};
+
+export function encodeProxyTargetValue(kind: ProxyTargetKind, id: string): string {
+  return `${kind}:${id}`;
+}
+
+export function decodeProxyTargetValue(
+  value: string | null | undefined,
+): { kind: ProxyTargetKind; id: string } | null {
+  if (!value) {
+    return null;
+  }
+  if (value.startsWith("issuer:")) {
+    const id = value.slice("issuer:".length);
+    return id ? { kind: "issuer", id } : null;
+  }
+  if (value.startsWith("certificate:")) {
+    const id = value.slice("certificate:".length);
+    return id ? { kind: "certificate", id } : null;
+  }
+  return null;
+}
 
 export type IssuerProxyStatus =
   | "pending_grant"
@@ -80,6 +119,19 @@ export function getLinkedProxyUnavailabilityReason(proxy: {
   return null;
 }
 
+export function getLinkedProxyCertificateUnavailabilityReason(proxy: {
+  status: "active" | "inactive";
+  certificateExpiryStatus: CertificateExpiryStatus | null;
+}): string | null {
+  if (proxy.status !== "active") {
+    return "está inativo";
+  }
+  if (proxy.certificateExpiryStatus === "expired") {
+    return "está com o certificado digital A1 expirado";
+  }
+  return null;
+}
+
 export type DelegatedReadinessCheckResult =
   | { ok: true }
   | { ok: false; code: string; message: string };
@@ -90,15 +142,27 @@ export function validateDelegatedIssuerReadiness(params: {
     companyId: string;
     certificateMode: IssuerCertificateMode;
     proxyIssuerId: string | null;
+    proxyCertificateId?: string | null;
     proxyAuthorizationStatus: IssuerProxyStatus | null;
     proxyAuthorizationExpiresAt: Date | null;
   };
-  proxyIssuer: {
+  proxyIssuer?: {
     id: string;
     companyId: string;
     legalName: string;
     status: "active" | "inactive";
     certificateMode: IssuerCertificateMode;
+    certificateFileKey: string | null;
+    certificatePasswordCiphertext: string | null;
+    certificateExpiresAt: Date | null;
+  } | null;
+  proxyCertificate?: {
+    id: string;
+    companyId: string;
+    label: string;
+    holderType: ProxyHolderType;
+    holderDocument: string;
+    status: "active" | "inactive";
     certificateFileKey: string | null;
     certificatePasswordCiphertext: string | null;
     certificateExpiresAt: Date | null;
@@ -119,67 +183,127 @@ export function validateDelegatedIssuerReadiness(params: {
     return { ok: true };
   }
 
-  if (!params.issuer.proxyIssuerId || !params.proxyIssuer) {
+  const hasProxyIssuerId = Boolean(params.issuer.proxyIssuerId);
+  const hasProxyCertificateId = Boolean(params.issuer.proxyCertificateId);
+
+  if (hasProxyIssuerId && hasProxyCertificateId) {
     return {
       ok: false,
-      code: "proxy-issuer-not-configured",
-      message: "Selecione o emissor procurador (dono do certificado A1) antes de emitir.",
+      code: "proxy-ambiguous-target",
+      message: "Configuração inválida: selecione apenas um procurador (emissor ou certificado A1).",
     };
   }
 
-  if (params.proxyIssuer.id === params.issuer.id) {
-    return {
-      ok: false,
-      code: "proxy-self-reference",
-      message: "Um emissor não pode ser procurador de si mesmo.",
-    };
-  }
+  let proxyDisplayName: string;
 
-  if (params.proxyIssuer.companyId !== params.issuer.companyId) {
-    return {
-      ok: false,
-      code: "proxy-cross-company",
-      message: "O emissor procurador deve pertencer à mesma empresa.",
-    };
-  }
+  if (hasProxyCertificateId) {
+    const cert = params.proxyCertificate;
+    if (!cert) {
+      return {
+        ok: false,
+        code: "proxy-certificate-not-found",
+        message: "Selecione o certificado do procurador (e-CPF ou e-CNPJ A1) antes de emitir.",
+      };
+    }
 
-  if (params.proxyIssuer.certificateMode !== "own_a1") {
-    return {
-      ok: false,
-      code: "proxy-chain-not-allowed",
-      message:
-        "Procuração em cadeia não é permitida. O procurador precisa possuir certificado digital A1 próprio.",
-    };
-  }
+    if (cert.companyId !== params.issuer.companyId) {
+      return {
+        ok: false,
+        code: "proxy-cross-company",
+        message: "O certificado do procurador deve pertencer à mesma empresa.",
+      };
+    }
 
-  if (params.proxyIssuer.status !== "active") {
-    return {
-      ok: false,
-      code: "proxy-issuer-inactive",
-      message: `O emissor procurador "${params.proxyIssuer.legalName}" está inativo.`,
-    };
-  }
+    if (cert.status !== "active") {
+      return {
+        ok: false,
+        code: "proxy-certificate-inactive",
+        message: `O certificado procurador "${cert.label}" está inativo.`,
+      };
+    }
 
-  if (
-    !params.proxyIssuer.certificateFileKey ||
-    !params.proxyIssuer.certificatePasswordCiphertext
-  ) {
-    return {
-      ok: false,
-      code: "proxy-certificate-not-configured",
-      message: `Configure o certificado digital A1 no emissor procurador "${params.proxyIssuer.legalName}" antes de emitir.`,
-    };
-  }
+    if (!cert.certificateFileKey || !cert.certificatePasswordCiphertext) {
+      return {
+        ok: false,
+        code: "proxy-certificate-not-configured",
+        message: `Configure o arquivo .pfx do procurador "${cert.label}" antes de emitir.`,
+      };
+    }
 
-  if (
-    params.proxyIssuer.certificateExpiresAt &&
-    params.proxyIssuer.certificateExpiresAt.getTime() < now.getTime()
-  ) {
-    return {
-      ok: false,
-      code: "proxy-certificate-expired",
-      message: `O certificado digital A1 do procurador "${params.proxyIssuer.legalName}" está expirado. Renove-o antes de emitir.`,
-    };
+    if (cert.certificateExpiresAt && cert.certificateExpiresAt.getTime() < now.getTime()) {
+      return {
+        ok: false,
+        code: "proxy-certificate-expired",
+        message: `O certificado digital A1 do procurador "${cert.label}" está expirado. Renove-o antes de emitir.`,
+      };
+    }
+
+    proxyDisplayName = cert.label;
+  } else {
+    if (!params.issuer.proxyIssuerId || !params.proxyIssuer) {
+      return {
+        ok: false,
+        code: "proxy-issuer-not-configured",
+        message: "Selecione o emissor procurador (dono do certificado A1) antes de emitir.",
+      };
+    }
+
+    if (params.proxyIssuer.id === params.issuer.id) {
+      return {
+        ok: false,
+        code: "proxy-self-reference",
+        message: "Um emissor não pode ser procurador de si mesmo.",
+      };
+    }
+
+    if (params.proxyIssuer.companyId !== params.issuer.companyId) {
+      return {
+        ok: false,
+        code: "proxy-cross-company",
+        message: "O emissor procurador deve pertencer à mesma empresa.",
+      };
+    }
+
+    if (params.proxyIssuer.certificateMode !== "own_a1") {
+      return {
+        ok: false,
+        code: "proxy-chain-not-allowed",
+        message:
+          "Procuração em cadeia não é permitida. O procurador precisa possuir certificado digital A1 próprio.",
+      };
+    }
+
+    if (params.proxyIssuer.status !== "active") {
+      return {
+        ok: false,
+        code: "proxy-issuer-inactive",
+        message: `O emissor procurador "${params.proxyIssuer.legalName}" está inativo.`,
+      };
+    }
+
+    if (
+      !params.proxyIssuer.certificateFileKey ||
+      !params.proxyIssuer.certificatePasswordCiphertext
+    ) {
+      return {
+        ok: false,
+        code: "proxy-certificate-not-configured",
+        message: `Configure o certificado digital A1 no emissor procurador "${params.proxyIssuer.legalName}" antes de emitir.`,
+      };
+    }
+
+    if (
+      params.proxyIssuer.certificateExpiresAt &&
+      params.proxyIssuer.certificateExpiresAt.getTime() < now.getTime()
+    ) {
+      return {
+        ok: false,
+        code: "proxy-certificate-expired",
+        message: `O certificado digital A1 do procurador "${params.proxyIssuer.legalName}" está expirado. Renove-o antes de emitir.`,
+      };
+    }
+
+    proxyDisplayName = params.proxyIssuer.legalName;
   }
 
   const effectiveStatus = getEffectiveProxyStatus(
@@ -193,7 +317,7 @@ export function validateDelegatedIssuerReadiness(params: {
       ok: false,
       code: "proxy-pending-grant",
       message:
-        "A procuração eletrônica RFB (serviço 00233 - NFS-e) ainda não foi outorgada pelo MEI no portal gov.br.",
+        "A procuração eletrônica RFB (serviço 00233 - NFS-e) ainda não foi outorgada pelo contribuinte no portal gov.br.",
     };
   }
 
@@ -201,7 +325,7 @@ export function validateDelegatedIssuerReadiness(params: {
     return {
       ok: false,
       code: "proxy-pending-acceptance",
-      message: `A procuração eletrônica do MEI ainda aguarda aceite de "${params.proxyIssuer.legalName}" em Minhas Autorizações de Acesso > Recebidas na Receita Federal.`,
+      message: `A procuração eletrônica ainda aguarda aceite de "${proxyDisplayName}" em Minhas Autorizações de Acesso > Recebidas na Receita Federal.`,
     };
   }
 
@@ -231,18 +355,24 @@ export function buildMeiProxyWhatsappInstructions(params: {
   meiCnpj: string;
   proxyLegalName: string;
   proxyCnpj: string;
+  proxyHolderType?: ProxyHolderType;
+  issuerTaxRegime?: "mei" | "simples_nacional" | "lucro_presumido" | "lucro_real";
 }): string {
-  const formattedProxyCnpj = formatCnpjDisplay(params.proxyCnpj);
-  const formattedMeiCnpj = formatCnpjDisplay(params.meiCnpj);
+  const holderType = params.proxyHolderType ?? "cnpj";
+  const formattedProxyDocument = formatProxyDocumentDisplay(holderType, params.proxyCnpj);
+  const formattedIssuerCnpj = formatCnpjDisplay(params.meiCnpj);
+  const isMei = !params.issuerTaxRegime || params.issuerTaxRegime === "mei";
+  const issuerEntityLabel = isMei ? "CNPJ do seu MEI" : "CNPJ da sua empresa";
+  const proxyDocLabel = holderType === "cpf" ? "CPF do procurador" : "CNPJ do procurador";
 
   return [
     `Olá! Para emitirmos suas NFS-e pelo sistema sem você precisar comprar certificado digital, faça a procuração gratuita da Receita Federal (leva 2 minutos):`,
     ``,
     `1. Acesse: https://servicos.receitafederal.gov.br`,
     `2. Entre com sua conta *gov.br* (nível Prata ou Ouro).`,
-    `3. *IMPORTANTE:* No topo da tela, troque o perfil do seu CPF para o *CNPJ do seu MEI* (${formattedMeiCnpj} - ${params.meiLegalName}).`,
+    `3. *IMPORTANTE:* No topo da tela, troque o perfil do seu CPF para o *${issuerEntityLabel}* (${formattedIssuerCnpj} - ${params.meiLegalName}).`,
     `4. Vá em *Controle de Acesso > Minhas Autorizações de Acesso > Concedidas > + Nova Autorização*.`,
-    `5. Informe o CNPJ do procurador: *${formattedProxyCnpj}* (${params.proxyLegalName}).`,
+    `5. Informe o ${proxyDocLabel}: *${formattedProxyDocument}* (${params.proxyLegalName}).`,
     `6. Defina a validade (recomendado: 2 a 5 anos) e marque *SOMENTE* o serviço: *00233 - NFS-e - Nota Fiscal de Serviços Eletrônica*.`,
     `7. Assine pelo app gov.br e nos avise assim que concluir para fazermos o aceite!`,
   ].join("\n");

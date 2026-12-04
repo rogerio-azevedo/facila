@@ -14,6 +14,7 @@ import { users } from "./auth";
 import { companies } from "./companies";
 import { issuerServiceProfiles } from "./issuer-service-profiles";
 import { issuers } from "./issuers";
+import { proxyCertificates } from "./proxy-certificates";
 
 export const serviceInvoiceEnvironmentEnum = pgEnum("service_invoice_environment", [
   "homologacao",
@@ -42,6 +43,10 @@ export const serviceInvoices = pgTable(
     signedByIssuerId: uuid("signed_by_issuer_id").references(() => issuers.id, {
       onDelete: "set null",
     }),
+    signedByProxyCertificateId: uuid("signed_by_proxy_certificate_id").references(
+      () => proxyCertificates.id,
+      { onDelete: "set null" },
+    ),
     emittedByUserId: text("emitted_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -95,5 +100,8 @@ export const serviceInvoices = pgTable(
     index("service_invoices_access_key_idx").on(table.accessKey),
     index("service_invoices_dps_id_idx").on(table.dpsId),
     index("service_invoices_signed_by_issuer_id_idx").on(table.signedByIssuerId),
+    index("service_invoices_signed_by_proxy_certificate_id_idx").on(
+      table.signedByProxyCertificateId,
+    ),
   ],
 );

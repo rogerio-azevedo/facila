@@ -15,6 +15,7 @@ import {
 import { bankAccounts } from "./bank-accounts";
 import { companies } from "./companies";
 import { municipalities } from "./municipalities";
+import { proxyCertificates } from "./proxy-certificates";
 
 export const issuerStatusEnum = pgEnum("issuer_status", ["active", "inactive"]);
 
@@ -85,6 +86,9 @@ export const issuers = pgTable(
     proxyIssuerId: uuid("proxy_issuer_id").references((): AnyPgColumn => issuers.id, {
       onDelete: "restrict",
     }),
+    proxyCertificateId: uuid("proxy_certificate_id").references(() => proxyCertificates.id, {
+      onDelete: "restrict",
+    }),
     proxyAuthorizationStatus: issuerProxyStatusEnum("proxy_authorization_status"),
     proxyAuthorizationGrantedAt: timestamp("proxy_authorization_granted_at", { mode: "date" }),
     proxyAuthorizationAcceptedAt: timestamp("proxy_authorization_accepted_at", { mode: "date" }),
@@ -111,13 +115,18 @@ export const issuers = pgTable(
     uniqueIndex("issuers_company_cnpj_idx").on(table.companyId, table.cnpj),
     index("issuers_cod_municipio_ibge_idx").on(table.codMunicipioIbge),
     index("issuers_proxy_issuer_id_idx").on(table.proxyIssuerId),
+    index("issuers_proxy_certificate_id_idx").on(table.proxyCertificateId),
     check(
       "issuers_proxy_not_self_check",
       sql`${table.proxyIssuerId} IS NULL OR ${table.proxyIssuerId} <> ${table.id}`,
     ),
     check(
+      "issuers_proxy_target_exclusive_check",
+      sql`NOT (${table.proxyIssuerId} IS NOT NULL AND ${table.proxyCertificateId} IS NOT NULL)`,
+    ),
+    check(
       "issuers_delegated_requires_proxy_check",
-      sql`${table.certificateMode} <> 'delegated_issuer' OR ${table.proxyIssuerId} IS NOT NULL`,
+      sql`${table.certificateMode} <> 'delegated_issuer' OR ((${table.proxyIssuerId} IS NOT NULL) <> (${table.proxyCertificateId} IS NOT NULL))`,
     ),
   ],
 );

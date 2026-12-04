@@ -4,6 +4,7 @@ import {
   Ambiente,
   createInMemoryParametrosCache,
   NfseClient,
+  type CertificateProvider,
   type RetryStore,
 } from "open-nfse";
 
@@ -28,6 +29,8 @@ export function buildNfseClient(
   options?: {
     /** Emissor detentor do certificado A1 (em modo procuração, é o emissor procurador). */
     signingIssuer?: BuildNfseClientIssuer;
+    /** Provider já resolvido (emissor próprio, emissor procurador ou certificado procurador e-CPF/e-CNPJ). */
+    certificateProvider?: CertificateProvider;
     serviceInvoiceId?: string;
     internal?: boolean;
     retryStore?: RetryStore;
@@ -37,6 +40,12 @@ export function buildNfseClient(
     issuer.environment === "producao" ? Ambiente.Producao : Ambiente.ProducaoRestrita;
   const layout = resolveNfseLayout(issuer.environment);
   const certOwner = options?.signingIssuer ?? issuer;
+  const certificateProvider =
+    options?.certificateProvider ??
+    new IssuerCertificateProvider(
+      certOwner.id,
+      options?.internal ? { companyId: certOwner.companyId } : undefined,
+    );
 
   const retryStore =
     options?.retryStore ??
@@ -50,10 +59,7 @@ export function buildNfseClient(
   return new NfseClient({
     layout,
     ambiente,
-    certificado: new IssuerCertificateProvider(
-      certOwner.id,
-      options?.internal ? { companyId: certOwner.companyId } : undefined,
-    ),
+    certificado: certificateProvider,
     emitente: {
       cnpj: issuer.cnpj,
       inscricaoMunicipal: issuer.municipalRegistration ?? "",

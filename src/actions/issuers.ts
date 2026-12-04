@@ -24,6 +24,7 @@ import {
   updateIssuer,
   updateIssuerProxyConfig,
 } from "@/server/dal/issuers";
+import { getProxyCertificateById } from "@/server/dal/proxy-certificates";
 import { db } from "@/server/db";
 import {
   verifyIssuerProxyReadiness,
@@ -33,11 +34,14 @@ import {
 const PROXY_ERROR_MESSAGES: Record<string, string> = {
   "proxy-self-reference": "Um emissor não pode ser procurador de si mesmo.",
   "proxy-issuer-not-found": "Emissor procurador não encontrado nesta empresa.",
-  "proxy-issuer-required": "Selecione o emissor procurador (dono do certificado A1).",
+  "proxy-certificate-not-found": "Certificado procurador não encontrado nesta empresa.",
+  "proxy-certificate-inactive": "O certificado procurador selecionado está inativo.",
+  "proxy-issuer-required": "Selecione o procurador (dono do certificado A1).",
+  "proxy-ambiguous-target": "Selecione apenas um procurador (emissor ou certificado A1).",
   "proxy-chain-not-allowed":
     "Procuração em cadeia não é permitida. Escolha um emissor que possua certificado digital A1 próprio.",
   "issuer-has-delegated-dependents":
-    "Este emissor atua como procurador de outros emissores (MEI). Desvincule os emissores delegados antes de alterar o modo de certificado.",
+    "Este emissor atua como procurador de outros emissores. Desvincule os emissores delegados antes de alterar o modo de certificado.",
   "platform-proxy-not-configured":
     "O modo de procuração institucional da plataforma ainda não está ativo.",
 };
@@ -76,6 +80,19 @@ export async function createIssuerWithAddressAction(input: unknown): Promise<Iss
   }
 
   try {
+    if (
+      issuerParsed.data.certificateMode === "delegated_issuer" &&
+      issuerParsed.data.proxyCertificateId
+    ) {
+      const proxyCert = await getProxyCertificateById(issuerParsed.data.proxyCertificateId);
+      if (!proxyCert) {
+        throw new Error("proxy-certificate-not-found");
+      }
+      if (proxyCert.status !== "active") {
+        throw new Error("proxy-certificate-inactive");
+      }
+    }
+
     const issuer = await db.transaction(async (tx) => {
       const created = await createIssuer(issuerParsed.data, tx);
       await createIssuerAddress(
@@ -196,6 +213,19 @@ export async function updateIssuerProxyConfigAction(
   }
 
   try {
+    if (
+      parsed.data.certificateMode === "delegated_issuer" &&
+      parsed.data.proxyCertificateId
+    ) {
+      const proxyCert = await getProxyCertificateById(parsed.data.proxyCertificateId);
+      if (!proxyCert) {
+        throw new Error("proxy-certificate-not-found");
+      }
+      if (proxyCert.status !== "active") {
+        throw new Error("proxy-certificate-inactive");
+      }
+    }
+
     const updated = await updateIssuerProxyConfig(issuerId, parsed.data);
     if (!updated) {
       return { message: "Emissor não encontrado." };

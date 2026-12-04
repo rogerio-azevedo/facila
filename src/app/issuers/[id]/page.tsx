@@ -10,7 +10,12 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { resolveCertificateExpiryStatus } from "@/lib/certificate-cnpj";
 import { formatCnpj } from "@/lib/format-document";
-import { getEffectiveProxyStatus, isProxyExpiringSoon } from "@/lib/issuer-proxy";
+import {
+  encodeProxyTargetValue,
+  getEffectiveProxyStatus,
+  isProxyExpiringSoon,
+  type ProxyTargetOption,
+} from "@/lib/issuer-proxy";
 import { getPrimaryAddressForIssuer } from "@/server/dal/addresses";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { requireCompanyContext } from "@/server/dal/context";
@@ -22,6 +27,10 @@ import {
   listIssuerOptions,
   listProxyEligibleIssuers,
 } from "@/server/dal/issuers";
+import {
+  getProxyCertificateSummary,
+  listActiveProxyCertificateOptions,
+} from "@/server/dal/proxy-certificates";
 import { getIssuerAnnualAuthorizedRevenue } from "@/server/dal/service-invoices";
 import { can } from "@/server/policies";
 
@@ -60,7 +69,9 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
     profiles,
     bankAccounts,
     proxyEligibleIssuers,
+    activeProxyCertificates,
     linkedProxyIssuer,
+    linkedProxyCertificate,
     delegatedIssuers,
     allIssuerOptions,
     meiAnnualRevenue,
@@ -69,7 +80,11 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
     listIssuerServiceProfiles(id),
     listBankAccountOptions(),
     listProxyEligibleIssuers(id),
+    listActiveProxyCertificateOptions(),
     issuer.proxyIssuerId ? getLinkedProxyIssuerSummary(issuer.proxyIssuerId) : Promise.resolve(null),
+    issuer.proxyCertificateId
+      ? getProxyCertificateSummary(issuer.proxyCertificateId)
+      : Promise.resolve(null),
     listDelegatedIssuersByProxyId(id),
     listIssuerOptions(),
     issuer.taxRegime === "mei"
@@ -77,14 +92,28 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
       : Promise.resolve(null),
   ]);
 
-  const proxyEligibleIssuerOptions = proxyEligibleIssuers.map((item) => ({
-    id: item.id,
-    legalName: item.legalName,
-    tradeName: item.tradeName,
-    cnpj: item.cnpj,
-    certificateExpiresAt: item.certificateExpiresAt?.toISOString() ?? null,
-    certificateExpiryStatus: resolveCertificateExpiryStatus(item.certificateExpiresAt),
-  }));
+  const proxyTargets: ProxyTargetOption[] = [
+    ...proxyEligibleIssuers.map((item) => ({
+      kind: "issuer" as const,
+      id: item.id,
+      value: encodeProxyTargetValue("issuer", item.id),
+      label: item.tradeName || item.legalName,
+      holderType: "cnpj" as const,
+      document: item.cnpj,
+      certificateExpiresAt: item.certificateExpiresAt?.toISOString() ?? null,
+      certificateExpiryStatus: resolveCertificateExpiryStatus(item.certificateExpiresAt),
+    })),
+    ...activeProxyCertificates.map((cert) => ({
+      kind: "certificate" as const,
+      id: cert.id,
+      value: encodeProxyTargetValue("certificate", cert.id),
+      label: cert.label,
+      holderType: cert.holderType,
+      document: cert.holderDocument,
+      certificateExpiresAt: cert.certificateExpiresAt.toISOString(),
+      certificateExpiryStatus: resolveCertificateExpiryStatus(cert.certificateExpiresAt),
+    })),
+  ];
 
   const serializedLinkedProxyIssuer = linkedProxyIssuer
     ? {
@@ -98,6 +127,20 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
         certificateExpiresAt: linkedProxyIssuer.certificateExpiresAt?.toISOString() ?? null,
         certificateExpiryStatus: resolveCertificateExpiryStatus(
           linkedProxyIssuer.certificateExpiresAt,
+        ),
+      }
+    : null;
+
+  const serializedLinkedProxyCertificate = linkedProxyCertificate
+    ? {
+        id: linkedProxyCertificate.id,
+        label: linkedProxyCertificate.label,
+        holderType: linkedProxyCertificate.holderType,
+        holderDocument: linkedProxyCertificate.holderDocument,
+        status: linkedProxyCertificate.status,
+        certificateExpiresAt: linkedProxyCertificate.certificateExpiresAt.toISOString(),
+        certificateExpiryStatus: resolveCertificateExpiryStatus(
+          linkedProxyCertificate.certificateExpiresAt,
         ),
       }
     : null;
@@ -138,6 +181,7 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
           taxRegime: issuer.taxRegime,
           certificateMode: issuer.certificateMode,
           proxyIssuerId: issuer.proxyIssuerId,
+          proxyCertificateId: issuer.proxyCertificateId,
           proxyAuthorizationStatus: issuer.proxyAuthorizationStatus,
           effectiveProxyStatus,
           proxyExpiringSoon,
@@ -162,8 +206,9 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
         }}
         defaultExpirationDateInput={getDefaultProxyExpirationDateInput()}
         canManageCredentials={canManageCredentials}
-        proxyEligibleIssuers={proxyEligibleIssuerOptions}
+        proxyTargets={proxyTargets}
         linkedProxyIssuer={serializedLinkedProxyIssuer}
+        linkedProxyCertificate={serializedLinkedProxyCertificate}
         delegatedIssuers={delegatedIssuers}
       />
 
@@ -206,6 +251,7 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
           environment: issuer.environment,
           certificateMode: issuer.certificateMode,
           proxyIssuerId: issuer.proxyIssuerId ?? "",
+          proxyCertificateId: issuer.proxyCertificateId ?? "",
           defaultBankAccountId: issuer.defaultBankAccountId ?? "",
           status: issuer.status,
           isDefault: issuer.isDefault,

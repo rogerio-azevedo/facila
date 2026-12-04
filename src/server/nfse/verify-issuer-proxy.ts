@@ -4,10 +4,7 @@ import { getPrimaryAddressForIssuer } from "@/server/dal/addresses";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
 import { listIssuerServiceProfiles } from "@/server/dal/issuer-service-profiles";
 import { getIssuerById } from "@/server/dal/issuers";
-import {
-  IssuerCertificateProvider,
-  resolveSigningIssuerForEmission,
-} from "@/server/nfse/certificate-provider";
+import { resolveSigningCertificateForEmission } from "@/server/nfse/certificate-provider";
 import { buildNfseClient } from "@/server/nfse/client";
 import { can } from "@/server/policies";
 import { validateDelegatedIssuerReadiness } from "@/lib/issuer-proxy";
@@ -58,13 +55,12 @@ export async function verifyIssuerProxyReadiness(
 
   const checks: Array<{ label: string; ok: boolean; detail: string }> = [];
 
-  let signingIssuer;
+  let resolvedSigning;
   try {
-    const resolved = await resolveSigningIssuerForEmission(issuer, {
+    resolvedSigning = await resolveSigningCertificateForEmission(issuer, {
       internal: false,
       requireActiveProxy: false,
     });
-    signingIssuer = resolved.signingIssuer;
   } catch (error) {
     return {
       ok: false,
@@ -74,7 +70,7 @@ export async function verifyIssuerProxyReadiness(
       proxyStatusActive: false,
       checks: [
         {
-          label: "Emissor procurador e certificado A1",
+          label: "Procurador e certificado A1",
           ok: false,
           detail: error instanceof Error ? error.message : "Procurador inválido",
         },
@@ -82,11 +78,11 @@ export async function verifyIssuerProxyReadiness(
       message:
         error instanceof Error
           ? error.message
-          : "Não foi possível localizar o certificado do emissor procurador.",
+          : "Não foi possível localizar o certificado do procurador.",
     };
   }
 
-  const proxyDisplayName = signingIssuer.tradeName || signingIssuer.legalName;
+  const proxyDisplayName = resolvedSigning.signerDisplayName;
 
   const readiness = validateDelegatedIssuerReadiness({
     issuer: {
@@ -94,26 +90,46 @@ export async function verifyIssuerProxyReadiness(
       companyId: issuer.companyId,
       certificateMode: issuer.certificateMode,
       proxyIssuerId: issuer.proxyIssuerId,
+      proxyCertificateId: issuer.proxyCertificateId,
       proxyAuthorizationStatus: issuer.proxyAuthorizationStatus,
       proxyAuthorizationExpiresAt: issuer.proxyAuthorizationExpiresAt,
     },
-    proxyIssuer: {
-      id: signingIssuer.id,
-      companyId: signingIssuer.companyId,
-      legalName: proxyDisplayName,
-      status: signingIssuer.status,
-      certificateMode: signingIssuer.certificateMode,
-      certificateFileKey: signingIssuer.certificateFileKey,
-      certificatePasswordCiphertext: signingIssuer.certificatePasswordCiphertext,
-      certificateExpiresAt: signingIssuer.certificateExpiresAt,
-    },
+    proxyIssuer:
+      resolvedSigning.source === "proxy_issuer"
+        ? {
+            id: resolvedSigning.signingIssuer.id,
+            companyId: resolvedSigning.signingIssuer.companyId,
+            legalName: proxyDisplayName,
+            status: resolvedSigning.signingIssuer.status,
+            certificateMode: resolvedSigning.signingIssuer.certificateMode,
+            certificateFileKey: resolvedSigning.signingIssuer.certificateFileKey,
+            certificatePasswordCiphertext:
+              resolvedSigning.signingIssuer.certificatePasswordCiphertext,
+            certificateExpiresAt: resolvedSigning.signingIssuer.certificateExpiresAt,
+          }
+        : null,
+    proxyCertificate:
+      resolvedSigning.source === "proxy_certificate"
+        ? {
+            id: resolvedSigning.proxyCertificate.id,
+            companyId: resolvedSigning.proxyCertificate.companyId,
+            label: resolvedSigning.proxyCertificate.label,
+            holderType: resolvedSigning.proxyCertificate.holderType,
+            holderDocument: resolvedSigning.proxyCertificate.holderDocument,
+            status: resolvedSigning.proxyCertificate.status,
+            certificateFileKey: resolvedSigning.proxyCertificate.certificateFileKey,
+            certificatePasswordCiphertext:
+              resolvedSigning.proxyCertificate.certificatePasswordCiphertext,
+            certificateExpiresAt: resolvedSigning.proxyCertificate.certificateExpiresAt,
+          }
+        : null,
   });
 
   checks.push({
     label: "Status da procuração RFB (serviço 00233)",
     ok: readiness.ok,
     detail: readiness.ok
-      ? `Ativa e vinculada ao procurador ${proxyDisplayName}.`
+      ? `Ativa e vinculada ao procurador ${proxyDisplayName} (${resolvedSigning.signerHolderType === "cpf" ? "e-CPF" : "e-CNPJ"}).`
       : readiness.message,
   });
 
@@ -121,11 +137,11 @@ export async function verifyIssuerProxyReadiness(
   let certExpiresAt: Date | undefined;
   let certLoaded = false;
   try {
-    const cert = await new IssuerCertificateProvider(signingIssuer.id).load();
+    const cert = await resolvedSigning.certificateProvider.load();
     certExpiresAt = cert.expiresOn;
     certLoaded = true;
     checks.push({
-      label: "Certificado A1 do procurador",
+      label: `Certificado A1 do procurador (${resolvedSigning.signerHolderType === "cpf" ? "e-CPF" : "e-CNPJ"})`,
       ok: true,
       detail: `Carregado com sucesso (titular: ${cert.subject}).`,
     });
@@ -140,7 +156,9 @@ export async function verifyIssuerProxyReadiness(
   // Testa handshake mTLS real contra a API do Sistema Nacional NFS-e
   let mtlsConnected = false;
   if (certLoaded) {
-    const client = buildNfseClient(issuer, { signingIssuer });
+    const client = buildNfseClient(issuer, {
+      certificateProvider: resolvedSigning.certificateProvider,
+    });
     try {
       await client.consultarConvenio(issuer.codMunicipioIbge, { useCache: false });
       mtlsConnected = true;
@@ -172,11 +190,11 @@ export async function verifyIssuerProxyReadiness(
   const hasServiceProfile = profiles.length > 0;
 
   checks.push({
-    label: "Endereço principal do emissor MEI",
+    label: "Endereço principal do emissor",
     ok: hasAddress,
     detail: hasAddress
       ? `${address!.city}/${address!.state}`
-      : "Cadastre o endereço principal do MEI antes de emitir.",
+      : "Cadastre o endereço principal do emissor antes de emitir.",
   });
 
   checks.push({
@@ -199,7 +217,7 @@ export async function verifyIssuerProxyReadiness(
     proxyStatusActive: readiness.ok,
     checks,
     message: allOk
-      ? `Tudo pronto! O certificado de ${proxyDisplayName} conectou via mTLS e o emissor MEI está pronto para emitir. (Obs.: a Sefin valida a procuração 00233 na primeira emissão real.)`
+      ? `Tudo pronto! O certificado de ${proxyDisplayName} conectou via mTLS e o emissor está pronto para emitir. (Obs.: a Sefin valida a procuração 00233 na primeira emissão real.)`
       : "Há pendências antes de emitir por procuração. Confira o checklist abaixo.",
   };
 }

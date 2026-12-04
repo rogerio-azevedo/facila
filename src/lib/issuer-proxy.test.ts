@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildMeiProxyWhatsappInstructions,
   computeMeiAnnualLimitUsage,
+  decodeProxyTargetValue,
+  encodeProxyTargetValue,
   enrichDelegatedSefinError,
   getEffectiveProxyStatus,
+  getLinkedProxyCertificateUnavailabilityReason,
   getLinkedProxyUnavailabilityReason,
   isProxyExpiringSoon,
   validateDelegatedIssuerReadiness,
@@ -243,5 +246,79 @@ describe("issuer-proxy", () => {
         certificateExpiryStatus: "valid",
       }),
     ).toBeNull();
+  });
+
+  it("validates delegated emission using an e-CPF proxy certificate", () => {
+    const validAccountantCert = {
+      id: "cert-graciela",
+      companyId: "company-1",
+      label: "Graciela Contadora (e-CPF)",
+      holderType: "cpf" as const,
+      holderDocument: "12345678901",
+      status: "active" as const,
+      certificateFileKey: "certificates/company-1/proxies/cert-graciela/ecpf.pfx.enc",
+      certificatePasswordCiphertext: "iv:tag:ct",
+      certificateExpiresAt: nextYear,
+    };
+
+    const clientIssuer = {
+      id: "pj-cliente",
+      companyId: "company-1",
+      certificateMode: "delegated_issuer" as const,
+      proxyIssuerId: null,
+      proxyCertificateId: "cert-graciela",
+      proxyAuthorizationStatus: "active" as const,
+      proxyAuthorizationExpiresAt: nextYear,
+    };
+
+    expect(
+      validateDelegatedIssuerReadiness({
+        issuer: clientIssuer,
+        proxyCertificate: validAccountantCert,
+        referenceDate: now,
+      }),
+    ).toEqual({ ok: true });
+
+    expect(
+      validateDelegatedIssuerReadiness({
+        issuer: clientIssuer,
+        proxyCertificate: { ...validAccountantCert, status: "inactive" },
+        referenceDate: now,
+      }),
+    ).toMatchObject({ ok: false, code: "proxy-certificate-inactive" });
+
+    expect(
+      validateDelegatedIssuerReadiness({
+        issuer: clientIssuer,
+        proxyCertificate: { ...validAccountantCert, certificateExpiresAt: lastWeek },
+        referenceDate: now,
+      }),
+    ).toMatchObject({ ok: false, code: "proxy-certificate-expired" });
+
+    expect(
+      getLinkedProxyCertificateUnavailabilityReason({
+        status: "inactive",
+        certificateExpiryStatus: "valid",
+      }),
+    ).toBe("está inativo");
+
+    expect(
+      decodeProxyTargetValue(encodeProxyTargetValue("certificate", "cert-graciela")),
+    ).toEqual({ kind: "certificate", id: "cert-graciela" });
+  });
+
+  it("formats WhatsApp proxy instructions for e-CPF accountant and non-MEI PJ", () => {
+    const text = buildMeiProxyWhatsappInstructions({
+      meiLegalName: "Clinica Exemplo LTDA",
+      meiCnpj: "12345678000195",
+      proxyLegalName: "Graciela Contadora",
+      proxyCnpj: "12345678901",
+      proxyHolderType: "cpf",
+      issuerTaxRegime: "simples_nacional",
+    });
+
+    expect(text).toContain("CNPJ da sua empresa");
+    expect(text).toContain("CPF do procurador: *123.456.789-01*");
+    expect(text).toContain("00233");
   });
 });

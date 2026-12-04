@@ -11,15 +11,22 @@ import {
 
 import {
   certificateMatchesIssuerCnpj,
+  extractCertificateIdentityFromPem,
   extractCnpjFromCertificatePem,
   formatCnpjDisplay,
+  formatProxyDocumentDisplay,
 } from "@/lib/certificate-cnpj";
-import { validateDelegatedIssuerReadiness } from "@/lib/issuer-proxy";
+import { validateDelegatedIssuerReadiness, type ProxyHolderType } from "@/lib/issuer-proxy";
 import {
   getIssuerById,
   getIssuerByIdInternal,
   type IssuerDetail,
 } from "@/server/dal/issuers";
+import {
+  getProxyCertificateById,
+  getProxyCertificateByIdInternal,
+  type ProxyCertificateRecord,
+} from "@/server/dal/proxy-certificates";
 import { decryptSecret } from "@/server/security/certificate-crypto";
 import { readEncryptedCertificate } from "@/server/storage/r2-certificates";
 
@@ -29,6 +36,13 @@ type CachedCertificate = {
 };
 
 const cache = new Map<string, CachedCertificate>();
+
+export class CertificateDocumentMismatchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CertificateDocumentMismatchError";
+  }
+}
 
 export class CertificateCnpjMismatchError extends Error {
   readonly expectedCnpj: string;
@@ -109,21 +123,88 @@ export class IssuerCertificateProvider implements CertificateProvider {
   }
 }
 
-export type ResolvedSigningIssuer = {
-  signingIssuer: IssuerDetail;
-  isDelegated: boolean;
-};
+export class ProxyCertificateProvider implements CertificateProvider {
+  constructor(
+    private readonly proxyCertificateId: string,
+    private readonly options?: { companyId?: string },
+  ) {}
+
+  async load(): Promise<A1Certificate> {
+    const certRecord = this.options?.companyId
+      ? await getProxyCertificateByIdInternal(this.options.companyId, this.proxyCertificateId)
+      : await getProxyCertificateById(this.proxyCertificateId);
+
+    if (!certRecord?.certificateFileKey || !certRecord.certificatePasswordCiphertext) {
+      throw new Error("proxy-certificate-not-configured");
+    }
+
+    const cacheKey = `proxy:${this.proxyCertificateId}`;
+    const cached = cache.get(cacheKey);
+    if (
+      cached &&
+      cached.uploadedAt?.getTime() === certRecord.certificateUploadedAt.getTime()
+    ) {
+      return cached.certificate;
+    }
+
+    const encryptedPfx = await readEncryptedCertificate(certRecord.certificateFileKey);
+    const password = decryptSecret(certRecord.certificatePasswordCiphertext);
+    const certificate = parsePfx(encryptedPfx, password);
+
+    cache.set(cacheKey, {
+      uploadedAt: certRecord.certificateUploadedAt,
+      certificate,
+    });
+
+    return certificate;
+  }
+}
+
+export type ResolvedSigningCertificate =
+  | {
+      source: "own_a1";
+      isDelegated: false;
+      signingIssuer: IssuerDetail;
+      certificateProvider: CertificateProvider;
+      signerDisplayName: string;
+      signerDocument: string;
+      signerHolderType: "cnpj";
+      signedByIssuerId: string;
+      signedByProxyCertificateId: null;
+    }
+  | {
+      source: "proxy_issuer";
+      isDelegated: true;
+      signingIssuer: IssuerDetail;
+      certificateProvider: CertificateProvider;
+      signerDisplayName: string;
+      signerDocument: string;
+      signerHolderType: "cnpj";
+      signedByIssuerId: string;
+      signedByProxyCertificateId: null;
+    }
+  | {
+      source: "proxy_certificate";
+      isDelegated: true;
+      proxyCertificate: ProxyCertificateRecord;
+      certificateProvider: CertificateProvider;
+      signerDisplayName: string;
+      signerDocument: string;
+      signerHolderType: ProxyHolderType;
+      signedByIssuerId: null;
+      signedByProxyCertificateId: string;
+    };
 
 /**
- * Resolve qual emissor detém o certificado A1 que será usado no mTLS e assinatura XMLDSig.
- * - `own_a1`: usa o próprio emissor.
- * - `delegated_issuer`: usa o emissor procurador (ex.: matriz ou salão parceiro) após validar
- *   vínculo no mesmo tenant, ausência de cadeia e status/vigência da procuração RFB.
+ * Resolve qual certificado A1 será usado no mTLS e na assinatura XMLDSig da DPS:
+ * - `own_a1`: usa o certificado e-CNPJ do próprio emissor.
+ * - `delegated_issuer` + `proxyIssuerId`: usa o certificado e-CNPJ de outro emissor da empresa.
+ * - `delegated_issuer` + `proxyCertificateId`: usa o certificado de procurador (e-CPF ou e-CNPJ A1).
  */
-export async function resolveSigningIssuerForEmission(
+export async function resolveSigningCertificateForEmission(
   issuer: IssuerDetail,
   options?: { internal?: boolean; requireActiveProxy?: boolean },
-): Promise<ResolvedSigningIssuer> {
+): Promise<ResolvedSigningCertificate> {
   if (issuer.certificateMode === "own_a1") {
     if (!issuer.certificateFileKey || !issuer.certificatePasswordCiphertext) {
       throw new Error("certificate-not-configured");
@@ -134,10 +215,87 @@ export async function resolveSigningIssuerForEmission(
       );
     }
 
-    return { signingIssuer: issuer, isDelegated: false };
+    return {
+      source: "own_a1",
+      isDelegated: false,
+      signingIssuer: issuer,
+      certificateProvider: new IssuerCertificateProvider(
+        issuer.id,
+        options?.internal ? { companyId: issuer.companyId } : undefined,
+      ),
+      signerDisplayName: issuer.tradeName || issuer.legalName,
+      signerDocument: issuer.cnpj,
+      signerHolderType: "cnpj",
+      signedByIssuerId: issuer.id,
+      signedByProxyCertificateId: null,
+    };
   }
 
   if (issuer.certificateMode === "delegated_issuer") {
+    if (issuer.proxyCertificateId) {
+      const proxyCert = options?.internal
+        ? await getProxyCertificateByIdInternal(issuer.companyId, issuer.proxyCertificateId)
+        : await getProxyCertificateById(issuer.proxyCertificateId);
+
+      if (options?.requireActiveProxy !== false) {
+        const check = validateDelegatedIssuerReadiness({
+          issuer: {
+            id: issuer.id,
+            companyId: issuer.companyId,
+            certificateMode: issuer.certificateMode,
+            proxyIssuerId: issuer.proxyIssuerId,
+            proxyCertificateId: issuer.proxyCertificateId,
+            proxyAuthorizationStatus: issuer.proxyAuthorizationStatus,
+            proxyAuthorizationExpiresAt: issuer.proxyAuthorizationExpiresAt,
+          },
+          proxyCertificate: proxyCert
+            ? {
+                id: proxyCert.id,
+                companyId: proxyCert.companyId,
+                label: proxyCert.label,
+                holderType: proxyCert.holderType,
+                holderDocument: proxyCert.holderDocument,
+                status: proxyCert.status,
+                certificateFileKey: proxyCert.certificateFileKey,
+                certificatePasswordCiphertext: proxyCert.certificatePasswordCiphertext,
+                certificateExpiresAt: proxyCert.certificateExpiresAt,
+              }
+            : null,
+        });
+
+        if (!check.ok) {
+          throw new Error(check.message);
+        }
+      } else {
+        if (!proxyCert) {
+          throw new Error("Certificado do procurador não encontrado.");
+        }
+        if (proxyCert.status !== "active") {
+          throw new Error(`O certificado procurador "${proxyCert.label}" está inativo.`);
+        }
+        if (!proxyCert.certificateFileKey || !proxyCert.certificatePasswordCiphertext) {
+          throw new Error(
+            `Configure o arquivo .pfx do certificado procurador "${proxyCert.label}".`,
+          );
+        }
+      }
+
+      return {
+        source: "proxy_certificate",
+        isDelegated: true,
+        proxyCertificate: proxyCert!,
+        certificateProvider: new ProxyCertificateProvider(
+          proxyCert!.id,
+          options?.internal ? { companyId: proxyCert!.companyId } : undefined,
+        ),
+        signerDisplayName: proxyCert!.label,
+        signerDocument: proxyCert!.holderDocument,
+        signerHolderType: proxyCert!.holderType,
+        signedByIssuerId: null,
+        signedByProxyCertificateId: proxyCert!.id,
+      };
+    }
+
     const proxyIssuer = issuer.proxyIssuerId
       ? options?.internal
         ? await getIssuerByIdInternal(issuer.companyId, issuer.proxyIssuerId)
@@ -151,6 +309,7 @@ export async function resolveSigningIssuerForEmission(
           companyId: issuer.companyId,
           certificateMode: issuer.certificateMode,
           proxyIssuerId: issuer.proxyIssuerId,
+          proxyCertificateId: issuer.proxyCertificateId,
           proxyAuthorizationStatus: issuer.proxyAuthorizationStatus,
           proxyAuthorizationExpiresAt: issuer.proxyAuthorizationExpiresAt,
         },
@@ -187,7 +346,20 @@ export async function resolveSigningIssuerForEmission(
       }
     }
 
-    return { signingIssuer: proxyIssuer!, isDelegated: true };
+    return {
+      source: "proxy_issuer",
+      isDelegated: true,
+      signingIssuer: proxyIssuer!,
+      certificateProvider: new IssuerCertificateProvider(
+        proxyIssuer!.id,
+        options?.internal ? { companyId: proxyIssuer!.companyId } : undefined,
+      ),
+      signerDisplayName: proxyIssuer!.tradeName || proxyIssuer!.legalName,
+      signerDocument: proxyIssuer!.cnpj,
+      signerHolderType: "cnpj",
+      signedByIssuerId: proxyIssuer!.id,
+      signedByProxyCertificateId: null,
+    };
   }
 
   throw new Error("O modo de procuração institucional da plataforma ainda não está ativo.");
@@ -195,6 +367,10 @@ export async function resolveSigningIssuerForEmission(
 
 export function invalidateIssuerCertificateCache(issuerId: string) {
   cache.delete(issuerId);
+}
+
+export function invalidateProxyCertificateCache(proxyCertificateId: string) {
+  cache.delete(`proxy:${proxyCertificateId}`);
 }
 
 export async function parseIssuerCertificate(
@@ -251,5 +427,43 @@ export async function validateCertificatePasswordFromUpload(
     expiresAt: parsed.expiresOn,
     subjectCn: parsed.subject,
     cnpj: extracted.cnpj,
+  };
+}
+
+export async function validateProxyCertificateFromUpload(
+  pfxBuffer: Buffer,
+  password: string,
+  options?: { expectedDocument?: string; expectedHolderType?: ProxyHolderType },
+): Promise<{
+  expiresAt: Date;
+  subjectCn: string;
+  holderType: ProxyHolderType;
+  document: string;
+  holderName: string;
+}> {
+  const parsed = parsePfx(pfxBuffer, password);
+  assertCertificateMatchesPrivateKey(parsed);
+
+  const identity = extractCertificateIdentityFromPem(parsed.certPem, parsed.subject);
+
+  if (!identity.holderType || !identity.document) {
+    throw new CertificateDocumentMismatchError(
+      "Não foi possível identificar o CPF ou CNPJ no certificado. Envie um certificado digital ICP-Brasil A1 (e-CPF ou e-CNPJ).",
+    );
+  }
+
+  if (options?.expectedDocument && identity.document !== options.expectedDocument) {
+    const expectedType = options.expectedHolderType ?? identity.holderType;
+    throw new CertificateDocumentMismatchError(
+      `O documento do certificado (${formatProxyDocumentDisplay(identity.holderType, identity.document)}) não corresponde ao procurador cadastrado (${formatProxyDocumentDisplay(expectedType, options.expectedDocument)}).`,
+    );
+  }
+
+  return {
+    expiresAt: parsed.expiresOn,
+    subjectCn: parsed.subject,
+    holderType: identity.holderType,
+    document: identity.document,
+    holderName: identity.holderName || parsed.subject,
   };
 }
