@@ -589,3 +589,12 @@ export async function listIssuersExpiringCertificates(
       ),
     );
 }
+
+export async function countIssuersForCompanyInternal(companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(issuers)
+    .where(eq(issuers.companyId, companyId));
+
+  return Number(row?.total ?? 0);
+}

@@ -646,3 +646,10 @@ export async function deleteSyntheticAccessoryTransactionsForCompany(
 
   return deleted.reduce((sum, row) => sum + Number(row.amount), 0);
 }
+
+export async function deleteAllBankTransactionsForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx.delete(bankTransactions).where(eq(bankTransactions.companyId, companyId));
+}

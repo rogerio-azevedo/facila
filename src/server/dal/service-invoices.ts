@@ -5,7 +5,11 @@ import { and, count, desc, eq, inArray } from "drizzle-orm";
 import type { ServiceInvoiceListQuery } from "@/schemas/service-invoices";
 import { db, type DbTransaction } from "@/server/db";
 import { serviceInvoices } from "@/server/db/schema";
-import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import {
+  ForbiddenError,
+  requireCompanyContext,
+  requirePlatformContext,
+} from "@/server/dal/context";
 import { can } from "@/server/policies";
 
 export type ServiceInvoiceRecord = typeof serviceInvoices.$inferSelect;
@@ -259,4 +263,37 @@ export function parsePersistFailedReason(reason: string | null | undefined) {
   } catch {
     return null;
   }
+}
+
+export async function countServiceInvoicesByCompany(): Promise<Map<string, number>> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const rows = await db
+    .select({
+      companyId: serviceInvoices.companyId,
+      total: count(),
+    })
+    .from(serviceInvoices)
+    .groupBy(serviceInvoices.companyId);
+
+  return new Map(rows.map((row) => [row.companyId, Number(row.total)]));
+}
+
+export async function countServiceInvoicesForCompanyInternal(companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(serviceInvoices)
+    .where(eq(serviceInvoices.companyId, companyId));
+
+  return Number(row?.total ?? 0);
+}
+
+export async function deleteAllServiceInvoicesForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx.delete(serviceInvoices).where(eq(serviceInvoices.companyId, companyId));
 }

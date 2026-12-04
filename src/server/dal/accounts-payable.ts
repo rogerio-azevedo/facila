@@ -559,3 +559,19 @@ export async function clearAccountPayableAttachmentMeta(
 
   return row ?? null;
 }
+
+export async function countAccountsPayableForCompanyInternal(companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(accountsPayable)
+    .where(eq(accountsPayable.companyId, companyId));
+
+  return Number(row?.total ?? 0);
+}
+
+export async function deleteAllAccountsPayableForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx.delete(accountsPayable).where(eq(accountsPayable.companyId, companyId));
+}

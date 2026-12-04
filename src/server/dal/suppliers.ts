@@ -263,3 +263,19 @@ export async function archiveSupplier(
 
   return updated ?? null;
 }
+
+export async function countSuppliersForCompanyInternal(companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(suppliers)
+    .where(eq(suppliers.companyId, companyId));
+
+  return Number(row?.total ?? 0);
+}
+
+export async function deleteAllSuppliersForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx.delete(suppliers).where(eq(suppliers.companyId, companyId));
+}

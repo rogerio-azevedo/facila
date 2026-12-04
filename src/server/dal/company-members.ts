@@ -3,8 +3,10 @@ import "server-only";
 import { and, count, eq } from "drizzle-orm";
 
 import type { CompanyMemberInput } from "@/schemas/company-members";
+import { ForbiddenError, requirePlatformContext } from "@/server/dal/context";
 import { db, type DbTransaction } from "@/server/db";
 import { companyMembers, users } from "@/server/db/schema";
+import { can } from "@/server/policies";
 
 function dbOrTx(tx?: DbTransaction) {
   return tx ?? db;
@@ -108,4 +110,30 @@ export async function deleteMember(id: string, tx?: DbTransaction) {
     .returning();
 
   return deleted;
+}
+
+export async function countMembersByCompany(): Promise<Map<string, number>> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const rows = await db
+    .select({
+      companyId: companyMembers.companyId,
+      total: count(),
+    })
+    .from(companyMembers)
+    .groupBy(companyMembers.companyId);
+
+  return new Map(rows.map((row) => [row.companyId, Number(row.total)]));
+}
+
+export async function countMembersForCompanyInternal(companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(companyMembers)
+    .where(eq(companyMembers.companyId, companyId));
+
+  return Number(row?.total ?? 0);
 }

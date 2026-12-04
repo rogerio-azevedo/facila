@@ -5,7 +5,11 @@ import { and, count, desc, eq, exists, ilike, inArray, or } from "drizzle-orm";
 import type { ClientInput, ClientListQuery } from "@/schemas/clients";
 import { db, type DbTransaction } from "@/server/db";
 import { clients, contracts } from "@/server/db/schema";
-import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import {
+  ForbiddenError,
+  requireCompanyContext,
+  requirePlatformContext,
+} from "@/server/dal/context";
 import { can } from "@/server/policies";
 
 export type ClientListItem = {
@@ -325,4 +329,30 @@ export function isDuplicateClientDocumentError(error: unknown): boolean {
       "code" in error &&
       (error as { code: string }).code === "23505")
   );
+}
+
+export async function countClientsByCompany(): Promise<Map<string, number>> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const rows = await db
+    .select({
+      companyId: clients.companyId,
+      total: count(),
+    })
+    .from(clients)
+    .groupBy(clients.companyId);
+
+  return new Map(rows.map((row) => [row.companyId, Number(row.total)]));
+}
+
+export async function countClientsForCompanyInternal(companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(clients)
+    .where(eq(clients.companyId, companyId));
+
+  return Number(row?.total ?? 0);
 }

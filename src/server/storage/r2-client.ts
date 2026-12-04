@@ -1,6 +1,10 @@
 import "server-only";
 
-import { S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
+  S3Client,
+} from "@aws-sdk/client-s3";
 
 let r2Client: S3Client | null = null;
 
@@ -93,4 +97,52 @@ export function getR2Client(): S3Client {
   });
 
   return r2Client;
+}
+
+/**
+ * Remove todos os objetos armazenados no R2 sob os prefixos de uma empresa.
+ * Deve ser chamado apenas após a remoção da empresa no banco (best-effort).
+ */
+export async function deleteCompanyR2Objects(companyId: string): Promise<void> {
+  if (!isR2Configured() || !companyId) {
+    return;
+  }
+
+  const bucket = getR2Bucket();
+  const client = getR2Client();
+  const prefixes = Object.values(R2_PREFIX).map((prefix) => `${prefix}/${companyId}/`);
+
+  await Promise.all(
+    prefixes.map(async (prefix) => {
+      let continuationToken: string | undefined;
+
+      do {
+        const listed = await client.send(
+          new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: prefix,
+            ContinuationToken: continuationToken,
+          }),
+        );
+
+        const keys = (listed.Contents ?? [])
+          .map((item) => item.Key)
+          .filter((key): key is string => Boolean(key));
+
+        if (keys.length > 0) {
+          await client.send(
+            new DeleteObjectsCommand({
+              Bucket: bucket,
+              Delete: {
+                Objects: keys.map((Key) => ({ Key })),
+                Quiet: true,
+              },
+            }),
+          );
+        }
+
+        continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+      } while (continuationToken);
+    }),
+  );
 }

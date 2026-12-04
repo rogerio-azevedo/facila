@@ -5,11 +5,12 @@ import {
   CheckIcon,
   CopyIcon,
   ShieldCheckIcon,
+  Trash2Icon,
   UserIcon,
   UserPenIcon,
-  UsersIcon,
 } from "lucide-react";
 
+import { revokeCompanyInvitationAction } from "@/actions/company-invitations";
 import { getCompanyMembersAndInvitationsAction } from "@/actions/company-members";
 import { EditUserDialog } from "@/components/team/edit-user-dialog";
 import { InviteModal } from "@/components/team/invite-modal";
@@ -21,7 +22,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   Table,
@@ -35,16 +35,35 @@ import type { CompanyInvitationRecord } from "@/server/dal/company-invitations";
 import type { CompanyMemberWithUser } from "@/server/dal/company-members";
 
 type CompanyMembersDialogProps = {
-  companyId: string;
-  companyName: string;
+  company: {
+    id: string;
+    name: string;
+  } | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onChanged?: () => void;
 };
 
-export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersDialogProps) {
-  const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [members, setMembers] = useState<CompanyMemberWithUser[]>([]);
-  const [invitations, setInvitations] = useState<CompanyInvitationRecord[]>([]);
+type LoadedMembersState = {
+  key: string | null;
+  members: CompanyMemberWithUser[];
+  invitations: CompanyInvitationRecord[];
+};
+
+export function CompanyMembersDialog({
+  company,
+  open,
+  onOpenChange,
+  onChanged,
+}: CompanyMembersDialogProps) {
+  const [reloadTick, setReloadTick] = useState(0);
+  const [loaded, setLoaded] = useState<LoadedMembersState>({
+    key: null,
+    members: [],
+    invitations: [],
+  });
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
   const [editingUser, setEditingUser] = useState<{
     id: string;
     name: string | null;
@@ -52,24 +71,41 @@ export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersD
   } | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
 
-  async function loadData() {
-    setLoading(true);
-    try {
-      const data = await getCompanyMembersAndInvitationsAction(companyId);
-      setMembers(data.members);
-      setInvitations(data.invitations);
-    } catch {
-      // Ignorar
-    } finally {
-      setLoading(false);
-    }
-  }
+  const companyId = company?.id ?? null;
+  const requestKey = open && companyId ? `${companyId}:${reloadTick}` : null;
 
   useEffect(() => {
-    if (open) {
-      loadData();
-    }
-  }, [open, companyId]);
+    if (!requestKey || !companyId) return;
+
+    let cancelled = false;
+
+    getCompanyMembersAndInvitationsAction(companyId)
+      .then((data) => {
+        if (cancelled) return;
+        setLoaded({
+          key: requestKey,
+          members: data.members,
+          invitations: data.invitations,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoaded({ key: requestKey, members: [], invitations: [] });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [requestKey, companyId]);
+
+  const loading = Boolean(requestKey) && loaded.key !== requestKey;
+  const members = loading ? [] : loaded.members;
+  const invitations = loading ? [] : loaded.invitations;
+
+  function triggerReload() {
+    setReloadTick((tick) => tick + 1);
+  }
 
   async function handleCopy(token: string) {
     const fullUrl = `${window.location.origin}/invite/${token}`;
@@ -82,30 +118,43 @@ export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersD
     }
   }
 
+  async function handleRevokeInvite(invitationId: string) {
+    setRevokingId(invitationId);
+    try {
+      const res = await revokeCompanyInvitationAction({ invitationId });
+      if (res.success) {
+        triggerReload();
+        onChanged?.();
+      }
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
+  if (!company) return null;
+
   const pendingInvites = invitations.filter(
     (inv) => !inv.acceptedAt && !inv.revokedAt && new Date() <= new Date(inv.expiresAt),
   );
 
   return (
     <>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-1.5">
-            <UsersIcon className="h-4 w-4" />
-            Usuários
-          </Button>
-        </DialogTrigger>
+      <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+          <DialogHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pr-6">
             <div>
               <DialogTitle>Usuários e Acessos</DialogTitle>
-              <DialogDescription>{companyName}</DialogDescription>
+              <DialogDescription>{company.name}</DialogDescription>
             </div>
             <InviteModal
-              companyId={companyId}
-              companyName={companyName}
+              companyId={company.id}
+              companyName={company.name}
               triggerText="Novo convite"
               triggerSize="sm"
+              onSuccess={() => {
+                triggerReload();
+                onChanged?.();
+              }}
             />
           </DialogHeader>
 
@@ -142,7 +191,7 @@ export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersD
                             <TableCell>
                               <div className="flex items-center gap-2.5">
                                 <Avatar className="h-7 w-7">
-                                  {member.userImage && <AvatarImage src={member.userImage} />}
+                                  {member.userImage ? <AvatarImage src={member.userImage} /> : null}
                                   <AvatarFallback className="text-[10px] bg-muted">
                                     {(member.userName || member.userEmail).slice(0, 2).toUpperCase()}
                                   </AvatarFallback>
@@ -201,7 +250,7 @@ export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersD
                 </div>
               </div>
 
-              {pendingInvites.length > 0 && (
+              {pendingInvites.length > 0 ? (
                 <div>
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                     Convites / Links de Primeiro Acesso Pendentes ({pendingInvites.length})
@@ -212,7 +261,7 @@ export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersD
                         <TableRow>
                           <TableHead>E-mail</TableHead>
                           <TableHead>Papel</TableHead>
-                          <TableHead className="text-right">Ação</TableHead>
+                          <TableHead className="text-right">Ações</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -223,24 +272,36 @@ export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersD
                               {inv.role === "admin" ? "Admin" : "Membro"}
                             </TableCell>
                             <TableCell className="text-right">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-7 text-xs gap-1"
-                                onClick={() => handleCopy(inv.token)}
-                              >
-                                {copiedToken === inv.token ? (
-                                  <>
-                                    <CheckIcon className="h-3.5 w-3.5 text-primary" />
-                                    Copiado
-                                  </>
-                                ) : (
-                                  <>
-                                    <CopyIcon className="h-3.5 w-3.5" />
-                                    Copiar link
-                                  </>
-                                )}
-                              </Button>
+                              <div className="inline-flex items-center gap-1.5">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 text-xs gap-1"
+                                  onClick={() => handleCopy(inv.token)}
+                                >
+                                  {copiedToken === inv.token ? (
+                                    <>
+                                      <CheckIcon className="h-3.5 w-3.5 text-primary" />
+                                      Copiado
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CopyIcon className="h-3.5 w-3.5" />
+                                      Copiar link
+                                    </>
+                                  )}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  title="Revogar convite"
+                                  aria-label="Revogar convite"
+                                  disabled={revokingId === inv.id}
+                                  onClick={() => handleRevokeInvite(inv.id)}
+                                >
+                                  <Trash2Icon className="size-3.5 text-destructive" />
+                                </Button>
+                              </div>
                             </TableCell>
                           </TableRow>
                         ))}
@@ -248,7 +309,7 @@ export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersD
                     </Table>
                   </div>
                 </div>
-              )}
+              ) : null}
             </div>
           )}
         </DialogContent>
@@ -258,7 +319,10 @@ export function CompanyMembersDialog({ companyId, companyName }: CompanyMembersD
         user={editingUser}
         open={isEditDialogOpen}
         onOpenChange={setIsEditDialogOpen}
-        onSuccess={loadData}
+        onSuccess={() => {
+          triggerReload();
+          onChanged?.();
+        }}
       />
     </>
   );

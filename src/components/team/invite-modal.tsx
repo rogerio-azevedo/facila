@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckIcon, CopyIcon, LinkIcon, UserPlusIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, UserPlusIcon } from "lucide-react";
 
 import { createCompanyInvitationAction } from "@/actions/company-invitations";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,10 @@ type InviteModalProps = {
   triggerText?: string;
   triggerVariant?: "default" | "outline" | "secondary";
   triggerSize?: "default" | "sm" | "lg";
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  showTrigger?: boolean;
+  onSuccess?: () => void;
 };
 
 export function InviteModal({
@@ -37,8 +41,14 @@ export function InviteModal({
   triggerText = "Convidar usuário",
   triggerVariant = "default",
   triggerSize = "default",
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  showTrigger = true,
+  onSuccess,
 }: InviteModalProps) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
   const [pending, setPending] = useState(false);
@@ -75,6 +85,7 @@ export function InviteModal({
       if (result.inviteUrl) {
         const fullUrl = `${window.location.origin}${result.inviteUrl}`;
         setGeneratedUrl(fullUrl);
+        onSuccess?.();
       }
     } catch {
       setError("Erro ao gerar link de convite. Tente novamente.");
@@ -102,12 +113,14 @@ export function InviteModal({
         if (!next) resetForm();
       }}
     >
-      <DialogTrigger asChild>
-        <Button variant={triggerVariant} size={triggerSize} className="gap-2">
-          <UserPlusIcon className="h-4 w-4" />
-          {triggerText}
-        </Button>
-      </DialogTrigger>
+      {showTrigger ? (
+        <DialogTrigger asChild>
+          <Button variant={triggerVariant} size={triggerSize} className="gap-2">
+            <UserPlusIcon className="h-4 w-4" />
+            {triggerText}
+          </Button>
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Convidar para a empresa</DialogTitle>

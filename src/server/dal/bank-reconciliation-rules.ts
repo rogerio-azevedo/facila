@@ -127,3 +127,12 @@ export async function deleteBankReconciliationRule(
 
   return deleted.length > 0;
 }
+
+export async function deleteAllBankReconciliationRulesForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx
+    .delete(bankReconciliationRules)
+    .where(eq(bankReconciliationRules.companyId, companyId));
+}

@@ -6,7 +6,11 @@ import type { BillingCycle } from "@/lib/billing";
 import type { ContractInput, ContractListQuery } from "@/schemas/contracts";
 import { db, type DbTransaction } from "@/server/db";
 import { contracts } from "@/server/db/schema";
-import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import {
+  ForbiddenError,
+  requireCompanyContext,
+  requirePlatformContext,
+} from "@/server/dal/context";
 import { getClientById } from "@/server/dal/clients";
 import { can } from "@/server/policies";
 
@@ -549,4 +553,37 @@ export async function clearContractFileMeta(
     .returning();
 
   return row ?? null;
+}
+
+export async function countContractsByCompany(): Promise<Map<string, number>> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const rows = await db
+    .select({
+      companyId: contracts.companyId,
+      total: count(),
+    })
+    .from(contracts)
+    .groupBy(contracts.companyId);
+
+  return new Map(rows.map((row) => [row.companyId, Number(row.total)]));
+}
+
+export async function countContractsForCompanyInternal(companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(contracts)
+    .where(eq(contracts.companyId, companyId));
+
+  return Number(row?.total ?? 0);
+}
+
+export async function deleteAllContractsForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx.delete(contracts).where(eq(contracts.companyId, companyId));
 }

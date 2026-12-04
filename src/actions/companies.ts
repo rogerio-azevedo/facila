@@ -8,46 +8,119 @@ import { z } from "zod";
 import {
   actAsCompanySchema,
   companyProfileSchema,
-  createCompanySchema,
+  deleteCompanySchema,
+  platformCreateCompanySchema,
+  platformUpdateCompanySchema,
   type CompanyProfileFormState,
+  type PlatformCompanyActionState,
 } from "@/schemas/companies";
 import { userSchema } from "@/schemas/users";
 import { updateSession } from "@/server/auth";
-import { addMember, getMembership } from "@/server/dal/company-members";
+import {
+  countAccountsPayableForCompanyInternal,
+  deleteAllAccountsPayableForCompanyInternal,
+} from "@/server/dal/accounts-payable";
+import {
+  countAccountsReceivableForCompanyInternal,
+  deleteAllAccountsReceivableForCompanyInternal,
+} from "@/server/dal/accounts-receivable";
+import { countBankAccountsForCompanyInternal } from "@/server/dal/bank-accounts";
+import { deleteAllBankReconciliationRulesForCompanyInternal } from "@/server/dal/bank-reconciliation-rules";
+import { deleteAllBankTransactionsForCompanyInternal } from "@/server/dal/bank-transactions";
+import { deleteAllBillingRunItemsForCompanyInternal } from "@/server/dal/billing-run-items";
+import { countClientsForCompanyInternal } from "@/server/dal/clients";
 import {
   createCompany,
+  deleteCompanyByPlatform,
+  findCompanyBySlug,
   getCompanyById,
+  isDuplicateCompanySlugError,
   updateActiveCompanyProfile,
+  updateCompanyByPlatform,
 } from "@/server/dal/companies";
-import { createInvitation } from "@/server/dal/company-invitations";
+import { deleteCompanyFinanceSettingsForCompanyInternal } from "@/server/dal/company-finance-settings";
+import {
+  countPendingInvitationsForCompanyInternal,
+  createInvitation,
+} from "@/server/dal/company-invitations";
+import {
+  addMember,
+  countMembersForCompanyInternal,
+  getMembership,
+} from "@/server/dal/company-members";
 import {
   ForbiddenError,
   requireAuthContext,
   requirePlatformContext,
 } from "@/server/dal/context";
+import {
+  countContractsForCompanyInternal,
+  deleteAllContractsForCompanyInternal,
+} from "@/server/dal/contracts";
+import { countIssuersForCompanyInternal } from "@/server/dal/issuers";
+import {
+  countServiceInvoicesForCompanyInternal,
+  deleteAllServiceInvoicesForCompanyInternal,
+} from "@/server/dal/service-invoices";
+import {
+  countSuppliersForCompanyInternal,
+  deleteAllSuppliersForCompanyInternal,
+} from "@/server/dal/suppliers";
 import { createUser, findUserByEmail, isSuperAdminEmail } from "@/server/dal/users";
 import { db } from "@/server/db";
 import { seedChartOfAccountsForCompany } from "@/server/finance/seed-chart-of-accounts";
 import { can } from "@/server/policies";
+import { deleteCompanyR2Objects } from "@/server/storage/r2-client";
 
-export async function createCompanyAction(input: unknown) {
+export type CompanyDeletionSummary = {
+  members: number;
+  pendingInvitations: number;
+  clients: number;
+  contracts: number;
+  accountsReceivable: number;
+  accountsPayable: number;
+  serviceInvoices: number;
+  issuers: number;
+  bankAccounts: number;
+  suppliers: number;
+};
+
+export type CompanyDeletionSummaryResult =
+  | { success: true; summary: CompanyDeletionSummary }
+  | { success: false; error: string };
+
+export async function createCompanyAction(input: unknown): Promise<PlatformCompanyActionState> {
   const ctx = await requirePlatformContext();
   if (!can(ctx, "platform:companies")) {
     throw new ForbiddenError();
   }
 
-  const payload = input as {
+  const payload = (input ?? {}) as {
     name?: unknown;
+    legalName?: unknown;
+    document?: unknown;
+    email?: unknown;
+    phone?: unknown;
+    logoUrl?: unknown;
     adminName?: unknown;
     adminEmail?: unknown;
     adminPassword?: unknown;
   };
 
-  const companyParsed = createCompanySchema.safeParse({ name: payload.name });
+  const companyParsed = platformCreateCompanySchema.safeParse({
+    name: payload.name,
+    legalName: payload.legalName,
+    document: payload.document,
+    email: payload.email,
+    phone: payload.phone,
+    logoUrl: payload.logoUrl,
+  });
+
   const rawPassword = typeof payload.adminPassword === "string" ? payload.adminPassword.trim() : "";
   const hasPassword = rawPassword.length > 0;
 
   let inviteUrl: string | undefined;
+  let companyId: string | undefined;
 
   if (hasPassword) {
     const adminParsed = userSchema.safeParse({
@@ -66,7 +139,7 @@ export async function createCompanyAction(input: unknown) {
             adminPassword: adminParsed.error.flatten().fieldErrors.password,
           };
 
-      return { error: { ...companyErrors, ...adminErrors } };
+      return { errors: { ...companyErrors, ...adminErrors } };
     }
 
     await db.transaction(async (tx) => {
@@ -83,6 +156,7 @@ export async function createCompanyAction(input: unknown) {
       }
 
       const company = await createCompany(companyParsed.data, tx);
+      companyId = company.id;
       await seedChartOfAccountsForCompany(company.id, tx);
       const existingMembership = await getMembership(user.id, company.id, tx);
 
@@ -101,13 +175,15 @@ export async function createCompanyAction(input: unknown) {
     // Modo convite de primeiro acesso (sem senha pré-definida)
     const emailParsed = z
       .string()
+      .trim()
       .email({ message: "E-mail inválido" })
       .safeParse(payload.adminEmail);
 
     if (!companyParsed.success || !emailParsed.success) {
+      const companyErrors = companyParsed.success ? {} : companyParsed.error.flatten().fieldErrors;
       return {
-        error: {
-          name: companyParsed.success ? undefined : companyParsed.error.flatten().fieldErrors.name,
+        errors: {
+          ...companyErrors,
           adminEmail: emailParsed.success ? undefined : ["E-mail inválido"],
         },
       };
@@ -115,6 +191,7 @@ export async function createCompanyAction(input: unknown) {
 
     await db.transaction(async (tx) => {
       const company = await createCompany(companyParsed.data, tx);
+      companyId = company.id;
       await seedChartOfAccountsForCompany(company.id, tx);
       const token = crypto.randomBytes(24).toString("hex");
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -136,7 +213,7 @@ export async function createCompanyAction(input: unknown) {
   }
 
   revalidatePath("/platform/companies");
-  return { success: true, inviteUrl };
+  return { success: true, companyId, inviteUrl };
 }
 
 export async function createCompanyFormAction(
@@ -150,11 +227,176 @@ export async function createCompanyFormAction(
     adminPassword: formData.get("adminPassword"),
   });
 
-  if ("error" in result && result.error) {
+  if (result.errors) {
     return { error: "Dados inválidos. Verifique os campos preenchidos." };
   }
 
   return { success: true, inviteUrl: result.inviteUrl };
+}
+
+export async function updateCompanyByPlatformAction(
+  companyId: string,
+  input: unknown,
+): Promise<PlatformCompanyActionState> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const idParsed = z.uuid().safeParse(companyId);
+  if (!idParsed.success) {
+    return { errors: { form: ["Empresa inválida."] } };
+  }
+
+  const parsed = platformUpdateCompanySchema.safeParse(input);
+  if (!parsed.success) {
+    return { errors: parsed.error.flatten().fieldErrors };
+  }
+
+  const existing = await getCompanyById(idParsed.data);
+  if (!existing) {
+    return { errors: { form: ["Empresa não encontrada."] } };
+  }
+
+  if (parsed.data.slug !== existing.slug) {
+    const slugOwner = await findCompanyBySlug(parsed.data.slug);
+    if (slugOwner && slugOwner.id !== existing.id) {
+      return {
+        errors: {
+          slug: ["Este slug já está em uso por outra empresa."],
+        },
+      };
+    }
+  }
+
+  try {
+    const updated = await updateCompanyByPlatform(idParsed.data, parsed.data);
+    if (!updated) {
+      return { errors: { form: ["Empresa não encontrada."] } };
+    }
+  } catch (error) {
+    if (isDuplicateCompanySlugError(error)) {
+      return {
+        errors: {
+          slug: ["Este slug já está em uso por outra empresa."],
+        },
+      };
+    }
+    throw error;
+  }
+
+  revalidatePath("/platform/companies");
+  revalidatePath("/dashboard");
+  return { success: true, companyId: idParsed.data };
+}
+
+export async function getCompanyDeletionSummaryAction(
+  companyId: string,
+): Promise<CompanyDeletionSummaryResult> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const idParsed = z.uuid().safeParse(companyId);
+  if (!idParsed.success) {
+    return { success: false, error: "Empresa inválida." };
+  }
+
+  const company = await getCompanyById(idParsed.data);
+  if (!company) {
+    return { success: false, error: "Empresa não encontrada." };
+  }
+
+  const [
+    members,
+    pendingInvitations,
+    clients,
+    contracts,
+    accountsReceivable,
+    accountsPayable,
+    serviceInvoices,
+    issuers,
+    bankAccounts,
+    suppliers,
+  ] = await Promise.all([
+    countMembersForCompanyInternal(company.id),
+    countPendingInvitationsForCompanyInternal(company.id),
+    countClientsForCompanyInternal(company.id),
+    countContractsForCompanyInternal(company.id),
+    countAccountsReceivableForCompanyInternal(company.id),
+    countAccountsPayableForCompanyInternal(company.id),
+    countServiceInvoicesForCompanyInternal(company.id),
+    countIssuersForCompanyInternal(company.id),
+    countBankAccountsForCompanyInternal(company.id),
+    countSuppliersForCompanyInternal(company.id),
+  ]);
+
+  return {
+    success: true,
+    summary: {
+      members,
+      pendingInvitations,
+      clients,
+      contracts,
+      accountsReceivable,
+      accountsPayable,
+      serviceInvoices,
+      issuers,
+      bankAccounts,
+      suppliers,
+    },
+  };
+}
+
+export async function deleteCompanyAction(input: unknown): Promise<PlatformCompanyActionState> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const parsed = deleteCompanySchema.safeParse(input);
+  if (!parsed.success) {
+    return { errors: parsed.error.flatten().fieldErrors };
+  }
+
+  const company = await getCompanyById(parsed.data.companyId);
+  if (!company) {
+    return { errors: { form: ["Empresa não encontrada."] } };
+  }
+
+  if (parsed.data.confirmSlug !== company.slug.toLowerCase()) {
+    return {
+      errors: {
+        confirmSlug: ["O slug digitado não confere com a empresa selecionada."],
+      },
+    };
+  }
+
+  await db.transaction(async (tx) => {
+    // Remove tabelas com FK ON DELETE RESTRICT ou sem FK direta em ordem topológica (folhas -> raízes)
+    await deleteAllBankTransactionsForCompanyInternal(company.id, tx);
+    await deleteAllBankReconciliationRulesForCompanyInternal(company.id, tx);
+    await deleteAllBillingRunItemsForCompanyInternal(company.id, tx);
+    await deleteAllAccountsPayableForCompanyInternal(company.id, tx);
+    await deleteAllAccountsReceivableForCompanyInternal(company.id, tx);
+    await deleteAllServiceInvoicesForCompanyInternal(company.id, tx);
+    await deleteAllContractsForCompanyInternal(company.id, tx);
+    await deleteAllSuppliersForCompanyInternal(company.id, tx);
+    await deleteCompanyFinanceSettingsForCompanyInternal(company.id, tx);
+
+    // Demais tabelas (clientes, emissores, endereços, contas bancárias, plano de contas,
+    // centros de custo, lotes, membros e convites) fazem ON DELETE CASCADE sem restrições.
+    await deleteCompanyByPlatform(company.id, tx);
+  });
+
+  // Limpeza best-effort dos arquivos da empresa no R2 após commit no banco
+  await deleteCompanyR2Objects(company.id).catch((err) => {
+    console.warn(`[deleteCompanyAction] Falha ao limpar arquivos R2 da empresa ${company.id}:`, err);
+  });
+
+  revalidatePath("/platform/companies");
+  return { success: true, companyId: company.id };
 }
 
 export async function actAsCompanyAction(input: unknown) {

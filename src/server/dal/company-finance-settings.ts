@@ -166,3 +166,10 @@ export async function upsertDefaultCategoryLinksForCompanyInternal(
       .where(eq(companyFinanceSettings.companyId, companyId));
   }
 }
+
+export async function deleteCompanyFinanceSettingsForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx.delete(companyFinanceSettings).where(eq(companyFinanceSettings.companyId, companyId));
+}

@@ -11,7 +11,11 @@ import type {
 } from "@/schemas/accounts-receivable";
 import { db, type DbTransaction } from "@/server/db";
 import { accountsReceivable } from "@/server/db/schema";
-import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import {
+  ForbiddenError,
+  requireCompanyContext,
+  requirePlatformContext,
+} from "@/server/dal/context";
 import { getClientById } from "@/server/dal/clients";
 import { getContractById } from "@/server/dal/contracts";
 import { can } from "@/server/policies";
@@ -671,4 +675,39 @@ export async function sumAmountByBillingRunId(
     );
 
   return row?.total ?? "0";
+}
+
+export async function countAccountsReceivableByCompany(): Promise<Map<string, number>> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const rows = await db
+    .select({
+      companyId: accountsReceivable.companyId,
+      total: count(),
+    })
+    .from(accountsReceivable)
+    .groupBy(accountsReceivable.companyId);
+
+  return new Map(rows.map((row) => [row.companyId, Number(row.total)]));
+}
+
+export async function countAccountsReceivableForCompanyInternal(
+  companyId: string,
+): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(accountsReceivable)
+    .where(eq(accountsReceivable.companyId, companyId));
+
+  return Number(row?.total ?? 0);
+}
+
+export async function deleteAllAccountsReceivableForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx.delete(accountsReceivable).where(eq(accountsReceivable.companyId, companyId));
 }

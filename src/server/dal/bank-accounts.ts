@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, ne } from "drizzle-orm";
 
 import type { BankAccountInput, BankAccountStatus, BankAccountType } from "@/schemas/bank-accounts";
 import { db, type DbTransaction } from "@/server/db";
@@ -323,4 +323,13 @@ export async function archiveBankAccount(
     .returning({ id: bankAccounts.id });
 
   return Boolean(updated);
+}
+
+export async function countBankAccountsForCompanyInternal(companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(bankAccounts)
+    .where(eq(bankAccounts.companyId, companyId));
+
+  return Number(row?.total ?? 0);
 }

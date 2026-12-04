@@ -1,9 +1,11 @@
 import "server-only";
 
-import { and, desc, eq, isNull, gt } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
 
+import { ForbiddenError, requirePlatformContext } from "@/server/dal/context";
 import { db, type DbTransaction } from "@/server/db";
 import { companyInvitations } from "@/server/db/schema";
+import { can } from "@/server/policies";
 
 function dbOrTx(tx?: DbTransaction) {
   return tx ?? db;
@@ -108,5 +110,49 @@ export async function markInvitationAccepted(
     .returning();
 
   return updated;
+}
+
+export async function countPendingInvitationsByCompany(): Promise<Map<string, number>> {
+  const ctx = await requirePlatformContext();
+  if (!can(ctx, "platform:companies")) {
+    throw new ForbiddenError();
+  }
+
+  const now = new Date();
+  const rows = await db
+    .select({
+      companyId: companyInvitations.companyId,
+      total: count(),
+    })
+    .from(companyInvitations)
+    .where(
+      and(
+        isNull(companyInvitations.acceptedAt),
+        isNull(companyInvitations.revokedAt),
+        gt(companyInvitations.expiresAt, now),
+      ),
+    )
+    .groupBy(companyInvitations.companyId);
+
+  return new Map(rows.map((row) => [row.companyId, Number(row.total)]));
+}
+
+export async function countPendingInvitationsForCompanyInternal(
+  companyId: string,
+): Promise<number> {
+  const now = new Date();
+  const [row] = await db
+    .select({ total: count() })
+    .from(companyInvitations)
+    .where(
+      and(
+        eq(companyInvitations.companyId, companyId),
+        isNull(companyInvitations.acceptedAt),
+        isNull(companyInvitations.revokedAt),
+        gt(companyInvitations.expiresAt, now),
+      ),
+    );
+
+  return Number(row?.total ?? 0);
 }
 

@@ -91,3 +91,10 @@ export async function createBillingRunItems(
     )
     .returning();
 }
+
+export async function deleteAllBillingRunItemsForCompanyInternal(
+  companyId: string,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx.delete(billingRunItems).where(eq(billingRunItems.companyId, companyId));
+}
