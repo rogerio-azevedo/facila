@@ -159,14 +159,12 @@ export async function listIssuerOptions(): Promise<IssuerOption[]> {
     .orderBy(desc(issuers.isDefault), asc(issuers.legalName));
 }
 
-export async function getIssuerById(id: string): Promise<IssuerDetail | null> {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "issuers:read")) {
-    throw new ForbiddenError();
-  }
-
+export async function getIssuerByIdInternal(
+  companyId: string,
+  id: string,
+): Promise<IssuerDetail | null> {
   const row = await db.query.issuers.findFirst({
-    where: and(eq(issuers.id, id), eq(issuers.companyId, ctx.companyId)),
+    where: and(eq(issuers.id, id), eq(issuers.companyId, companyId)),
   });
 
   if (!row) {
@@ -195,6 +193,15 @@ export async function getIssuerById(id: string): Promise<IssuerDetail | null> {
     municipalityName: municipality?.name ?? "",
     municipalityUf: municipality?.uf ?? "",
   };
+}
+
+export async function getIssuerById(id: string): Promise<IssuerDetail | null> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "issuers:read")) {
+    throw new ForbiddenError();
+  }
+
+  return getIssuerByIdInternal(ctx.companyId, id);
 }
 
 export type DefaultIssuerResolution =
@@ -472,7 +479,7 @@ export async function updateIssuerCertificateMeta(
   },
 ): Promise<IssuerRecord | null> {
   const ctx = await requireCompanyContext();
-  if (!can(ctx, "issuers:manage")) {
+  if (!can(ctx, "issuers:credentials")) {
     throw new ForbiddenError();
   }
 
@@ -490,7 +497,7 @@ export async function updateIssuerCertificateMeta(
 
 export async function clearIssuerCertificate(id: string): Promise<IssuerRecord | null> {
   const ctx = await requireCompanyContext();
-  if (!can(ctx, "issuers:manage")) {
+  if (!can(ctx, "issuers:credentials")) {
     throw new ForbiddenError();
   }
 

@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 
-import { cancelServiceInvoiceAction } from "@/actions/service-invoices";
+import {
+  cancelServiceInvoiceAction,
+  reconcileServiceInvoiceAction,
+  recoverServiceInvoiceAction,
+} from "@/actions/service-invoices";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -88,6 +92,31 @@ export function ServiceInvoiceDetailSection({
       setMessage("NFS-e cancelada com sucesso.");
     });
   }
+
+  function handleReconcile() {
+    startTransition(async () => {
+      setMessage(null);
+      const result = await reconcileServiceInvoiceAction(invoice.id, accountReceivable.id);
+      setMessage(result.message);
+    });
+  }
+
+  function handleRecover() {
+    startTransition(async () => {
+      setMessage(null);
+      const result = await recoverServiceInvoiceAction(accountReceivable.id);
+      setMessage(
+        result.message ??
+          (result.success ? "NFS-e recuperada com sucesso." : "Falha na recuperação."),
+      );
+    });
+  }
+
+  const isPersistFailed = Boolean(invoice.rejectionReason?.startsWith("PERSIST_FAILED:"));
+  const canReconcile = invoice.status === "pending_retry" || invoice.status === "pending";
+  const displayRejectionReason = isPersistFailed
+    ? "A NFS-e foi autorizada na Sefin Nacional, mas houve falha ao salvar os arquivos localmente. Clique em \"Recuperar emissão\"."
+    : invoice.rejectionReason;
 
   const hasFiscalSnapshot = Boolean(
     invoice.vIss ||
@@ -221,8 +250,23 @@ export function ServiceInvoiceDetailSection({
         </div>
       ) : null}
 
-      {invoice.rejectionReason ? (
-        <p className="text-sm text-destructive">{invoice.rejectionReason}</p>
+      {displayRejectionReason ? (
+        <p className="text-sm text-destructive">{displayRejectionReason}</p>
+      ) : null}
+
+      {canReconcile || isPersistFailed ? (
+        <div className="flex flex-wrap gap-2">
+          {canReconcile ? (
+            <Button type="button" disabled={pending} onClick={handleReconcile}>
+              {pending ? "Conferindo..." : "Conferir na Sefin"}
+            </Button>
+          ) : null}
+          {isPersistFailed ? (
+            <Button type="button" variant="outline" disabled={pending} onClick={handleRecover}>
+              {pending ? "Recuperando..." : "Recuperar emissão"}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
 
       {invoice.cancelReason ? (

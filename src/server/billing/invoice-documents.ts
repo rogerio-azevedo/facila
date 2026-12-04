@@ -7,6 +7,7 @@ import { parseNfseXml } from "open-nfse";
 import { computeReceivableNetBoletoAmount, getTodayYmdBrazil } from "@/lib/inter-helpers";
 import { normalizeNfseXmlForParse } from "@/lib/nfse-normalize";
 import { db } from "@/server/db";
+import { parseNfseNumberFromAccessKey } from "@/lib/parse-nfse-access-key";
 import {
   accountsReceivable,
   clients,
@@ -270,7 +271,7 @@ export async function loadDanfsePdfBufferForServiceInvoice(
 
   const buffer = await readNfseFile(invoice.danfseKey);
   const filename = buildDanfseDownloadFilename({
-    nfseNumber: invoice.dpsNumber,
+    nfseNumber: parseNfseNumberFromAccessKey(invoice.accessKey) ?? invoice.dpsNumber,
     accessKey: invoice.accessKey,
   });
 

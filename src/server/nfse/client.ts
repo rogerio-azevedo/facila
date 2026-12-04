@@ -1,34 +1,63 @@
 import "server-only";
 
-import { Ambiente, createInMemoryParametrosCache, NfseClient } from "open-nfse";
+import {
+  Ambiente,
+  createInMemoryParametrosCache,
+  NfseClient,
+  type RetryStore,
+} from "open-nfse";
 
 import type { IssuerDetail } from "@/server/dal/issuers";
 import { IssuerCertificateProvider } from "@/server/nfse/certificate-provider";
 import { PostgresDpsCounter } from "@/server/nfse/dps-counter";
 import { resolveNfseLayout } from "@/server/nfse/layout";
-import { postgresRetryStore } from "@/server/nfse/retry-store";
+import { PostgresRetryStore } from "@/server/nfse/retry-store";
 
 const parametrosCaches = {
   homologacao: createInMemoryParametrosCache(),
   producao: createInMemoryParametrosCache(),
 };
 
-export function buildNfseClient(issuer: IssuerDetail): NfseClient {
+export type BuildNfseClientIssuer = Pick<
+  IssuerDetail,
+  "id" | "companyId" | "cnpj" | "municipalRegistration" | "codMunicipioIbge" | "environment"
+>;
+
+export function buildNfseClient(
+  issuer: BuildNfseClientIssuer,
+  options?: {
+    serviceInvoiceId?: string;
+    internal?: boolean;
+    retryStore?: RetryStore;
+  },
+): NfseClient {
   const ambiente =
     issuer.environment === "producao" ? Ambiente.Producao : Ambiente.ProducaoRestrita;
   const layout = resolveNfseLayout(issuer.environment);
 
+  const retryStore =
+    options?.retryStore ??
+    new PostgresRetryStore({
+      companyId: issuer.companyId,
+      issuerId: issuer.id,
+      environment: issuer.environment,
+      serviceInvoiceId: options?.serviceInvoiceId ?? null,
+    });
+
   return new NfseClient({
     layout,
     ambiente,
-    certificado: new IssuerCertificateProvider(issuer.id),
+    certificado: new IssuerCertificateProvider(
+      issuer.id,
+      options?.internal ? { companyId: issuer.companyId } : undefined,
+    ),
     emitente: {
       cnpj: issuer.cnpj,
       inscricaoMunicipal: issuer.municipalRegistration ?? "",
       codigoMunicipio: issuer.codMunicipioIbge,
     },
     dpsCounter: new PostgresDpsCounter(issuer.id),
-    retryStore: postgresRetryStore,
+    retryStore,
     parametrosCache: parametrosCaches[issuer.environment],
     timeoutMs: 60_000,
   });

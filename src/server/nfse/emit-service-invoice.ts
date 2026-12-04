@@ -13,7 +13,10 @@ import {
   TipoRetISSQN,
   TipoTribISSQN,
   TooManyRequestsError,
+  UnreadableAuthorizedNfseError,
+  createDefaultRetryPolicy,
   parseNfseXml,
+  pendingEmissionId,
   type BuildDpsParams,
   type NFSe,
 } from "open-nfse";
@@ -36,6 +39,7 @@ import {
 } from "@/server/dal/issuer-service-profiles";
 import {
   getIssuerById,
+  getIssuerByIdInternal,
   releaseReservedDpsNumber,
   reserveNextDpsNumber,
   resolveDefaultIssuer,
@@ -49,12 +53,14 @@ import {
   listServiceInvoicesByAccountReceivable,
   parsePersistFailedReason,
   updateServiceInvoice,
+  type ServiceInvoiceRecord,
 } from "@/server/dal/service-invoices";
 import { db } from "@/server/db";
-import { accountsReceivable } from "@/server/db/schema";
+import { accountsReceivable, serviceInvoices } from "@/server/db/schema";
 import { requireCompanyContext } from "@/server/dal/context";
 import { buildNfseClient } from "@/server/nfse/client";
 import { resolveNfseLayout } from "@/server/nfse/layout";
+import { PostgresRetryStore } from "@/server/nfse/retry-store";
 import { uploadNfseFile } from "@/server/storage/r2-certificates";
 import { canEmitNfseByStatus } from "@/lib/account-receivable-nfse-eligibility";
 import { formatReceitaRejectionError } from "@/lib/format-receita-rejection";
@@ -65,16 +71,25 @@ import {
   normalizeNfseFone,
   resolveEmissionCompetenceDate,
 } from "@/lib/nfse-normalize";
+import {
+  buildPendingEmissionEntry,
+  buildPersistFailedPayload,
+  classifyEmissionFailure,
+} from "@/lib/nfse-reconcile-helpers";
 import { calculateEmissionTaxes } from "@/lib/nfse-tax-calculator";
 import { parsePercent } from "@/lib/parse-percent";
 import {
   toXsdMunicipalTaxCode,
 } from "@/lib/normalize-municipal-tax-code";
 import { buildIbsCbsFromProfileNt009 } from "@/server/nfse/build-ibs-cbs";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { IssuerServiceProfileRecord } from "@/server/dal/issuer-service-profiles";
 import { cancelLinkedInterBoletoForAccount } from "@/server/inter/boleto";
-import { emitDpsWithProfile } from "@/server/nfse/emit-dps-with-profile";
+import {
+  prepareSignedDpsWithProfile,
+  transmitPreparedDps,
+  type PreparedSignedDps,
+} from "@/server/nfse/emit-dps-with-profile";
 
 function mapOpSimpNac(value: string): OpcaoSimplesNacional {
   switch (value) {
@@ -445,25 +460,6 @@ function mapRegEspTrib(value: string): RegimeEspecialTributacao {
   return map[value] ?? RegimeEspecialTributacao.Nenhum;
 }
 
-async function linkAccountReceivableToInvoice(params: {
-  accountReceivableId: string;
-  issuerId: string;
-  issuerServiceProfileId: string;
-  serviceInvoiceId: string;
-  nfseStatus: "pending" | "authorized" | "rejected" | "error" | "canceled";
-}) {
-  await db
-    .update(accountsReceivable)
-    .set({
-      issuerId: params.issuerId,
-      issuerServiceProfileId: params.issuerServiceProfileId,
-      activeServiceInvoiceId: params.serviceInvoiceId,
-      nfseStatus: params.nfseStatus,
-      updatedAt: new Date(),
-    })
-    .where(eq(accountsReceivable.id, params.accountReceivableId));
-}
-
 async function resolveTomadorMunicipalityLabel(nfse: NFSe): Promise<string | undefined> {
   const localidade = nfse.infNFSe.DPS.infDPS.toma?.end?.localidade;
   if (!localidade || !("endNac" in localidade) || !localidade.endNac.cMun) {
@@ -474,15 +470,16 @@ async function resolveTomadorMunicipalityLabel(nfse: NFSe): Promise<string | und
   return municipality ? `${municipality.name} - ${municipality.uf}` : undefined;
 }
 
-async function persistAuthorizedInvoice(params: {
+export async function persistAuthorizedInvoice(params: {
   companyId: string;
   serviceInvoiceId: string;
   accountReceivableId: string;
   issuerId: string;
-  issuerServiceProfileId: string;
+  issuerServiceProfileId?: string | null;
   issuerMunicipalRegistration?: string | null;
   environment: "homologacao" | "producao";
   accessKey: string;
+  dpsId?: string | null;
   dpsXml?: string;
   nfseXml: string;
   nfse: NFSe;
@@ -530,6 +527,7 @@ async function persistAuthorizedInvoice(params: {
       params.serviceInvoiceId,
       {
         status: "authorized",
+        ...(params.dpsId ? { dpsId: params.dpsId } : {}),
         layout: snapshot.layout,
         accessKey: params.accessKey,
         dpsXmlKey,
@@ -564,7 +562,9 @@ async function persistAuthorizedInvoice(params: {
       .update(accountsReceivable)
       .set({
         issuerId: params.issuerId,
-        issuerServiceProfileId: params.issuerServiceProfileId,
+        ...(params.issuerServiceProfileId !== undefined
+          ? { issuerServiceProfileId: params.issuerServiceProfileId }
+          : {}),
         activeServiceInvoiceId: params.serviceInvoiceId,
         withheldTotal: snapshot.withheldTotal,
         nfseStatus: "authorized",
@@ -572,6 +572,81 @@ async function persistAuthorizedInvoice(params: {
       })
       .where(eq(accountsReceivable.id, params.accountReceivableId));
   });
+}
+
+export async function recoverPersistFailedEmissionInternal(
+  failedInvoice: ServiceInvoiceRecord,
+  options?: { internal?: boolean },
+): Promise<string | null> {
+  const persistData = parsePersistFailedReason(failedInvoice.rejectionReason);
+  if (!persistData) {
+    return null;
+  }
+
+  const accessKey = String(persistData.chaveAcesso ?? failedInvoice.accessKey ?? "");
+  let nfseXml = typeof persistData.xmlNfse === "string" ? persistData.xmlNfse : "";
+  const issuerId = String(persistData.issuerId ?? failedInvoice.issuerId);
+  const issuerServiceProfileId =
+    typeof persistData.issuerServiceProfileId === "string" &&
+    persistData.issuerServiceProfileId.length > 0
+      ? persistData.issuerServiceProfileId
+      : failedInvoice.issuerServiceProfileId;
+  const environment =
+    (persistData.environment as "homologacao" | "producao" | undefined) ??
+    failedInvoice.environment;
+
+  if (!accessKey || !issuerId) {
+    throw new Error("persist-failed-incomplete");
+  }
+
+  const issuer = await getIssuerByIdInternal(failedInvoice.companyId, issuerId);
+  if (!issuer) {
+    throw new Error("issuer-not-found");
+  }
+
+  let nfse: NFSe;
+  if (nfseXml) {
+    nfse = parseNfseXml(nfseXml);
+  } else {
+    // Ex.: UnreadableAuthorizedNfseError salvou apenas chaveAcesso — busca XML autorizado na Sefin
+    const client = buildNfseClient(
+      { ...issuer, environment },
+      { serviceInvoiceId: failedInvoice.id, internal: options?.internal },
+    );
+    try {
+      const fetched = await client.fetchByChave(accessKey);
+      nfseXml = fetched.xmlNfse;
+      nfse = fetched.nfse;
+    } finally {
+      await client.close().catch(() => undefined);
+    }
+  }
+
+  const dpsXml =
+    typeof persistData.dpsXml === "string" && persistData.dpsXml.length > 0
+      ? persistData.dpsXml
+      : undefined;
+  const idDps =
+    typeof persistData.idDps === "string" && persistData.idDps.length > 0
+      ? persistData.idDps
+      : failedInvoice.dpsId;
+
+  await persistAuthorizedInvoice({
+    companyId: failedInvoice.companyId,
+    serviceInvoiceId: failedInvoice.id,
+    accountReceivableId: failedInvoice.accountReceivableId,
+    issuerId,
+    issuerServiceProfileId,
+    issuerMunicipalRegistration: issuer.municipalRegistration,
+    environment,
+    accessKey,
+    dpsId: idDps,
+    nfseXml,
+    nfse,
+    dpsXml,
+  });
+
+  return failedInvoice.id;
 }
 
 export async function recoverPersistFailedEmission(accountReceivableId: string) {
@@ -585,55 +660,11 @@ export async function recoverPersistFailedEmission(accountReceivableId: string) 
     parsePersistFailedReason(invoice.rejectionReason),
   );
 
-  const persistData = parsePersistFailedReason(failedInvoice?.rejectionReason);
-  if (!persistData) {
+  if (!failedInvoice) {
     return null;
   }
 
-  const accessKey = String(persistData.chaveAcesso ?? "");
-  const nfseXml = String(persistData.xmlNfse ?? "");
-  const issuerId = String(persistData.issuerId ?? account.issuerId ?? "");
-  const issuerServiceProfileId = String(
-    persistData.issuerServiceProfileId ?? account.issuerServiceProfileId ?? "",
-  );
-  const dpsSeries = String(persistData.dpsSeries ?? "1");
-  const dpsNumber = Number(persistData.nDPS ?? persistData.dpsNumber ?? 0);
-  const environment =
-    (persistData.environment as "homologacao" | "producao" | undefined) ?? "homologacao";
-
-  if (!accessKey || !nfseXml || !issuerId || !issuerServiceProfileId || !dpsNumber) {
-    throw new Error("persist-failed-incomplete");
-  }
-
-  const ctx = await requireCompanyContext();
-  const invoice =
-    failedInvoice ??
-    (await createServiceInvoice({
-      companyId: ctx.companyId,
-      issuerId,
-      accountReceivableId,
-      issuerServiceProfileId,
-      dpsSeries,
-      dpsNumber,
-      environment,
-    }));
-
-  const nfse = parseNfseXml(nfseXml);
-
-  await persistAuthorizedInvoice({
-    companyId: ctx.companyId,
-    serviceInvoiceId: invoice.id,
-    accountReceivableId,
-    issuerId,
-    issuerServiceProfileId,
-    environment,
-    accessKey,
-    nfseXml,
-    nfse,
-    dpsXml: String(persistData.dpsXml ?? ""),
-  });
-
-  return invoice.id;
+  return recoverPersistFailedEmissionInternal(failedInvoice, { internal: false });
 }
 
 export async function emitServiceInvoiceForAccountReceivable(input: {
@@ -648,7 +679,7 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
     throw new Error("account-not-found");
   }
 
-  if (account.status !== "pending") {
+  if (account.status !== "pending" && account.status !== "partially_paid") {
     throw new Error("account-not-pending");
   }
 
@@ -664,12 +695,15 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
     throw new Error("nfse-not-eligible");
   }
 
-  const persistFailedInvoice = (
-    await listServiceInvoicesByAccountReceivable(input.accountReceivableId)
-  ).find((invoice) => parsePersistFailedReason(invoice.rejectionReason));
+  const existingInvoices = await listServiceInvoicesByAccountReceivable(input.accountReceivableId);
+  const persistFailedInvoice = existingInvoices.find((invoice) =>
+    parsePersistFailedReason(invoice.rejectionReason),
+  );
 
   if (persistFailedInvoice) {
-    const recoveredId = await recoverPersistFailedEmission(input.accountReceivableId);
+    const recoveredId = await recoverPersistFailedEmissionInternal(persistFailedInvoice, {
+      internal: false,
+    });
     if (recoveredId) {
       const recoveredInvoice = await getServiceInvoiceById(recoveredId);
 
@@ -680,6 +714,13 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         accessKey: recoveredInvoice?.accessKey ?? undefined,
       };
     }
+  }
+
+  const existingPendingOrRetry = existingInvoices.find(
+    (invoice) => invoice.status === "pending" || invoice.status === "pending_retry",
+  );
+  if (existingPendingOrRetry) {
+    throw new Error("nfse-emission-in-progress");
   }
 
   const linkedContract = account.contractId
@@ -699,10 +740,11 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
 
   validateServiceProfileForEmission(issuer, profile);
 
-  const [clientRecord, clientAddress, issuerAddress] = await Promise.all([
+  const [clientRecord, clientAddress, issuerAddress, issuerDetail] = await Promise.all([
     getClientById(account.clientId),
     getPrimaryAddressForClient(account.clientId),
     getPrimaryAddressForIssuer(issuer.id),
+    getIssuerById(issuer.id),
   ]);
 
   if (!clientRecord) {
@@ -718,34 +760,105 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
     throw new Error("issuer-address-not-found");
   }
 
-  const layout = resolveNfseLayout(issuer.environment);
-  const dpsNumber = await reserveNextDpsNumber(issuer.id);
-
-  const invoice = await createServiceInvoice({
-    companyId: ctx.companyId,
-    issuerId: issuer.id,
-    accountReceivableId: account.id,
-    issuerServiceProfileId: profile.id,
-    dpsSeries: issuer.dpsSeries,
-    dpsNumber,
-    environment: issuer.environment,
-    layout,
-  });
-
-  await linkAccountReceivableToInvoice({
-    accountReceivableId: account.id,
-    issuerId: issuer.id,
-    issuerServiceProfileId: profile.id,
-    serviceInvoiceId: invoice.id,
-    nfseStatus: "pending",
-  });
-
-  const issuerDetail = await getIssuerById(issuer.id);
   if (!issuerDetail) {
     throw new Error("issuer-not-found");
   }
 
-  const nfseClient = buildNfseClient(issuerDetail);
+  const layout = resolveNfseLayout(issuer.environment);
+
+  // Lock pessimista (FOR UPDATE) na conta a receber para impedir emissões duplicadas em cliques concorrentes
+  const { dpsNumber, invoice } = await db.transaction(async (tx) => {
+    const lockedRows = await tx.execute<{
+      id: string;
+      status: "pending" | "partially_paid" | "paid" | "canceled";
+      nfse_status: "none" | "pending" | "authorized" | "rejected" | "error" | "canceled";
+    }>(sql`
+      SELECT id, status, nfse_status
+      FROM accounts_receivable
+      WHERE id = ${account.id}
+        AND company_id = ${ctx.companyId}
+      FOR UPDATE
+    `);
+
+    const lockedAccount = lockedRows[0];
+    if (!lockedAccount) {
+      throw new Error("account-not-found");
+    }
+
+    if (lockedAccount.status !== "pending" && lockedAccount.status !== "partially_paid") {
+      throw new Error("account-not-pending");
+    }
+
+    if (!canEmitNfseByStatus(lockedAccount.status, lockedAccount.nfse_status)) {
+      if (lockedAccount.nfse_status === "authorized") {
+        throw new Error("nfse-already-issued");
+      }
+      if (lockedAccount.nfse_status === "pending") {
+        throw new Error("nfse-emission-in-progress");
+      }
+      throw new Error("nfse-not-eligible");
+    }
+
+    const blockingInvoice = await tx.query.serviceInvoices.findFirst({
+      columns: { id: true, status: true },
+      where: and(
+        eq(serviceInvoices.companyId, ctx.companyId),
+        eq(serviceInvoices.accountReceivableId, account.id),
+        inArray(serviceInvoices.status, ["pending", "pending_retry", "authorized"]),
+      ),
+    });
+
+    if (blockingInvoice) {
+      if (blockingInvoice.status === "authorized") {
+        throw new Error("nfse-already-issued");
+      }
+      throw new Error("nfse-emission-in-progress");
+    }
+
+    const reservedDpsNumber = await reserveNextDpsNumber(issuer.id, tx);
+
+    const createdInvoice = await createServiceInvoice(
+      {
+        companyId: ctx.companyId,
+        issuerId: issuer.id,
+        accountReceivableId: account.id,
+        issuerServiceProfileId: profile.id,
+        dpsSeries: issuer.dpsSeries,
+        dpsNumber: reservedDpsNumber,
+        environment: issuer.environment,
+        layout,
+      },
+      tx,
+    );
+
+    await tx
+      .update(accountsReceivable)
+      .set({
+        issuerId: issuer.id,
+        issuerServiceProfileId: profile.id,
+        activeServiceInvoiceId: createdInvoice.id,
+        nfseStatus: "pending",
+        updatedAt: new Date(),
+      })
+      .where(eq(accountsReceivable.id, account.id));
+
+    return {
+      dpsNumber: reservedDpsNumber,
+      invoice: createdInvoice,
+    };
+  });
+
+  const retryStore = new PostgresRetryStore({
+    companyId: ctx.companyId,
+    issuerId: issuer.id,
+    environment: issuer.environment,
+    serviceInvoiceId: invoice.id,
+  });
+
+  const nfseClient = buildNfseClient(issuerDetail, {
+    serviceInvoiceId: invoice.id,
+    retryStore,
+  });
   const amount = Number(account.amount);
   const unconditionalDiscount = Number(account.unconditionalDiscount ?? 0);
   const issRate = Number(profile.issRate);
@@ -846,6 +959,10 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
           endereco: tomadorEndereco,
         };
 
+  let activePrepared: PreparedSignedDps | null = null;
+  let hasSentToSefin = false;
+  let nfseResult: Awaited<ReturnType<typeof transmitPreparedDps>> | null = null;
+
   try {
     // Recua 30s em dhEmi para absorver pequenas diferenças de relógio entre servidor e Sefin Nacional (evita E0008).
     const dhEmi = new Date(Date.now() - 30_000);
@@ -899,14 +1016,27 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       ...(ibsCbs ? { ibsCbs } : {}),
     } as BuildDpsParams;
 
-    let nfseResult;
+    // Write-ahead signing: valida, assina e persiste idDps + XML assinado ANTES do POST na Sefin
+    activePrepared = await prepareSignedDpsWithProfile(nfseClient, buildParams, {
+      tribFed: taxBreakdown.tribFed,
+      unconditionalDiscount: taxBreakdown.unconditionalDiscount,
+    });
+
+    await updateServiceInvoice(invoice.id, { dpsId: activePrepared.idDps });
+    await retryStore.save(
+      buildPendingEmissionEntry({
+        idDps: activePrepared.idDps,
+        layout,
+        emitenteCnpj: issuer.cnpj,
+        serie: issuer.dpsSeries,
+        nDPS: String(dpsNumber),
+        xmlAssinado: activePrepared.xmlDpsAssinado,
+      }),
+    );
+
     try {
-      nfseResult = await emitDpsWithProfile(nfseClient, buildParams, profile, {
-        issuerId: issuer.id,
-        environment: issuer.environment,
-        tribFed: taxBreakdown.tribFed,
-        unconditionalDiscount: taxBreakdown.unconditionalDiscount,
-      });
+      hasSentToSefin = true;
+      nfseResult = await transmitPreparedDps(nfseClient, activePrepared.dps);
     } catch (emitError) {
       if (emitError instanceof ReceitaRejectionError) {
         console.warn("[nfse-emit] Rejeição Sefin (tentativa 1):", {
@@ -936,13 +1066,24 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         },
       } as BuildDpsParams;
 
+      activePrepared = await prepareSignedDpsWithProfile(nfseClient, retryBuildParams, {
+        tribFed: taxBreakdown.tribFed,
+        unconditionalDiscount: taxBreakdown.unconditionalDiscount,
+      });
+
+      await retryStore.save(
+        buildPendingEmissionEntry({
+          idDps: activePrepared.idDps,
+          layout,
+          emitenteCnpj: issuer.cnpj,
+          serie: issuer.dpsSeries,
+          nDPS: String(dpsNumber),
+          xmlAssinado: activePrepared.xmlDpsAssinado,
+        }),
+      );
+
       try {
-        nfseResult = await emitDpsWithProfile(nfseClient, retryBuildParams, profile, {
-          issuerId: issuer.id,
-          environment: issuer.environment,
-          tribFed: taxBreakdown.tribFed,
-          unconditionalDiscount: taxBreakdown.unconditionalDiscount,
-        });
+        nfseResult = await transmitPreparedDps(nfseClient, activePrepared.dps);
       } catch (retryError) {
         if (retryError instanceof ReceitaRejectionError) {
           console.warn("[nfse-emit] Rejeição Sefin (tentativa 2 sem IM):", {
@@ -964,56 +1105,26 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
         throw retryError;
       }
     }
-
-    await persistAuthorizedInvoice({
-      companyId: ctx.companyId,
-      serviceInvoiceId: invoice.id,
-      accountReceivableId: account.id,
-      issuerId: issuer.id,
-      issuerServiceProfileId: profile.id,
-      issuerMunicipalRegistration: issuer.municipalRegistration,
-      environment: issuer.environment,
-      accessKey: nfseResult.chaveAcesso,
-      nfseXml: nfseResult.xmlNfse,
-      nfse: nfseResult.nfse,
-    });
-
-    return {
-      serviceInvoiceId: invoice.id,
-      authorized: true as const,
-      dpsNumber: invoice.dpsNumber,
-      accessKey: nfseResult.chaveAcesso,
-    };
   } catch (error) {
-    const message =
-      error instanceof ReceitaRejectionError
-        ? formatReceitaRejectionError(error)
-        : error instanceof Error
-          ? error.message
-          : "Erro desconhecido";
+    const failureKind = classifyEmissionFailure(error, hasSentToSefin);
 
-    const persistPayload = {
-      chaveAcesso: (error as { chaveAcesso?: string }).chaveAcesso,
-      xmlNfse: (error as { xmlNfse?: string }).xmlNfse,
-      idDps: (error as { idDps?: string }).idDps,
-      nDPS: dpsNumber,
-      issuerId: issuer.id,
-      issuerServiceProfileId: profile.id,
-      dpsSeries: issuer.dpsSeries,
-      environment: issuer.environment,
-    };
+    if (failureKind === "authorized_unreadable" && error instanceof UnreadableAuthorizedNfseError) {
+      if (activePrepared) {
+        await retryStore.delete(pendingEmissionId(activePrepared.idDps)).catch(() => undefined);
+      }
 
-    const releasedDps = shouldReleaseReservedDps(
-      error,
-      Boolean(persistPayload.chaveAcesso && persistPayload.xmlNfse),
-      false,
-    );
+      const persistPayload = buildPersistFailedPayload({
+        chaveAcesso: error.chaveAcesso,
+        xmlNfse: error.xmlNfse,
+        dpsXml: activePrepared?.xmlDpsAssinado,
+        idDps: error.idDps ?? activePrepared?.idDps,
+        nDPS: dpsNumber,
+        issuerId: issuer.id,
+        issuerServiceProfileId: profile.id,
+        dpsSeries: issuer.dpsSeries,
+        environment: issuer.environment,
+      });
 
-    if (releasedDps) {
-      await releaseReservedDpsNumber(issuer.id, dpsNumber);
-    }
-
-    if (persistPayload.chaveAcesso && persistPayload.xmlNfse) {
       await db
         .update(accountsReceivable)
         .set({
@@ -1024,13 +1135,66 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
 
       await updateServiceInvoice(invoice.id, {
         status: "error",
+        accessKey: error.chaveAcesso,
         rejectionReason: buildPersistFailedReason(persistPayload),
       });
 
       throw new Error("persist-failed");
     }
 
+    if (failureKind === "transient" && activePrepared) {
+      const retryPolicy = createDefaultRetryPolicy();
+      const now = new Date();
+      const errObj = error instanceof Error ? error : new Error(String(error));
+      const notBefore = retryPolicy.computeNotBefore(errObj, now, {
+        attempt: 1,
+        firstAttemptAt: now,
+      });
+
+      await retryStore.save(
+        buildPendingEmissionEntry({
+          idDps: activePrepared.idDps,
+          layout,
+          emitenteCnpj: issuer.cnpj,
+          serie: issuer.dpsSeries,
+          nDPS: String(dpsNumber),
+          xmlAssinado: activePrepared.xmlDpsAssinado,
+          now,
+          notBefore,
+          error: {
+            message: errObj.message,
+            errorName: errObj.name,
+            transient: true,
+          },
+        }),
+      );
+
+      await updateServiceInvoice(invoice.id, {
+        status: "pending_retry",
+        dpsId: activePrepared.idDps,
+        rejectionReason:
+          "A Sefin Nacional não respondeu a tempo (instabilidade temporária). A nota aguarda confirmação automática — clique em \"Conferir na Sefin\" antes de tentar emitir novamente.",
+      });
+
+      // Mantém accounts_receivable em nfseStatus = "pending" + activeServiceInvoiceId = invoice.id
+      // para bloquear emissão duplicada enquanto a Sefin não confirma ou rejeita.
+      return {
+        serviceInvoiceId: invoice.id,
+        retryPending: true as const,
+        dpsNumber: invoice.dpsNumber,
+      };
+    }
+
+    if (activePrepared) {
+      await retryStore.delete(pendingEmissionId(activePrepared.idDps)).catch(() => undefined);
+    }
+
+    const releasedDps =
+      failureKind === "local_pre_send" && shouldReleaseReservedDps(error, false, false);
+
     if (releasedDps) {
+      await releaseReservedDpsNumber(issuer.id, dpsNumber);
+
       // Falha local antes da transmissão (ex.: validação ou certificado): remove o rascunho pendente
       // para não poluir a lista de Notas Fiscais com tentativas que nunca chegaram à Sefin.
       await db.transaction(async (tx) => {
@@ -1049,6 +1213,13 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       throw error;
     }
 
+    const message =
+      error instanceof ReceitaRejectionError
+        ? formatReceitaRejectionError(error)
+        : error instanceof Error
+          ? error.message
+          : "Erro desconhecido";
+
     await updateServiceInvoice(invoice.id, {
       status: "rejected",
       rejectionReason: message,
@@ -1064,7 +1235,73 @@ export async function emitServiceInvoiceForAccountReceivable(input: {
       .where(eq(accountsReceivable.id, account.id));
 
     throw error;
+  } finally {
+    await nfseClient.close().catch(() => undefined);
   }
+
+  // A Sefin JÁ autorizou a NFS-e! Remove o pendente de retry e persiste em bloco separado
+  // para que falhas de R2/PDF/DB JAMAIS deletem a nota nem liberem o nDPS.
+  if (activePrepared) {
+    await retryStore.delete(pendingEmissionId(activePrepared.idDps)).catch(() => undefined);
+  }
+
+  try {
+    await persistAuthorizedInvoice({
+      companyId: ctx.companyId,
+      serviceInvoiceId: invoice.id,
+      accountReceivableId: account.id,
+      issuerId: issuer.id,
+      issuerServiceProfileId: profile.id,
+      issuerMunicipalRegistration: issuer.municipalRegistration,
+      environment: issuer.environment,
+      accessKey: nfseResult.chaveAcesso,
+      dpsId: activePrepared?.idDps ?? null,
+      dpsXml: activePrepared?.xmlDpsAssinado,
+      nfseXml: nfseResult.xmlNfse,
+      nfse: nfseResult.nfse,
+    });
+  } catch (persistError) {
+    console.error("[nfse-emit] NFS-e autorizada pela Sefin, mas falha ao persistir localmente:", {
+      serviceInvoiceId: invoice.id,
+      chaveAcesso: nfseResult.chaveAcesso,
+      error: persistError instanceof Error ? persistError.message : String(persistError),
+    });
+
+    const persistPayload = buildPersistFailedPayload({
+      chaveAcesso: nfseResult.chaveAcesso,
+      xmlNfse: nfseResult.xmlNfse,
+      dpsXml: activePrepared?.xmlDpsAssinado,
+      idDps: activePrepared?.idDps,
+      nDPS: dpsNumber,
+      issuerId: issuer.id,
+      issuerServiceProfileId: profile.id,
+      dpsSeries: issuer.dpsSeries,
+      environment: issuer.environment,
+    });
+
+    await db
+      .update(accountsReceivable)
+      .set({
+        nfseStatus: "error",
+        updatedAt: new Date(),
+      })
+      .where(eq(accountsReceivable.id, account.id));
+
+    await updateServiceInvoice(invoice.id, {
+      status: "error",
+      accessKey: nfseResult.chaveAcesso,
+      rejectionReason: buildPersistFailedReason(persistPayload),
+    });
+
+    throw new Error("persist-failed");
+  }
+
+  return {
+    serviceInvoiceId: invoice.id,
+    authorized: true as const,
+    dpsNumber: invoice.dpsNumber,
+    accessKey: nfseResult.chaveAcesso,
+  };
 }
 
 export async function cancelServiceInvoice(input: {
@@ -1086,17 +1323,27 @@ export async function cancelServiceInvoice(input: {
     throw new Error("issuer-not-found");
   }
 
-  const client = buildNfseClient({
-    ...issuer,
-    environment: invoice.environment,
-  });
-  const result = await client.cancelar({
-    chaveAcesso: invoice.accessKey,
-    autor: { CNPJ: issuer.cnpj },
-    cMotivo: JustificativaCancelamento.Outros,
-    xMotivo: input.reason,
-    dhEvento: new Date(Date.now() - 10_000),
-  });
+  const client = buildNfseClient(
+    {
+      ...issuer,
+      environment: invoice.environment,
+    },
+    {
+      serviceInvoiceId: invoice.id,
+    },
+  );
+  let result;
+  try {
+    result = await client.cancelar({
+      chaveAcesso: invoice.accessKey,
+      autor: { CNPJ: issuer.cnpj },
+      cMotivo: JustificativaCancelamento.Outros,
+      xMotivo: input.reason,
+      dhEvento: new Date(Date.now() - 10_000),
+    });
+  } finally {
+    await client.close().catch(() => undefined);
+  }
 
   if (result.status === "retry_pending") {
     throw new Error("cancel-retry-pending");

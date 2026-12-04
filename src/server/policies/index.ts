@@ -20,6 +20,7 @@ export type PolicyAction =
   | "billing-communications:read"
   | "issuers:manage"
   | "issuers:read"
+  | "issuers:credentials"
   | "company-members:read"
   | "company-members:manage"
   | "company-invitations:manage"
@@ -63,6 +64,7 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
 
     case "companies:manage":
     case "finance:credentials":
+    case "issuers:credentials":
       if (ctx.kind === "platform") {
         return false;
       }

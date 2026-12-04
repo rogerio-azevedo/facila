@@ -14,15 +14,21 @@ import {
   emitServiceInvoiceForAccountReceivable,
   recoverPersistFailedEmission,
 } from "@/server/nfse/emit-service-invoice";
+import {
+  reconcileServiceInvoice,
+  type ReconcileServiceInvoiceResult,
+} from "@/server/nfse/reconcile-service-invoice";
 import { markCuiabaLive } from "@/server/dal/municipalities";
 
 const EMIT_ERROR_MESSAGES: Record<string, string> = {
   "persist-failed":
     "A NFS-e foi autorizada, mas houve falha ao salvar localmente. Use recuperar emissão.",
   "account-not-found": "Conta a receber não encontrada.",
-  "account-not-pending": "Apenas contas a receber pendentes podem emitir NFS-e.",
+  "account-not-pending":
+    "Apenas contas a receber pendentes ou parcialmente pagas podem emitir NFS-e.",
   "nfse-already-issued": "Esta conta já possui NFS-e ativa.",
-  "nfse-emission-in-progress": "Já existe uma emissão em andamento para esta conta.",
+  "nfse-emission-in-progress":
+    "Já existe uma emissão em andamento ou aguardando confirmação na Sefin para esta conta. Use \"Conferir na Sefin\" antes de tentar emitir novamente.",
   "nfse-not-eligible": "Esta conta não está elegível para emissão de NFS-e.",
   "issuer-not-found":
     "Nenhum emissor ativo encontrado. Cadastre ou ative um emissor em Emissores.",
@@ -40,6 +46,7 @@ const EMIT_ERROR_MESSAGES: Record<string, string> = {
     "CPF/CNPJ do cliente inválido ou não informado. Atualize o cadastro do cliente antes de emitir.",
   "issuer-address-not-found":
     "Endereço principal do emissor não configurado. Atualize o cadastro do emissor.",
+  "service-invoice-not-found": "Nota fiscal de serviço não encontrada.",
 };
 
 export async function emitServiceInvoiceAction(
@@ -104,6 +111,41 @@ export async function recoverServiceInvoiceAction(
   }
 }
 
+export async function reconcileServiceInvoiceAction(
+  serviceInvoiceId: string,
+  accountReceivableId?: string,
+): Promise<{
+  success?: boolean;
+  outcome?: ReconcileServiceInvoiceResult["outcome"];
+  message: string;
+}> {
+  try {
+    const result = await reconcileServiceInvoice(serviceInvoiceId);
+
+    revalidatePath("/accounts-receivable");
+    if (accountReceivableId) {
+      revalidatePath(`/accounts-receivable/${accountReceivableId}`);
+    }
+    revalidatePath("/service-invoices");
+    revalidatePath(`/service-invoices/${serviceInvoiceId}`);
+
+    return {
+      success: result.outcome === "authorized" || result.outcome === "canceled",
+      outcome: result.outcome,
+      message: result.message,
+    };
+  } catch (error) {
+    if (error instanceof ReceitaRejectionError) {
+      return { message: formatReceitaRejectionError(error) };
+    }
+
+    const message = error instanceof Error ? error.message : "Erro ao conferir NFS-e na Sefin.";
+    return {
+      message: EMIT_ERROR_MESSAGES[message] ?? message,
+    };
+  }
+}
+
 export async function cancelServiceInvoiceAction(input: unknown) {
   const parsed = cancelServiceInvoiceSchema.safeParse(input);
 
@@ -129,7 +171,7 @@ export async function cancelServiceInvoiceAction(input: unknown) {
     return {
       message:
         message === "cancel-retry-pending"
-          ? "Cancelamento pendente de confirmação na Sefin Nacional. Tente consultar novamente em instantes."
+          ? "Cancelamento pendente de confirmação na Sefin Nacional. A fila automática tentará novamente em instantes."
           : message === "service-invoice-not-cancelable"
             ? "Apenas notas autorizadas com chave de acesso podem ser canceladas."
             : EMIT_ERROR_MESSAGES[message] ?? message,

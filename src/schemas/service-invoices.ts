@@ -42,7 +42,7 @@ export const serviceInvoiceStatusLabels: Record<
   rejected: "Rejeitada",
   canceled: "Cancelada",
   error: "Erro",
-  pending_retry: "Aguardando retry",
+  pending_retry: "Aguardando confirmação (Sefin)",
 };
 
 export const accountReceivableNfseStatusLabels: Record<

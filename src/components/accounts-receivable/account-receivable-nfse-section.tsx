@@ -6,16 +6,18 @@ import { useState, useTransition } from "react";
 import {
   cancelServiceInvoiceAction,
   emitServiceInvoiceAction,
+  reconcileServiceInvoiceAction,
   recoverServiceInvoiceAction,
 } from "@/actions/service-invoices";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { canEmitNfseByStatus } from "@/lib/account-receivable-nfse-eligibility";
+import { formatServiceInvoiceNumber } from "@/lib/parse-nfse-access-key";
 import {
   accountReceivableNfseStatusLabels,
   serviceInvoiceStatusLabels,
 } from "@/schemas/service-invoices";
-import { formatServiceInvoiceNumber } from "@/lib/parse-nfse-access-key";
 import type { ServiceInvoiceRecord } from "@/server/dal/service-invoices";
 
 type AccountReceivableNfseSectionProps = {
@@ -35,7 +37,23 @@ export function AccountReceivableNfseSection({
   const [cancelReason, setCancelReason] = useState("");
   const [pending, startTransition] = useTransition();
 
-  const activeInvoice = invoices.find((invoice) => invoice.status === "authorized") ?? invoices[0];
+  const activeInvoice =
+    invoices.find((invoice) => invoice.status === "authorized") ??
+    invoices.find((invoice) => invoice.status === "pending_retry" || invoice.status === "pending") ??
+    invoices[0];
+
+  const isPersistFailed = Boolean(activeInvoice?.rejectionReason?.startsWith("PERSIST_FAILED:"));
+  const canReconcile = Boolean(
+    activeInvoice && (activeInvoice.status === "pending_retry" || activeInvoice.status === "pending"),
+  );
+  const canEmit =
+    canEmitNfseByStatus(status, nfseStatus) &&
+    !canReconcile &&
+    !isPersistFailed;
+
+  const displayRejectionReason = isPersistFailed
+    ? "A NFS-e foi autorizada na Sefin Nacional, mas houve falha ao salvar os arquivos localmente. Clique em \"Recuperar emissão\"."
+    : activeInvoice?.rejectionReason ?? null;
 
   function handleEmit() {
     startTransition(async () => {
@@ -43,6 +61,12 @@ export function AccountReceivableNfseSection({
       const result = await emitServiceInvoiceAction({ accountReceivableId });
       if (result.message) {
         setMessage(result.message);
+        return;
+      }
+      if (result.success && result.retryPending) {
+        setMessage(
+          "A Sefin Nacional não respondeu a tempo. A nota aguarda confirmação automática — clique em \"Conferir na Sefin\" em instantes sem emitir novamente.",
+        );
         return;
       }
       if (result.success) {
@@ -56,6 +80,16 @@ export function AccountReceivableNfseSection({
       setMessage(null);
       const result = await recoverServiceInvoiceAction(accountReceivableId);
       setMessage(result.message ?? (result.success ? "Emissão recuperada." : "Falha na recuperação."));
+    });
+  }
+
+  function handleReconcile() {
+    if (!activeInvoice) return;
+
+    startTransition(async () => {
+      setMessage(null);
+      const result = await reconcileServiceInvoiceAction(activeInvoice.id, accountReceivableId);
+      setMessage(result.message);
     });
   }
 
@@ -80,9 +114,6 @@ export function AccountReceivableNfseSection({
     });
   }
 
-  const canEmit =
-    (status === "pending" || status === "partially_paid") && nfseStatus !== "authorized";
-
   return (
     <div className="space-y-4 rounded-lg border bg-card p-4">
       <div>
@@ -92,14 +123,21 @@ export function AccountReceivableNfseSection({
         </p>
       </div>
 
-      {canEmit ? (
+      {canEmit || canReconcile || nfseStatus === "error" || isPersistFailed ? (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={pending} onClick={handleEmit}>
-            {pending ? "Processando..." : "Emitir NFS-e"}
-          </Button>
-          {nfseStatus === "error" ? (
+          {canEmit ? (
+            <Button type="button" disabled={pending} onClick={handleEmit}>
+              {pending ? "Processando..." : "Emitir NFS-e"}
+            </Button>
+          ) : null}
+          {canReconcile ? (
+            <Button type="button" disabled={pending} onClick={handleReconcile}>
+              {pending ? "Conferindo..." : "Conferir na Sefin"}
+            </Button>
+          ) : null}
+          {nfseStatus === "error" || isPersistFailed ? (
             <Button type="button" variant="outline" disabled={pending} onClick={handleRecover}>
-              Recuperar emissão
+              {pending ? "Recuperando..." : "Recuperar emissão"}
             </Button>
           ) : null}
         </div>
@@ -111,9 +149,11 @@ export function AccountReceivableNfseSection({
             Nota #{formatServiceInvoiceNumber(activeInvoice)} ·{" "}
             {serviceInvoiceStatusLabels[activeInvoice.status]}
           </p>
-          {activeInvoice.accessKey ? <p className="break-all">Chave: {activeInvoice.accessKey}</p> : null}
-          {activeInvoice.rejectionReason ? (
-            <p className="text-destructive">{activeInvoice.rejectionReason}</p>
+          {activeInvoice.accessKey ? (
+            <p className="break-all">Chave: {activeInvoice.accessKey}</p>
+          ) : null}
+          {displayRejectionReason ? (
+            <p className="text-destructive">{displayRejectionReason}</p>
           ) : null}
           <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant="outline">
@@ -121,7 +161,9 @@ export function AccountReceivableNfseSection({
             </Button>
             {activeInvoice.nfseXmlKey ? (
               <Button asChild size="sm" variant="outline">
-                <Link href={`/api/service-invoices/${activeInvoice.id}/file?kind=nfse`}>XML NFS-e</Link>
+                <Link href={`/api/service-invoices/${activeInvoice.id}/file?kind=nfse`}>
+                  XML NFS-e
+                </Link>
               </Button>
             ) : null}
             {activeInvoice.danfseKey || activeInvoice.nfseXmlKey ? (

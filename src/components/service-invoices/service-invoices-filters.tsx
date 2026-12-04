@@ -83,7 +83,7 @@ export function ServiceInvoicesFilters({ query, issuers }: ServiceInvoicesFilter
           <SelectItem value="rejected">Rejeitada</SelectItem>
           <SelectItem value="canceled">Cancelada</SelectItem>
           <SelectItem value="error">Erro</SelectItem>
-          <SelectItem value="pending_retry">Aguardando retry</SelectItem>
+          <SelectItem value="pending_retry">Aguardando confirmação (Sefin)</SelectItem>
         </SelectContent>
       </Select>
 

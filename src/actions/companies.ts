@@ -379,8 +379,8 @@ export async function deleteCompanyAction(input: unknown): Promise<PlatformCompa
     await deleteAllBankReconciliationRulesForCompanyInternal(company.id, tx);
     await deleteAllBillingRunItemsForCompanyInternal(company.id, tx);
     await deleteAllAccountsPayableForCompanyInternal(company.id, tx);
-    await deleteAllAccountsReceivableForCompanyInternal(company.id, tx);
     await deleteAllServiceInvoicesForCompanyInternal(company.id, tx);
+    await deleteAllAccountsReceivableForCompanyInternal(company.id, tx);
     await deleteAllContractsForCompanyInternal(company.id, tx);
     await deleteAllSuppliersForCompanyInternal(company.id, tx);
     await deleteCompanyFinanceSettingsForCompanyInternal(company.id, tx);

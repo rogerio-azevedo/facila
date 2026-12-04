@@ -7,7 +7,11 @@ import {
   text,
   timestamp,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { accountsReceivable } from "./accounts-receivable";
+import { companies } from "./companies";
+import { issuerServiceProfiles } from "./issuer-service-profiles";
 import { issuers } from "./issuers";
 
 export const serviceInvoiceEnvironmentEnum = pgEnum("service_invoice_environment", [
@@ -28,14 +32,22 @@ export const serviceInvoices = pgTable(
   "service_invoices",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    companyId: uuid("company_id").notNull(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
     issuerId: uuid("issuer_id")
       .notNull()
       .references(() => issuers.id, { onDelete: "restrict" }),
-    accountReceivableId: uuid("account_receivable_id").notNull(),
-    issuerServiceProfileId: uuid("issuer_service_profile_id").notNull(),
+    accountReceivableId: uuid("account_receivable_id")
+      .notNull()
+      .references((): AnyPgColumn => accountsReceivable.id, { onDelete: "restrict" }),
+    issuerServiceProfileId: uuid("issuer_service_profile_id").references(
+      () => issuerServiceProfiles.id,
+      { onDelete: "set null" },
+    ),
     dpsSeries: text("dps_series").notNull(),
     dpsNumber: integer("dps_number").notNull(),
+    dpsId: text("dps_id"),
     environment: serviceInvoiceEnvironmentEnum("environment").notNull(),
     layout: text("layout"),
     status: serviceInvoiceStatusEnum("status").notNull().default("pending"),
@@ -74,5 +86,6 @@ export const serviceInvoices = pgTable(
     index("service_invoices_issuer_id_idx").on(table.issuerId),
     index("service_invoices_account_receivable_id_idx").on(table.accountReceivableId),
     index("service_invoices_access_key_idx").on(table.accessKey),
+    index("service_invoices_dps_id_idx").on(table.dpsId),
   ],
 );

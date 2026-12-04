@@ -49,6 +49,64 @@ function attachExtraValores(
   } as DPS;
 }
 
+export type PreparedSignedDps = {
+  dps: DPS;
+  idDps: string;
+  xmlDpsAssinado: string;
+};
+
+/**
+ * Monta, valida (CPF/CNPJ + XSD) e pré-assina a DPS em modo dry-run (sem enviar à Sefin).
+ * Permite persistir `idDps` e o XML assinado (write-ahead) antes da transmissão HTTP.
+ */
+export async function prepareSignedDpsWithProfile(
+  nfseClient: NfseClient,
+  buildParams: BuildDpsParams,
+  options: {
+    tribFed?: TribFederal;
+    unconditionalDiscount?: number;
+  },
+): Promise<PreparedSignedDps> {
+  const { buildDps } = await import("open-nfse");
+
+  const baseDps = buildDps(buildParams);
+  const dps = attachExtraValores(baseDps, {
+    tribFed: options.tribFed,
+    unconditionalDiscount: options.unconditionalDiscount,
+  });
+
+  const dryRun = await nfseClient.emitirDpsPronta(
+    dps as unknown as Parameters<typeof nfseClient.emitirDpsPronta>[0],
+    {
+      dryRun: true,
+      skipCepValidation: true,
+    },
+  );
+
+  return {
+    dps,
+    idDps: dps.infDPS.Id,
+    xmlDpsAssinado: dryRun.xmlDpsAssinado,
+  };
+}
+
+/**
+ * Transmite à Sefin Nacional uma DPS já montada e validada por `prepareSignedDpsWithProfile`.
+ */
+export async function transmitPreparedDps(
+  nfseClient: NfseClient,
+  dps: DPS,
+): Promise<NfseEmitResult> {
+  return nfseClient.emitirDpsPronta(
+    dps as unknown as Parameters<typeof nfseClient.emitirDpsPronta>[0],
+    {
+      skipValidation: true,
+      skipCepValidation: true,
+      skipCpfCnpjValidation: true,
+    },
+  );
+}
+
 export async function emitDpsWithProfile(
   nfseClient: NfseClient,
   buildParams: BuildDpsParams,
@@ -60,18 +118,10 @@ export async function emitDpsWithProfile(
     unconditionalDiscount?: number;
   },
 ): Promise<NfseEmitResult> {
-  const { buildDps } = await import("open-nfse");
-
-  const baseDps = buildDps(buildParams);
-  const dps = attachExtraValores(baseDps, {
+  const prepared = await prepareSignedDpsWithProfile(nfseClient, buildParams, {
     tribFed: options.tribFed,
     unconditionalDiscount: options.unconditionalDiscount,
   });
 
-  return nfseClient.emitirDpsPronta(
-    dps as unknown as Parameters<typeof nfseClient.emitirDpsPronta>[0],
-    {
-      skipCepValidation: true,
-    },
-  );
+  return transmitPreparedDps(nfseClient, prepared.dps);
 }

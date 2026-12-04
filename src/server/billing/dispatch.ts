@@ -3,6 +3,7 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { formatCompetenceMonth } from "@/lib/billing";
+import { parseNfseNumberFromAccessKey } from "@/lib/parse-nfse-access-key";
 import {
   buildPublicInvoiceUrl,
   buildWhatsappBillingMessage,
@@ -160,7 +161,7 @@ export async function sendBillingEmailForReceivable(params: {
     dueDateYmd: row.receivable.dueDate.toISOString().slice(0, 10),
     nfseNumber:
       row.invoice && row.invoice.status === "authorized"
-        ? String(row.invoice.dpsNumber)
+        ? String(parseNfseNumberFromAccessKey(row.invoice.accessKey) ?? row.invoice.dpsNumber)
         : null,
     linhaDigitavel: row.receivable.linhaDigitavel,
     pixCopyPaste: row.receivable.pixCopyPaste,

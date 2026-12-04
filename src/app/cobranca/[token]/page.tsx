@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 
 import { PublicInvoiceView } from "@/components/public/public-invoice-view";
 import { formatCompetenceMonth } from "@/lib/billing";
+import { parseNfseNumberFromAccessKey } from "@/lib/parse-nfse-access-key";
 import { loadPublicReceivableByToken } from "@/server/billing/invoice-documents";
 
 export const dynamic = "force-dynamic";
@@ -94,7 +95,11 @@ export default async function PublicInvoicePage({ params }: PublicInvoicePagePro
         ),
         hasNfseXml: Boolean(hasAuthorizedNfse && loaded.invoice?.nfseXmlKey),
         nfseNumber: hasAuthorizedNfse
-          ? String(loaded.invoice?.dpsNumber ?? "")
+          ? String(
+              parseNfseNumberFromAccessKey(loaded.invoice?.accessKey) ??
+                loaded.invoice?.dpsNumber ??
+                "",
+            )
           : null,
         nfseAccessKey: hasAuthorizedNfse ? (loaded.invoice?.accessKey ?? null) : null,
       }}

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lte, or } from "drizzle-orm";
 
 import type { ServiceInvoiceListQuery } from "@/schemas/service-invoices";
 import { db, type DbTransaction } from "@/server/db";
@@ -36,15 +36,17 @@ export type CreateServiceInvoiceInput = {
   companyId: string;
   issuerId: string;
   accountReceivableId: string;
-  issuerServiceProfileId: string;
+  issuerServiceProfileId?: string | null;
   dpsSeries: string;
   dpsNumber: number;
+  dpsId?: string | null;
   environment: "homologacao" | "producao";
   layout?: "nt004" | "nt009";
 };
 
 export type UpdateServiceInvoiceInput = Partial<{
   status: ServiceInvoiceRecord["status"];
+  dpsId: string | null;
   layout: string | null;
   accessKey: string | null;
   dpsXmlKey: string | null;
@@ -91,9 +93,10 @@ export async function createServiceInvoice(
       companyId: input.companyId,
       issuerId: input.issuerId,
       accountReceivableId: input.accountReceivableId,
-      issuerServiceProfileId: input.issuerServiceProfileId,
+      issuerServiceProfileId: input.issuerServiceProfileId ?? null,
       dpsSeries: input.dpsSeries,
       dpsNumber: input.dpsNumber,
+      dpsId: input.dpsId ?? null,
       environment: input.environment,
       layout: input.layout ?? null,
       status: "pending",
@@ -296,4 +299,31 @@ export async function deleteAllServiceInvoicesForCompanyInternal(
   tx: DbTransaction,
 ): Promise<void> {
   await tx.delete(serviceInvoices).where(eq(serviceInvoices.companyId, companyId));
+}
+
+export async function getServiceInvoiceByIdInternal(
+  id: string,
+): Promise<ServiceInvoiceRecord | null> {
+  const row = await db.query.serviceInvoices.findFirst({
+    where: eq(serviceInvoices.id, id),
+  });
+
+  return row ?? null;
+}
+
+export async function listPendingReconciliationInvoicesInternal(options?: {
+  stalePendingBefore?: Date;
+  limit?: number;
+}): Promise<ServiceInvoiceRecord[]> {
+  const staleBefore = options?.stalePendingBefore ?? new Date(Date.now() - 5 * 60 * 1000);
+  const limit = options?.limit ?? 50;
+
+  return db.query.serviceInvoices.findMany({
+    where: or(
+      eq(serviceInvoices.status, "pending_retry"),
+      and(eq(serviceInvoices.status, "pending"), lte(serviceInvoices.updatedAt, staleBefore)),
+    ),
+    orderBy: [desc(serviceInvoices.updatedAt)],
+    limit,
+  });
 }

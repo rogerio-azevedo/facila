@@ -7,11 +7,14 @@ import { IssuerForm } from "@/components/issuers/issuer-form";
 import { IssuerServiceProfilesSection } from "@/components/issuers/issuer-service-profiles-section";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { resolveCertificateExpiryStatus } from "@/lib/certificate-cnpj";
 import { formatCnpj } from "@/lib/format-document";
 import { getPrimaryAddressForIssuer } from "@/server/dal/addresses";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
+import { requireCompanyContext } from "@/server/dal/context";
 import { listIssuerServiceProfiles } from "@/server/dal/issuer-service-profiles";
 import { getIssuerById } from "@/server/dal/issuers";
+import { can } from "@/server/policies";
 
 type IssuerDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -19,11 +22,14 @@ type IssuerDetailPageProps = {
 
 export default async function IssuerDetailPage({ params }: IssuerDetailPageProps) {
   const { id } = await params;
-  const issuer = await getIssuerById(id);
+  const [ctx, issuer] = await Promise.all([requireCompanyContext(), getIssuerById(id)]);
 
   if (!issuer) {
     notFound();
   }
+
+  const canManageCredentials = can(ctx, "issuers:credentials");
+  const certificateExpiryStatus = resolveCertificateExpiryStatus(issuer.certificateExpiresAt);
 
   const [address, profiles, bankAccounts] = await Promise.all([
     getPrimaryAddressForIssuer(id),
@@ -48,7 +54,9 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
         fileName={issuer.certificateFileName}
         uploadedAt={issuer.certificateUploadedAt}
         expiresAt={issuer.certificateExpiresAt}
+        expiryStatus={certificateExpiryStatus}
         subjectCn={issuer.certificateSubjectCn}
+        canManageCredentials={canManageCredentials}
       />
 
       <IssuerServiceProfilesSection
