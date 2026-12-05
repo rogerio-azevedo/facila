@@ -4,12 +4,16 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 
 import {
+  computeInterStatementWindow,
   findMatchingSyntheticSettlementForStatementEntry,
   getTodayYmdBrazil,
+  resolveEffectiveStatementCutoffYmd,
   shiftYmdDays,
 } from "@/lib/inter-helpers";
+import { getBankAccountStatementSyncStartDateForCompanyInternal } from "@/server/dal/bank-accounts";
 import {
   computeStatementFingerprint,
+  getOpeningBalanceTransactionForCompanyInternal,
   listUnlinkedInterSettlementTransactionsInWindowForCompany,
   updateBankTransactionInternal,
 } from "@/server/dal/bank-transactions";
@@ -145,19 +149,35 @@ export async function syncInterStatementAndBalance(params: {
   bankAccountId: string;
   days?: number;
 }) {
-  const days = params.days && params.days > 0 ? Math.min(params.days, 90) : 15;
-  const end = new Date();
-  const start = new Date(end);
-  start.setDate(start.getDate() - days);
+  const [configuredCutoffYmd, openingBalanceTx] = await Promise.all([
+    getBankAccountStatementSyncStartDateForCompanyInternal(
+      params.companyId,
+      params.bankAccountId,
+    ),
+    getOpeningBalanceTransactionForCompanyInternal(params.companyId, params.bankAccountId),
+  ]);
+
+  const effectiveCutoffYmd = resolveEffectiveStatementCutoffYmd({
+    statementSyncStartDateYmd: configuredCutoffYmd,
+    openingBalanceDateYmd: openingBalanceTx ? formatYmd(openingBalanceTx.postedAt) : null,
+  });
+
+  const statementWindow = computeInterStatementWindow({
+    todayBrazilYmd: getTodayYmdBrazil(),
+    days: params.days,
+    cutoffYmd: effectiveCutoffYmd,
+  });
 
   const [balance, transactions] = await Promise.all([
     getInterBalance(params.bankAccountId, params.companyId),
-    getInterStatement(
-      params.bankAccountId,
-      formatYmd(start),
-      formatYmd(end),
-      params.companyId,
-    ),
+    statementWindow.skippedWholeWindow
+      ? Promise.resolve([])
+      : getInterStatement(
+          params.bankAccountId,
+          statementWindow.dataInicio,
+          statementWindow.dataFim,
+          params.companyId,
+        ),
   ]);
 
   const entries: Array<{
@@ -168,10 +188,16 @@ export async function syncInterStatementAndBalance(params: {
     externalFitId: string;
     fingerprintHash: string;
   }> = [];
+  let skippedBeforeCutoff = 0;
 
   for (const tx of transactions) {
     const postedAtYmd = (tx.dataEntrada ?? "").slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(postedAtYmd)) continue;
+
+    if (effectiveCutoffYmd && postedAtYmd < effectiveCutoffYmd) {
+      skippedBeforeCutoff += 1;
+      continue;
+    }
 
     const rawValue = Math.abs(Number(tx.valor ?? 0));
     if (!Number.isFinite(rawValue) || rawValue === 0) continue;
@@ -322,6 +348,8 @@ export async function syncInterStatementAndBalance(params: {
   return {
     balance: Number(balance.disponivel ?? 0),
     fetchedTransactions: transactions.length,
+    effectiveCutoffYmd,
+    skippedBeforeCutoff,
     ...ingestResult,
     skippedDuplicates: ingestResult.skippedDuplicates + dedupedAgainstSettlements,
   };

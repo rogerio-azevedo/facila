@@ -315,6 +315,8 @@ export async function syncInterStatementAction(
     fetchedTransactions: number;
     inserted: number;
     skippedDuplicates: number;
+    skippedBeforeCutoff: number;
+    effectiveCutoffYmd: string | null;
     settledCharges: number;
   }>
 > {
@@ -352,6 +354,12 @@ export async function syncInterStatementAction(
       `Saldo atualizado`,
       ...(settledCharges > 0 ? [`${settledCharges} conta(s) a receber baixada(s)`] : []),
       `${res.inserted} lançamento(s) novo(s) importado(s) (${res.skippedDuplicates} duplicado(s) ignorado(s))`,
+      ...(res.skippedBeforeCutoff > 0
+        ? [`${res.skippedBeforeCutoff} anterior(es) ao corte ignorado(s)`]
+        : []),
+      ...(res.effectiveCutoffYmd
+        ? [`corte a partir de ${res.effectiveCutoffYmd.split("-").reverse().join("/")}`]
+        : []),
     ];
 
     return {
@@ -362,6 +370,8 @@ export async function syncInterStatementAction(
         fetchedTransactions: res.fetchedTransactions,
         inserted: res.inserted,
         skippedDuplicates: res.skippedDuplicates,
+        skippedBeforeCutoff: res.skippedBeforeCutoff,
+        effectiveCutoffYmd: res.effectiveCutoffYmd,
         settledCharges,
       },
     };

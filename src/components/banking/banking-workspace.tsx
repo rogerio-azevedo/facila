@@ -333,6 +333,7 @@ export function BankingWorkspace({
             name: a.name,
             bankCode: a.bankCode,
             bankName: a.bankName,
+            statementSyncStartDate: a.statementSyncStartDate,
             hasInterCredentials: a.hasInterCredentials,
             computedBalance: a.computedBalance,
             unmatchedCount: a.unmatchedCount,

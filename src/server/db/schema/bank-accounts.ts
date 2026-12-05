@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   index,
   numeric,
   pgTable,
@@ -36,6 +37,7 @@ export const bankAccounts = pgTable(
     currency: varchar("currency", { length: 3 }).notNull().default("BRL"),
     isDefault: boolean("is_default").notNull().default(false),
     status: varchar("status", { length: 24 }).notNull().default("active"),
+    statementSyncStartDate: date("statement_sync_start_date", { mode: "date" }),
     interClientId: text("inter_client_id"),
     interClientSecretCiphertext: text("inter_client_secret_ciphertext"),
     interCertFileKey: text("inter_cert_file_key"),

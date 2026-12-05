@@ -78,6 +78,7 @@ export type StatementAccountOption = {
   name: string;
   bankCode: string | null;
   bankName: string | null;
+  statementSyncStartDate: string | null;
   hasInterCredentials: boolean;
   computedBalance: number;
   unmatchedCount: number;
@@ -173,6 +174,8 @@ export function BankStatementWorkspace({
   }>({ open: false, key: 0, initial: null });
 
   const selectedAccount = accounts.find((a) => a.id === selectedAccountId) ?? null;
+  const effectiveCutoffYmd =
+    selectedAccount?.statementSyncStartDate ?? openingBalance?.postedAtYmd ?? null;
 
   function navigateWithFilters(next: {
     accountId?: string;
@@ -231,6 +234,8 @@ export function BankStatementWorkspace({
         totalParsed?: number;
         inserted?: number;
         skippedDuplicates?: number;
+        skippedBeforeCutoff?: number;
+        effectiveCutoffYmd?: string | null;
         autoMatched?: number;
         autoCategorized?: number;
       };
@@ -246,6 +251,11 @@ export function BankStatementWorkspace({
         `${data.inserted ?? 0} lançamento(s) novo(s) importado(s)`,
         `${data.skippedDuplicates ?? 0} duplicado(s) ignorado(s)`,
       ];
+      if ((data.skippedBeforeCutoff ?? 0) > 0) {
+        parts.push(
+          `${data.skippedBeforeCutoff} anterior(es) ao corte${data.effectiveCutoffYmd ? ` (${formatDate(data.effectiveCutoffYmd)})` : ""} ignorado(s)`,
+        );
+      }
       if ((data.autoMatched ?? 0) > 0) {
         parts.push(`${data.autoMatched} conciliado(s) automaticamente por regra`);
       } else if ((data.autoCategorized ?? 0) > 0) {
@@ -649,6 +659,14 @@ export function BankStatementWorkspace({
                     <span className="text-muted-foreground">Saldo Inter: </span>
                     <span className="font-mono font-semibold tabular-nums text-foreground">
                       {formatCurrency(selectedAccount.interLastBalance)}
+                    </span>
+                  </div>
+                ) : null}
+                {effectiveCutoffYmd ? (
+                  <div className="border-l pl-3">
+                    <span className="text-muted-foreground">Corte: </span>
+                    <span className="font-mono font-medium text-foreground">
+                      {formatDate(effectiveCutoffYmd)}
                     </span>
                   </div>
                 ) : null}
@@ -1113,6 +1131,10 @@ export function BankStatementWorkspace({
                 value={openingDate}
                 onChange={(e) => setOpeningDate(e.target.value)}
               />
+              <p className="text-xs text-muted-foreground">
+                Se a conta não tiver data de corte própria, a sincronização Inter e o OFX passam a
+                ignorar lançamentos anteriores a esta data.
+              </p>
             </div>
 
             <div className="space-y-1.5">

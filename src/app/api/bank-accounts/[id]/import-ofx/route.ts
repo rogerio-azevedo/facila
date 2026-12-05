@@ -1,10 +1,14 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 
+import { resolveEffectiveStatementCutoffYmd } from "@/lib/inter-helpers";
 import { decodeOfxBuffer, parseOfxStatement } from "@/lib/ofx-parser";
 import { ingestStatementWithRules } from "@/server/banking/reconciliation";
 import { getBankAccountById } from "@/server/dal/bank-accounts";
-import { computeStatementFingerprint } from "@/server/dal/bank-transactions";
+import {
+  computeStatementFingerprint,
+  getOpeningBalanceTransaction,
+} from "@/server/dal/bank-transactions";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
 import { can } from "@/server/policies";
 
@@ -28,7 +32,10 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const { id } = await context.params;
-    const account = await getBankAccountById(id);
+    const [account, openingTx] = await Promise.all([
+      getBankAccountById(id),
+      getOpeningBalanceTransaction(id),
+    ]);
     if (!account) {
       return NextResponse.json(
         { error: "Conta bancária não encontrada." },
@@ -67,12 +74,22 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
+    const effectiveCutoffYmd = resolveEffectiveStatementCutoffYmd({
+      statementSyncStartDateYmd: account.statementSyncStartDate,
+      openingBalanceDateYmd: openingTx ? openingTx.postedAt.toISOString().slice(0, 10) : null,
+    });
+
+    const eligibleEntries = effectiveCutoffYmd
+      ? parsed.entries.filter((entry) => entry.postedAtYmd >= effectiveCutoffYmd)
+      : parsed.entries;
+    const skippedBeforeCutoff = parsed.entries.length - eligibleEntries.length;
+
     const result = await ingestStatementWithRules({
       companyId: ctx.companyId,
       bankAccountId: account.id,
       source: "ofx_import",
       actorUserId: ctx.userId,
-      entries: parsed.entries.map((entry) => ({
+      entries: eligibleEntries.map((entry) => ({
         postedAt: new Date(`${entry.postedAtYmd}T00:00:00.000Z`),
         postedAtYmd: entry.postedAtYmd,
         amount: entry.amount,
@@ -95,6 +112,8 @@ export async function POST(request: Request, context: RouteContext) {
       totalParsed: parsed.entries.length,
       inserted: result.inserted,
       skippedDuplicates: result.skippedDuplicates,
+      skippedBeforeCutoff,
+      effectiveCutoffYmd,
       autoMatched: result.autoMatched,
       autoCategorized: result.autoCategorized,
       bankId: parsed.bankId,

@@ -101,6 +101,7 @@ export default async function BankingPage({ searchParams }: BankingPageProps) {
           currency: acc.currency,
           isDefault: acc.isDefault,
           status: acc.status,
+          statementSyncStartDate: acc.statementSyncStartDate,
           hasInterCredentials: acc.hasInterCredentials,
           interCertFilename: acc.interCertFilename,
           interCredentialsUploadedAt: acc.interCredentialsUploadedAt,

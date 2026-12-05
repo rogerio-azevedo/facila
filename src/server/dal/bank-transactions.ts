@@ -389,6 +389,30 @@ export async function getBankTransactionById(
   return row ?? null;
 }
 
+export async function getOpeningBalanceTransactionForCompanyInternal(
+  companyId: string,
+  bankAccountId: string,
+  tx?: DbTransaction,
+): Promise<{ id: string; postedAt: Date; amount: string } | null> {
+  const [row] = await dbOrTx(tx)
+    .select({
+      id: bankTransactions.id,
+      postedAt: bankTransactions.postedAt,
+      amount: bankTransactions.amount,
+    })
+    .from(bankTransactions)
+    .where(
+      and(
+        eq(bankTransactions.companyId, companyId),
+        eq(bankTransactions.bankAccountId, bankAccountId),
+        eq(bankTransactions.source, "opening_balance"),
+      ),
+    )
+    .limit(1);
+
+  return row ?? null;
+}
+
 export async function getOpeningBalanceTransaction(
   bankAccountId: string,
   tx?: DbTransaction,

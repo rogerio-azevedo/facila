@@ -184,6 +184,65 @@ export function shiftYmdDays(ymd: string, deltaDays: number): string {
   return base.toISOString().slice(0, 10);
 }
 
+function normalizeValidYmd(value?: string | null): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const parsed = new Date(`${trimmed}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
+    return null;
+  }
+  return trimmed;
+}
+
+/**
+ * Resolve a data mínima efetiva (YYYY-MM-DD, inclusiva) para importação de extrato.
+ * Prioriza a data de corte explícita da conta; se não configurada, usa a data do saldo inicial.
+ */
+export function resolveEffectiveStatementCutoffYmd(params: {
+  statementSyncStartDateYmd?: string | null;
+  openingBalanceDateYmd?: string | null;
+}): string | null {
+  return (
+    normalizeValidYmd(params.statementSyncStartDateYmd) ??
+    normalizeValidYmd(params.openingBalanceDateYmd) ??
+    null
+  );
+}
+
+/**
+ * Calcula a janela [dataInicio, dataFim] da consulta de extrato no Banco Inter respeitando
+ * a data de corte configurada (evitando reimportar histórico anterior ao saldo inicial).
+ */
+export function computeInterStatementWindow(params: {
+  todayBrazilYmd: string;
+  days?: number;
+  cutoffYmd?: string | null;
+}): {
+  dataInicio: string;
+  dataFim: string;
+  skippedWholeWindow: boolean;
+} {
+  const clampedDays =
+    params.days && params.days > 0 ? Math.min(Math.floor(params.days), 90) : 15;
+  const dataFim = params.todayBrazilYmd;
+  const rollingStart = shiftYmdDays(dataFim, -clampedDays);
+  const cutoff = normalizeValidYmd(params.cutoffYmd);
+
+  if (!cutoff) {
+    return { dataInicio: rollingStart, dataFim, skippedWholeWindow: false };
+  }
+
+  if (cutoff > dataFim) {
+    return { dataInicio: cutoff, dataFim, skippedWholeWindow: true };
+  }
+
+  return {
+    dataInicio: cutoff > rollingStart ? cutoff : rollingStart,
+    dataFim,
+    skippedWholeWindow: false,
+  };
+}
+
 const INTER_WEBHOOK_PROBE_PATH = "/api/webhooks/inter/cobranca/probe";
 const REDIRECT_STATUSES = new Set([301, 302, 307, 308]);
 

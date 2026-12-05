@@ -36,6 +36,30 @@ const optionalPercent = z.preprocess(
   z.number().min(0, { error: "Percentual inválido" }).max(100, { error: "Percentual inválido" }).nullable(),
 );
 
+function isValidYmd(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+const optionalYmdDate = z.preprocess(
+  (value) => {
+    if (value === null || value === undefined) return null;
+    if (value instanceof Date) {
+      return Number.isNaN(value.getTime()) ? "invalid" : value.toISOString().slice(0, 10);
+    }
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      return trimmed === "" ? null : trimmed;
+    }
+    return value;
+  },
+  z
+    .string()
+    .refine(isValidYmd, { message: "Data de corte inválida (use AAAA-MM-DD)" })
+    .nullable(),
+);
+
 export const bankAccountSchema = z.object({
   name: z
     .string()
@@ -55,9 +79,15 @@ export const bankAccountSchema = z.object({
   currency: z.string().trim().length(3).default("BRL"),
   isDefault: z.boolean().default(false),
   status: z.enum(["active", "inactive"]).default("active"),
+  statementSyncStartDate: optionalYmdDate,
+});
+
+export const bankAccountStatementCutoffSchema = z.object({
+  statementSyncStartDate: optionalYmdDate,
 });
 
 export type BankAccountInput = z.infer<typeof bankAccountSchema>;
+export type BankAccountStatementCutoffInput = z.infer<typeof bankAccountStatementCutoffSchema>;
 export type BankAccountType = z.infer<typeof bankAccountTypeSchema>;
 export type BankAccountStatus = z.infer<typeof bankAccountStatusSchema>;
 

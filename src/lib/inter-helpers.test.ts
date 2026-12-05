@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildInterContaCorrente,
+  computeInterStatementWindow,
   computeReceivableNetBoletoAmount,
   findMatchingStatementTransactionForInterSettlement,
   findMatchingSyntheticSettlementForStatementEntry,
@@ -11,6 +12,7 @@ import {
   normalizeInterWebhookEvent,
   parseInterAmount,
   resolveCanonicalInterWebhookUrl,
+  resolveEffectiveStatementCutoffYmd,
   resolveInterPaymentMethod,
   shiftYmdDays,
   validateInterChargeConstraints,
@@ -244,5 +246,89 @@ describe("inter-helpers", () => {
     );
 
     expect(matched?.id).toBe("syn-1");
+  });
+
+  it("resolves effective statement cutoff preferring explicit config and falling back to opening balance", () => {
+    expect(
+      resolveEffectiveStatementCutoffYmd({
+        statementSyncStartDateYmd: "2026-12-01",
+        openingBalanceDateYmd: "2026-11-30",
+      }),
+    ).toBe("2026-12-01");
+
+    expect(
+      resolveEffectiveStatementCutoffYmd({
+        statementSyncStartDateYmd: null,
+        openingBalanceDateYmd: "2026-12-01",
+      }),
+    ).toBe("2026-12-01");
+
+    expect(
+      resolveEffectiveStatementCutoffYmd({
+        statementSyncStartDateYmd: "2026-02-31",
+        openingBalanceDateYmd: "2026-12-01",
+      }),
+    ).toBe("2026-12-01");
+
+    expect(
+      resolveEffectiveStatementCutoffYmd({
+        statementSyncStartDateYmd: "",
+        openingBalanceDateYmd: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("clamps Inter statement sync window to cutoff date and skips future cutoffs", () => {
+    // Rolling 30d from 2026-12-05 would start at 2026-11-05, but cutoff 2026-12-01 protects November
+    expect(
+      computeInterStatementWindow({
+        todayBrazilYmd: "2026-12-05",
+        days: 30,
+        cutoffYmd: "2026-12-01",
+      }),
+    ).toEqual({
+      dataInicio: "2026-12-01",
+      dataFim: "2026-12-05",
+      skippedWholeWindow: false,
+    });
+
+    // Cutoff older than rolling window keeps rolling start
+    expect(
+      computeInterStatementWindow({
+        todayBrazilYmd: "2026-12-25",
+        days: 15,
+        cutoffYmd: "2026-12-01",
+      }),
+    ).toEqual({
+      dataInicio: "2026-12-10",
+      dataFim: "2026-12-25",
+      skippedWholeWindow: false,
+    });
+
+    // Future cutoff skips statement query instead of sending dataInicio > dataFim
+    expect(
+      computeInterStatementWindow({
+        todayBrazilYmd: "2026-12-05",
+        days: 15,
+        cutoffYmd: "2026-12-10",
+      }),
+    ).toEqual({
+      dataInicio: "2026-12-10",
+      dataFim: "2026-12-05",
+      skippedWholeWindow: true,
+    });
+
+    // Without cutoff, clamps days to 90 max
+    expect(
+      computeInterStatementWindow({
+        todayBrazilYmd: "2026-12-05",
+        days: 120,
+        cutoffYmd: null,
+      }),
+    ).toEqual({
+      dataInicio: "2026-09-06",
+      dataFim: "2026-12-05",
+      skippedWholeWindow: false,
+    });
   });
 });

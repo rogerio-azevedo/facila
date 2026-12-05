@@ -13,6 +13,7 @@ import {
   WebhookIcon,
 } from "lucide-react";
 
+import { updateBankAccountStatementCutoffAction } from "@/actions/bank-accounts";
 import { listBankWebhookEventsAction } from "@/actions/bank-webhook-events";
 import {
   deleteInterWebhookAction,
@@ -42,7 +43,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatCurrency } from "@/lib/format-currency";
+import { formatCurrency, formatDate } from "@/lib/format-currency";
 import { bankWebhookEventStatusLabels } from "@/schemas/bank-webhook-events";
 import type { BankWebhookEventDTO } from "@/server/dal/bank-webhook-events";
 
@@ -59,6 +60,7 @@ export type InterAccountDrawerTarget = {
   interWebhookRegisteredAt: Date | null;
   interLastSyncAt: Date | null;
   interLastBalance: number | null;
+  statementSyncStartDate: string | null;
 };
 
 type InterConfigSheetProps = {
@@ -88,6 +90,7 @@ export function InterConfigSheet({
   );
   const [webhookEvents, setWebhookEvents] = useState<BankWebhookEventDTO[] | null>(null);
   const [webhookStatus, setWebhookStatus] = useState<InterWebhookStatusData | null>(null);
+  const [cutoffDate, setCutoffDate] = useState(account?.statementSyncStartDate ?? "");
   const [isPending, startTransition] = useTransition();
 
   const accountId = account?.id ?? null;
@@ -186,6 +189,29 @@ export function InterConfigSheet({
     });
   };
 
+  const handleSaveCutoff = (nextDate: string | null) => {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await updateBankAccountStatementCutoffAction(account.id, {
+        statementSyncStartDate: nextDate,
+      });
+      if (!res.success) {
+        const msg =
+          res.errors?.statementSyncStartDate?.[0] ??
+          res.errors?.form?.[0] ??
+          "Não foi possível salvar a data de corte.";
+        setFeedback({ kind: "error", text: msg });
+        return;
+      }
+      setCutoffDate(nextDate ?? "");
+      setFeedback({
+        kind: "success",
+        text: res.message ?? "Data de corte do extrato salva.",
+      });
+      router.refresh();
+    });
+  };
+
   const handleLoadLogs = () => {
     setFeedback(null);
     startTransition(async () => {
@@ -272,6 +298,15 @@ export function InterConfigSheet({
                   : "Nunca sincronizado"}
               </p>
             </div>
+
+            <div className="sm:col-span-2">
+              <p className="text-muted-foreground">Data inicial do extrato (corte)</p>
+              <p className="mt-0.5 font-mono font-medium text-foreground">
+                {account.statementSyncStartDate
+                  ? `A partir de ${formatDate(account.statementSyncStartDate)}`
+                  : "Automática (usa data do Saldo inicial, se houver)"}
+              </p>
+            </div>
           </div>
 
           {account.hasInterCredentials ? (
@@ -312,6 +347,45 @@ export function InterConfigSheet({
                   <RefreshCwIcon className="mr-1.5 size-4" />
                   Sincronizar extrato & saldo
                 </Button>
+              </div>
+
+              <div className="space-y-1.5 border-t pt-3">
+                <Label htmlFor="inter-statement-cutoff" className="text-xs">
+                  Data inicial do extrato (corte)
+                </Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id="inter-statement-cutoff"
+                    type="date"
+                    value={cutoffDate}
+                    onChange={(e) => setCutoffDate(e.target.value)}
+                    className="h-8 w-44 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isPending}
+                    onClick={() => handleSaveCutoff(cutoffDate || null)}
+                  >
+                    Salvar corte
+                  </Button>
+                  {account.statementSyncStartDate || cutoffDate ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={isPending}
+                      onClick={() => handleSaveCutoff(null)}
+                    >
+                      Limpar
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Evita importar movimentações anteriores ao saldo inicial ao sincronizar com o
+                  Inter ou enviar OFX.
+                </p>
               </div>
 
               {webhookStatus ? (

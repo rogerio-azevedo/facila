@@ -38,7 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCurrency } from "@/lib/format-currency";
+import { formatCurrency, formatDate } from "@/lib/format-currency";
 import {
   bankAccountStatusLabels,
   bankAccountTypeLabels,
@@ -63,6 +63,7 @@ export type BankAccountCardItem = {
   currency: string;
   isDefault: boolean;
   status: BankAccountStatus;
+  statementSyncStartDate: string | null;
   hasInterCredentials: boolean;
   interCertFilename: string | null;
   interCredentialsUploadedAt: Date | null;
@@ -95,6 +96,7 @@ type BankAccountFormValues = {
   paymentInstructions: string;
   isDefault: boolean;
   status: "active" | "inactive";
+  statementSyncStartDate: string;
 };
 
 const EMPTY_FORM: BankAccountFormValues = {
@@ -111,6 +113,7 @@ const EMPTY_FORM: BankAccountFormValues = {
   paymentInstructions: "",
   isDefault: false,
   status: "active",
+  statementSyncStartDate: "",
 };
 
 function isInterBank(code: string | null): boolean {
@@ -173,6 +176,7 @@ export function BankAccountsWorkspace({
       paymentInstructions: account.paymentInstructions ?? "",
       isDefault: account.isDefault,
       status: account.status === "inactive" ? "inactive" : "active",
+      statementSyncStartDate: account.statementSyncStartDate ?? "",
     });
     setFormState({});
     setDialogOpen(true);
@@ -357,6 +361,14 @@ export function BankAccountsWorkspace({
                           : "—"}
                       </p>
                     </div>
+                    {account.statementSyncStartDate ? (
+                      <div className="col-span-2 border-t pt-2">
+                        <span className="text-muted-foreground">Corte do extrato (início)</span>
+                        <p className="font-mono font-medium text-foreground">
+                          {formatDate(account.statementSyncStartDate)}
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
 
                   {interAccount ? (
@@ -593,6 +605,29 @@ export function BankAccountsWorkspace({
                   }
                   placeholder="Ex.: Não receber após 60 dias do vencimento."
                 />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="bank-statement-sync-start-date">
+                  Data inicial do extrato (corte)
+                </Label>
+                <Input
+                  id="bank-statement-sync-start-date"
+                  type="date"
+                  value={values.statementSyncStartDate}
+                  onChange={(e) =>
+                    setValues((v) => ({ ...v, statementSyncStartDate: e.target.value }))
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Lançamentos anteriores a esta data são ignorados ao sincronizar com o Inter ou
+                  importar OFX. Se ficar vazio, usa automaticamente a data do Saldo inicial.
+                </p>
+                {formState.errors?.statementSyncStartDate ? (
+                  <p className="text-xs text-destructive">
+                    {formState.errors.statementSyncStartDate.join(", ")}
+                  </p>
+                ) : null}
               </div>
 
               <label className="flex items-center gap-2 text-sm text-foreground sm:col-span-2">

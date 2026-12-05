@@ -27,6 +27,7 @@ export type BankAccountSafeRecord = {
   currency: string;
   isDefault: boolean;
   status: BankAccountStatus;
+  statementSyncStartDate: string | null;
   hasInterCredentials: boolean;
   interCertFilename: string | null;
   interCredentialsUploadedAt: Date | null;
@@ -52,6 +53,15 @@ function dbOrTx(tx?: DbTransaction) {
   return tx ?? db;
 }
 
+function toYmdOrNull(value: Date | null | undefined): string | null {
+  return value ? value.toISOString().slice(0, 10) : null;
+}
+
+function parseYmdToDateOrNull(ymd: string | null | undefined): Date | null {
+  if (!ymd) return null;
+  return new Date(`${ymd}T00:00:00.000Z`);
+}
+
 function sanitizeBankAccount(row: BankAccountRecord): BankAccountSafeRecord {
   return {
     id: row.id,
@@ -71,6 +81,7 @@ function sanitizeBankAccount(row: BankAccountRecord): BankAccountSafeRecord {
     currency: row.currency,
     isDefault: row.isDefault,
     status: row.status as BankAccountStatus,
+    statementSyncStartDate: toYmdOrNull(row.statementSyncStartDate),
     hasInterCredentials: Boolean(
       row.interClientId &&
         row.interClientSecretCiphertext &&
@@ -216,6 +227,7 @@ export async function createBankAccount(
         currency: input.currency,
         isDefault,
         status: input.status,
+        statementSyncStartDate: parseYmdToDateOrNull(input.statementSyncStartDate),
         createdByUserId: ctx.userId,
       })
       .returning();
@@ -275,6 +287,7 @@ export async function updateBankAccount(
         currency: input.currency,
         isDefault: nextIsDefault,
         status: input.status,
+        statementSyncStartDate: parseYmdToDateOrNull(input.statementSyncStartDate),
         updatedAt: new Date(),
       })
       .where(
@@ -323,6 +336,53 @@ export async function archiveBankAccount(
     .returning({ id: bankAccounts.id });
 
   return Boolean(updated);
+}
+
+export async function updateBankAccountStatementCutoff(
+  bankAccountId: string,
+  statementSyncStartDate: string | null,
+  tx?: DbTransaction,
+): Promise<BankAccountSafeRecord | null> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "bank-accounts:manage")) {
+    throw new ForbiddenError();
+  }
+
+  const [updated] = await dbOrTx(tx)
+    .update(bankAccounts)
+    .set({
+      statementSyncStartDate: parseYmdToDateOrNull(statementSyncStartDate),
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(bankAccounts.companyId, ctx.companyId),
+        eq(bankAccounts.id, bankAccountId),
+        isNull(bankAccounts.archivedAt),
+      ),
+    )
+    .returning();
+
+  return updated ? sanitizeBankAccount(updated) : null;
+}
+
+export async function getBankAccountStatementSyncStartDateForCompanyInternal(
+  companyId: string,
+  bankAccountId: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ statementSyncStartDate: bankAccounts.statementSyncStartDate })
+    .from(bankAccounts)
+    .where(
+      and(
+        eq(bankAccounts.companyId, companyId),
+        eq(bankAccounts.id, bankAccountId),
+        isNull(bankAccounts.archivedAt),
+      ),
+    )
+    .limit(1);
+
+  return toYmdOrNull(row?.statementSyncStartDate);
 }
 
 export async function countBankAccountsForCompanyInternal(companyId: string): Promise<number> {
