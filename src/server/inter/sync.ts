@@ -1,12 +1,21 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
-import { computeStatementFingerprint } from "@/server/dal/bank-transactions";
+import {
+  findMatchingSyntheticSettlementForStatementEntry,
+  getTodayYmdBrazil,
+  shiftYmdDays,
+} from "@/lib/inter-helpers";
+import {
+  computeStatementFingerprint,
+  listUnlinkedInterSettlementTransactionsInWindowForCompany,
+  updateBankTransactionInternal,
+} from "@/server/dal/bank-transactions";
 import { ingestStatementWithRules } from "@/server/banking/reconciliation";
 import { db } from "@/server/db";
-import { bankAccounts } from "@/server/db/schema";
+import { accountsReceivable, bankAccounts, clients } from "@/server/db/schema";
 import {
   getInterBalance,
   getInterStatement,
@@ -39,9 +48,10 @@ export async function syncInterPaidCharges(params?: {
   days?: number;
 }): Promise<InterSyncSummary> {
   const days = params?.days && params.days > 0 ? Math.min(params.days, 90) : 7;
-  const dataFinal = new Date();
-  const dataInicial = new Date(dataFinal);
-  dataInicial.setDate(dataInicial.getDate() - days);
+  const todayBrazilYmd = getTodayYmdBrazil();
+  const dataInicialYmd = shiftYmdDays(todayBrazilYmd, -days);
+  // +1 dia protege contra divergências de fuso horário (UTC vs Brasília) no fim do dia
+  const dataFinalYmd = shiftYmdDays(todayBrazilYmd, 1);
 
   const summary: InterSyncSummary = {
     days,
@@ -72,8 +82,8 @@ export async function syncInterPaidCharges(params?: {
         charges = await listInterCharges(
           account.id,
           {
-            dataInicial: formatYmd(dataInicial),
-            dataFinal: formatYmd(dataFinal),
+            dataInicial: dataInicialYmd,
+            dataFinal: dataFinalYmd,
             filtrarDataPor: "PAGAMENTO",
             situacao,
           },
@@ -106,6 +116,7 @@ export async function syncInterPaidCharges(params?: {
             paymentDateYmd: charge.dataSituacao,
             receivedAmount: charge.valorTotalRecebido,
             nossoNumero: nosso,
+            paymentMethod: charge.paymentMethod,
           });
 
           if (result === "settled") summary.settled += 1;
@@ -190,11 +201,112 @@ export async function syncInterStatementAndBalance(params: {
     });
   }
 
+  // Evita duplicar lançamentos de crédito que já foram baixados automaticamente
+  // via webhook ou sync de liquidações (inter_webhook / inter_sync).
+  let filteredEntries = entries;
+  let dedupedAgainstSettlements = 0;
+
+  const creditEntries = entries.filter((entry) => entry.amount > 0);
+  if (creditEntries.length > 0) {
+    let minYmd = creditEntries[0]!.postedAtYmd;
+    let maxYmd = creditEntries[0]!.postedAtYmd;
+    for (const entry of creditEntries) {
+      if (entry.postedAtYmd < minYmd) minYmd = entry.postedAtYmd;
+      if (entry.postedAtYmd > maxYmd) maxYmd = entry.postedAtYmd;
+    }
+
+    const syntheticRows = await listUnlinkedInterSettlementTransactionsInWindowForCompany({
+      companyId: params.companyId,
+      bankAccountId: params.bankAccountId,
+      from: new Date(`${shiftYmdDays(minYmd, -5)}T00:00:00.000Z`),
+      to: new Date(`${shiftYmdDays(maxYmd, 5)}T00:00:00.000Z`),
+    });
+
+    if (syntheticRows.length > 0) {
+      const arIds = [
+        ...new Set(
+          syntheticRows
+            .map((row) => row.matchedAccountReceivableId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+
+      const arMetaRows =
+        arIds.length > 0
+          ? await db
+              .select({
+                id: accountsReceivable.id,
+                paidAmount: accountsReceivable.paidAmount,
+                nossoNumero: accountsReceivable.nossoNumero,
+                pixTxid: accountsReceivable.pixTxid,
+                clientName: clients.name,
+              })
+              .from(accountsReceivable)
+              .leftJoin(clients, eq(accountsReceivable.clientId, clients.id))
+              .where(
+                and(
+                  eq(accountsReceivable.companyId, params.companyId),
+                  inArray(accountsReceivable.id, arIds),
+                ),
+              )
+          : [];
+
+      const arMetaById = new Map(arMetaRows.map((row) => [row.id, row] as const));
+
+      const syntheticTargets = syntheticRows.map((row) => {
+        const meta = row.matchedAccountReceivableId
+          ? arMetaById.get(row.matchedAccountReceivableId)
+          : undefined;
+        return {
+          id: row.id,
+          paymentDateYmd: row.postedAt.toISOString().slice(0, 10),
+          receivedAmount: Number(meta?.paidAmount ?? row.amount),
+          clientName: meta?.clientName ?? null,
+          nossoNumero: meta?.nossoNumero ?? null,
+          pixTxid: meta?.pixTxid ?? null,
+        };
+      });
+
+      const claimedSyntheticIds = new Set<string>();
+      const keptEntries: typeof entries = [];
+
+      for (const entry of entries) {
+        if (entry.amount <= 0) {
+          keptEntries.push(entry);
+          continue;
+        }
+
+        const availableTargets = syntheticTargets.filter(
+          (target) => !claimedSyntheticIds.has(target.id),
+        );
+        const matchedSynthetic = findMatchingSyntheticSettlementForStatementEntry(
+          entry,
+          availableTargets,
+        );
+
+        if (matchedSynthetic) {
+          claimedSyntheticIds.add(matchedSynthetic.id);
+          dedupedAgainstSettlements += 1;
+          await updateBankTransactionInternal({
+            companyId: params.companyId,
+            transactionId: matchedSynthetic.id,
+            values: { fingerprintHash: entry.fingerprintHash },
+          });
+          continue;
+        }
+
+        keptEntries.push(entry);
+      }
+
+      filteredEntries = keptEntries;
+    }
+  }
+
   const ingestResult = await ingestStatementWithRules({
     companyId: params.companyId,
     bankAccountId: params.bankAccountId,
     source: "inter_statement_api",
-    entries,
+    entries: filteredEntries,
   });
 
   await db
@@ -211,5 +323,6 @@ export async function syncInterStatementAndBalance(params: {
     balance: Number(balance.disponivel ?? 0),
     fetchedTransactions: transactions.length,
     ...ingestResult,
+    skippedDuplicates: ingestResult.skippedDuplicates + dedupedAgainstSettlements,
   };
 }

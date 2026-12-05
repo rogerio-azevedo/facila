@@ -145,6 +145,124 @@ export function normalizePaymentDateYmd(value?: string | null, now = new Date())
   return getTodayYmdBrazil(now);
 }
 
+export function parseInterAmount(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const lastComma = trimmed.lastIndexOf(",");
+  const lastDot = trimmed.lastIndexOf(".");
+  let normalized = trimmed;
+  if (lastComma !== -1 && lastDot !== -1) {
+    normalized =
+      lastComma > lastDot
+        ? trimmed.replace(/\./g, "").replace(",", ".")
+        : trimmed.replace(/,/g, "");
+  } else if (lastComma !== -1) {
+    normalized = trimmed.replace(",", ".");
+  }
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+export function resolveInterPaymentMethod(origemRecebimento?: unknown): "pix" | "boleto" {
+  return String(origemRecebimento ?? "").toUpperCase().includes("PIX") ? "pix" : "boleto";
+}
+
+export function shiftYmdDays(ymd: string, deltaDays: number): string {
+  const base = new Date(`${ymd}T00:00:00.000Z`);
+  if (Number.isNaN(base.getTime())) {
+    return ymd;
+  }
+  base.setUTCDate(base.getUTCDate() + deltaDays);
+  return base.toISOString().slice(0, 10);
+}
+
+const INTER_WEBHOOK_PROBE_PATH = "/api/webhooks/inter/cobranca/probe";
+const REDIRECT_STATUSES = new Set([301, 302, 307, 308]);
+
+/**
+ * Resolve redirecionamentos HTTP (ex.: 308 apex -> www na Vercel) antes de registrar
+ * o webhook no Banco Inter, que não segue redirects em callbacks.
+ * Usa uma rota probe sem enviar o token secreto na requisição.
+ */
+export async function resolveCanonicalInterWebhookUrl(
+  candidateUrl: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ url: string; redirectedFrom: string | null }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(candidateUrl);
+  } catch {
+    return { url: candidateUrl, redirectedFrom: null };
+  }
+
+  if (parsed.protocol !== "https:") {
+    return { url: candidateUrl, redirectedFrom: null };
+  }
+
+  let probeUrl = new URL(INTER_WEBHOOK_PROBE_PATH, parsed.origin);
+
+  for (let hop = 0; hop < 3; hop += 1) {
+    try {
+      const response = await fetcher(probeUrl.toString(), {
+        method: "HEAD",
+        redirect: "manual",
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (!REDIRECT_STATUSES.has(response.status)) {
+        break;
+      }
+
+      const location = response.headers.get("location");
+      if (!location) {
+        break;
+      }
+
+      const next = new URL(location, probeUrl);
+      if (
+        next.protocol !== "https:" ||
+        next.pathname !== INTER_WEBHOOK_PROBE_PATH ||
+        next.origin === probeUrl.origin
+      ) {
+        break;
+      }
+
+      probeUrl = next;
+    } catch {
+      break;
+    }
+  }
+
+  if (probeUrl.origin !== parsed.origin) {
+    const resolved = new URL(`${parsed.pathname}${parsed.search}`, probeUrl.origin).toString();
+    return { url: resolved, redirectedFrom: candidateUrl };
+  }
+
+  return { url: candidateUrl, redirectedFrom: null };
+}
+
+export function maskInterWebhookUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    if (segments.length === 0) return parsed.origin;
+    const last = segments[segments.length - 1] ?? "";
+    const maskedLast = last.length > 6 ? `${last.slice(0, 4)}••••${last.slice(-4)}` : "••••••";
+    segments[segments.length - 1] = maskedLast;
+    return `${parsed.origin}/${segments.join("/")}`;
+  } catch {
+    return url;
+  }
+}
+
 export type RawInterWebhookEvent = {
   codigoSolicitacao?: string;
   seuNumero?: string;
@@ -152,7 +270,7 @@ export type RawInterWebhookEvent = {
   dataPagamento?: string;
   dataSituacao?: string;
   dataHoraSituacao?: string;
-  valorTotalRecebido?: number | string;
+  valorTotalRecebido?: number | string | null;
   nossoNumero?: string;
   origemRecebimento?: string;
   cobranca?: RawInterWebhookEvent;
@@ -161,14 +279,8 @@ export type RawInterWebhookEvent = {
 
 export function normalizeInterWebhookEvent(raw: RawInterWebhookEvent) {
   const nested = raw.cobranca ?? {};
-  const origem = String(
-    raw.origemRecebimento ?? nested.origemRecebimento ?? "",
-  ).toUpperCase();
   const rawReceived = raw.valorTotalRecebido ?? nested.valorTotalRecebido;
-  const parsedReceived =
-    rawReceived !== undefined && rawReceived !== null && rawReceived !== ""
-      ? Number(rawReceived)
-      : undefined;
+  const parsedReceived = parseInterAmount(rawReceived);
 
   return {
     codigoSolicitacao: raw.codigoSolicitacao ?? nested.codigoSolicitacao,
@@ -181,15 +293,194 @@ export function normalizeInterWebhookEvent(raw: RawInterWebhookEvent) {
       nested.dataSituacao ??
       raw.dataHoraSituacao ??
       nested.dataHoraSituacao,
-    valorTotalRecebido:
-      parsedReceived !== undefined && Number.isFinite(parsedReceived)
-        ? parsedReceived
-        : undefined,
+    valorTotalRecebido: parsedReceived,
     nossoNumero:
       raw.nossoNumero ??
       nested.nossoNumero ??
       raw.boleto?.nossoNumero ??
       nested.boleto?.nossoNumero,
-    paymentMethod: origem.includes("PIX") ? ("pix" as const) : ("boleto" as const),
+    paymentMethod: resolveInterPaymentMethod(
+      raw.origemRecebimento ?? nested.origemRecebimento,
+    ),
   };
+}
+
+export type InterStatementCandidate = {
+  id: string;
+  postedAtYmd: string;
+  amount: number;
+  description: string;
+  documentNumber?: string | null;
+};
+
+export type InterSettlementMatchTarget = {
+  paymentDateYmd: string;
+  receivedAmount: number;
+  clientName?: string | null;
+  nossoNumero?: string | null;
+  pixTxid?: string | null;
+};
+
+const NAME_STOPWORDS = new Set([
+  "de",
+  "da",
+  "do",
+  "dos",
+  "das",
+  "ltda",
+  "eireli",
+  "epp",
+  "spe",
+  "sa",
+  "me",
+  "ss",
+]);
+
+function normalizeAlphaNum(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function onlyDigitsStr(value?: string | null): string {
+  return (value ?? "").replace(/\D/g, "");
+}
+
+function diffYmdDaysAbs(aYmd: string, bYmd: string): number {
+  const a = Date.parse(`${aYmd}T00:00:00.000Z`);
+  const b = Date.parse(`${bYmd}T00:00:00.000Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 9999;
+  return Math.abs(Math.round((a - b) / 86_400_000));
+}
+
+function matchesClientNameInDescription(
+  description: string,
+  clientName?: string | null,
+): boolean {
+  const normClient = normalizeAlphaNum(clientName ?? "");
+  const normDesc = normalizeAlphaNum(description);
+  if (!normClient || !normDesc) return false;
+
+  if (normClient.length >= 4 && normDesc.includes(normClient)) {
+    return true;
+  }
+
+  const clientTokens = normClient
+    .split(" ")
+    .filter((token) => token.length >= 3 && !NAME_STOPWORDS.has(token));
+
+  if (clientTokens.length === 0) return false;
+
+  const descWords = new Set(normDesc.split(" "));
+
+  if (clientTokens.length === 1) {
+    const single = clientTokens[0]!;
+    return single.length >= 4 && descWords.has(single);
+  }
+
+  let matchedCount = 0;
+  for (const token of clientTokens) {
+    if (descWords.has(token)) {
+      matchedCount += 1;
+    }
+  }
+
+  return matchedCount >= 2;
+}
+
+function matchStrengthStatementToSettlement(
+  entry: {
+    postedAtYmd: string;
+    amount: number;
+    description: string;
+    documentNumber?: string | null;
+  },
+  target: InterSettlementMatchTarget,
+): "identifier" | "name" | null {
+  if (entry.amount <= 0 || target.receivedAmount <= 0) return null;
+  if (Math.abs(entry.amount - target.receivedAmount) > 0.01) return null;
+  if (diffYmdDaysAbs(entry.postedAtYmd, target.paymentDateYmd) > 5) return null;
+
+  const nossoDigits = onlyDigitsStr(target.nossoNumero);
+  if (nossoDigits.length >= 5) {
+    const docDigits = onlyDigitsStr(entry.documentNumber);
+    const descDigits = onlyDigitsStr(entry.description);
+    if (docDigits === nossoDigits || descDigits.includes(nossoDigits)) {
+      return "identifier";
+    }
+  }
+
+  const txid = target.pixTxid?.trim().toLowerCase() ?? "";
+  if (txid.length >= 10) {
+    const descLower = entry.description.toLowerCase();
+    const docLower = (entry.documentNumber ?? "").toLowerCase();
+    if (descLower.includes(txid) || docLower.includes(txid)) {
+      return "identifier";
+    }
+  }
+
+  if (matchesClientNameInDescription(entry.description, target.clientName)) {
+    return "name";
+  }
+
+  return null;
+}
+
+/**
+ * Localiza, sem ambiguidade, um lançamento já importado no extrato bancário que corresponde
+ * à baixa automática de um título Inter (evitando duplicidade no saldo contábil).
+ */
+export function findMatchingStatementTransactionForInterSettlement<
+  T extends InterStatementCandidate,
+>(candidates: T[], target: InterSettlementMatchTarget): T | null {
+  const idMatches: T[] = [];
+  const nameMatches: T[] = [];
+
+  for (const candidate of candidates) {
+    const strength = matchStrengthStatementToSettlement(candidate, target);
+    if (strength === "identifier") {
+      idMatches.push(candidate);
+    } else if (strength === "name") {
+      nameMatches.push(candidate);
+    }
+  }
+
+  if (idMatches.length === 1) return idMatches[0]!;
+  if (idMatches.length === 0 && nameMatches.length === 1) return nameMatches[0]!;
+  return null;
+}
+
+/**
+ * Localiza, sem ambiguidade, uma baixa sintética Inter (inter_webhook / inter_sync) que já
+ * representa um lançamento vindo da API de extrato bancário.
+ */
+export function findMatchingSyntheticSettlementForStatementEntry<
+  T extends InterSettlementMatchTarget & { id: string },
+>(
+  entry: {
+    postedAtYmd: string;
+    amount: number;
+    description: string;
+    documentNumber?: string | null;
+  },
+  settlements: T[],
+): T | null {
+  const idMatches: T[] = [];
+  const nameMatches: T[] = [];
+
+  for (const settlement of settlements) {
+    const strength = matchStrengthStatementToSettlement(entry, settlement);
+    if (strength === "identifier") {
+      idMatches.push(settlement);
+    } else if (strength === "name") {
+      nameMatches.push(settlement);
+    }
+  }
+
+  if (idMatches.length === 1) return idMatches[0]!;
+  if (idMatches.length === 0 && nameMatches.length === 1) return nameMatches[0]!;
+  return null;
 }

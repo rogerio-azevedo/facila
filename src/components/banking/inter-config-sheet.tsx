@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import {
+  AlertTriangleIcon,
   CheckCircle2Icon,
   LandmarkIcon,
   RefreshCwIcon,
@@ -15,11 +16,13 @@ import {
 import { listBankWebhookEventsAction } from "@/actions/bank-webhook-events";
 import {
   deleteInterWebhookAction,
+  getInterWebhookStatusAction,
   registerInterWebhookAction,
   removeInterCredentialsAction,
   syncInterChargesAction,
   syncInterStatementAction,
   testInterConnectionAction,
+  type InterWebhookStatusData,
 } from "@/actions/inter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,7 +87,28 @@ export function InterConfigSheet({
     null,
   );
   const [webhookEvents, setWebhookEvents] = useState<BankWebhookEventDTO[] | null>(null);
+  const [webhookStatus, setWebhookStatus] = useState<InterWebhookStatusData | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  const accountId = account?.id ?? null;
+  const hasInterCredentials = Boolean(account?.hasInterCredentials);
+
+  useEffect(() => {
+    if (!open || !accountId || !hasInterCredentials) {
+      return;
+    }
+
+    let cancelled = false;
+    void getInterWebhookStatusAction(accountId).then((res) => {
+      if (!cancelled && res.success && res.data) {
+        setWebhookStatus(res.data);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, accountId, hasInterCredentials]);
 
   if (!account) {
     return null;
@@ -290,13 +314,60 @@ export function InterConfigSheet({
                 </Button>
               </div>
 
+              {webhookStatus ? (
+                <div className="space-y-1.5 rounded-md border bg-muted/30 p-3 text-xs">
+                  {webhookStatus.isMismatch || webhookStatus.registeredRedirectsTo ? (
+                    <>
+                      <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft px-2.5 py-2 text-warning">
+                        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                        <p className="font-medium">
+                          {webhookStatus.registeredRedirectsTo
+                            ? "A URL registrada no Banco Inter sofre redirecionamento HTTP (301/308). O Inter não segue redirecionamentos em webhooks e a baixa automática falha. Clique em \"Re-registrar webhook\" para corrigir."
+                            : "O webhook registrado no Banco Inter aponta para outro endereço. Clique em \"Re-registrar webhook\" para atualizar para esta plataforma."}
+                        </p>
+                      </div>
+                      {webhookStatus.registeredWebhookUrl ? (
+                        <p className="font-mono text-[11px] break-all text-warning">
+                          Registrada no Inter: {webhookStatus.registeredWebhookUrl}
+                        </p>
+                      ) : null}
+                      {webhookStatus.expectedWebhookUrl ? (
+                        <p className="font-mono text-[11px] break-all text-muted-foreground">
+                          Esperada (sem redirect): {webhookStatus.expectedWebhookUrl}
+                        </p>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="font-mono text-[11px] break-all text-muted-foreground">
+                      URL do webhook:{" "}
+                      {webhookStatus.registeredWebhookUrl ??
+                        webhookStatus.expectedWebhookUrl ??
+                        "Não configurada"}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
               {canManageCredentials ? (
                 <div className="flex flex-wrap gap-2 border-t pt-3">
                   <Button
                     type="button"
                     size="sm"
                     disabled={isPending}
-                    onClick={() => runAction(() => registerInterWebhookAction(account.id))}
+                    onClick={() =>
+                      runAction(async () => {
+                        const res = await registerInterWebhookAction(account.id);
+                        if (res.success && res.data?.webhookUrl) {
+                          setWebhookStatus({
+                            expectedWebhookUrl: res.data.webhookUrl,
+                            registeredWebhookUrl: res.data.webhookUrl,
+                            isMismatch: false,
+                            registeredRedirectsTo: null,
+                          });
+                        }
+                        return res;
+                      })
+                    }
                   >
                     <WebhookIcon className="mr-1.5 size-4" />
                     {account.interWebhookRegisteredAt
@@ -310,7 +381,24 @@ export function InterConfigSheet({
                       size="sm"
                       variant="outline"
                       disabled={isPending}
-                      onClick={() => runAction(() => deleteInterWebhookAction(account.id))}
+                      onClick={() =>
+                        runAction(async () => {
+                          const res = await deleteInterWebhookAction(account.id);
+                          if (res.success) {
+                            setWebhookStatus((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    registeredWebhookUrl: null,
+                                    isMismatch: false,
+                                    registeredRedirectsTo: null,
+                                  }
+                                : null,
+                            );
+                          }
+                          return res;
+                        })
+                      }
                     >
                       Remover webhook
                     </Button>

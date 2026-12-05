@@ -69,10 +69,21 @@ export async function POST(request: Request, context: RouteContext) {
         continue;
       }
 
+      const hasExplicitOrigem = Boolean(
+        (rawEvent.origemRecebimento ?? rawEvent.cobranca?.origemRecebimento)?.trim(),
+      );
       let situacao = normalized.situacao?.toUpperCase() ?? "";
       let nossoNumero = normalized.nossoNumero;
+      let paymentDateYmd = normalized.dataPagamento;
+      let receivedAmount = normalized.valorTotalRecebido;
+      let paymentMethod = normalized.paymentMethod;
 
-      if (normalized.codigoSolicitacao && !INTER_PAID_STATUSES.has(situacao)) {
+      if (
+        normalized.codigoSolicitacao &&
+        (!INTER_PAID_STATUSES.has(situacao) ||
+          receivedAmount === undefined ||
+          !paymentDateYmd)
+      ) {
         try {
           const charge = await getInterCharge(
             account.id,
@@ -80,8 +91,13 @@ export async function POST(request: Request, context: RouteContext) {
             account.companyId,
           );
           const details = parseInterChargeDetails(charge);
-          situacao = details.situacao?.toUpperCase() ?? situacao;
-          nossoNumero = nossoNumero ?? details.nossoNumero;
+          situacao = details.situacao?.toUpperCase() || situacao;
+          nossoNumero = nossoNumero || details.nossoNumero;
+          paymentDateYmd = paymentDateYmd || details.dataSituacao;
+          receivedAmount = receivedAmount ?? details.valorTotalRecebido;
+          if (!hasExplicitOrigem && details.paymentMethod) {
+            paymentMethod = details.paymentMethod;
+          }
         } catch {
           // Segue com dados do payload caso consulta complementar falhe
         }
@@ -93,10 +109,10 @@ export async function POST(request: Request, context: RouteContext) {
         source: "inter_webhook",
         codigoSolicitacao: normalized.codigoSolicitacao,
         situacao,
-        paymentDateYmd: normalized.dataPagamento,
-        receivedAmount: normalized.valorTotalRecebido,
+        paymentDateYmd,
+        receivedAmount,
         nossoNumero,
-        paymentMethod: normalized.paymentMethod,
+        paymentMethod,
       });
 
       await updateBankWebhookEventForCompany(logRow.id, {
@@ -113,6 +129,17 @@ export async function POST(request: Request, context: RouteContext) {
       });
       results.push("failed");
     }
+  }
+
+  if (results.includes("failed")) {
+    return NextResponse.json(
+      {
+        error: "Falha ao processar um ou mais eventos do webhook Inter.",
+        received: events.length,
+        results,
+      },
+      { status: 500 },
+    );
   }
 
   return NextResponse.json({ received: events.length, results });

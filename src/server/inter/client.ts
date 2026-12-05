@@ -9,6 +9,8 @@ import {
   formatLinhaDigitavel,
   isPdfBuffer,
   normalizeInterPdfBuffer,
+  parseInterAmount,
+  resolveInterPaymentMethod,
 } from "@/lib/inter-helpers";
 import { decryptSecret } from "@/server/security/certificate-crypto";
 import {
@@ -82,6 +84,8 @@ export type InterChargeListItem = {
   valorTotalRecebido?: number;
   dataSituacao?: string;
   nossoNumero?: string;
+  origemRecebimento?: string;
+  paymentMethod?: "pix" | "boleto";
 };
 
 export type InterChargeDetails = {
@@ -94,8 +98,12 @@ export type InterChargeDetails = {
   pixTxid?: string;
   situacao?: string;
   valorNominal?: number;
+  valorTotalRecebido?: number;
+  dataSituacao?: string;
   dataVencimento?: string;
   seuNumero?: string;
+  origemRecebimento?: string;
+  paymentMethod?: "pix" | "boleto";
 };
 
 export type InterBalanceResponse = {
@@ -119,6 +127,11 @@ export type InterStatementTransaction = {
 
 type InterChargeCollectionResponse = {
   cobrancas?: Array<Record<string, unknown>>;
+  totalPaginas?: number;
+  totalElementos?: number;
+  tamanhoPagina?: number;
+  primeiraPagina?: boolean;
+  ultimaPagina?: boolean;
   paginacao?: {
     paginaAtual?: number;
     itensPorPagina?: number;
@@ -454,6 +467,17 @@ export function parseInterChargeDetails(
   const pixCopyPasteRaw =
     pix.pixCopiaECola ?? cobranca.pixCopiaECola ?? payload.pixCopiaECola;
   const pixTxidRaw = pix.txid ?? cobranca.txid ?? payload.txid;
+  const origemRecebimento = asText(
+    cobranca.origemRecebimento ?? payload.origemRecebimento,
+  ).trim();
+  const dataSituacao = asText(
+    cobranca.dataSituacao ??
+      cobranca.dataPagamento ??
+      cobranca.dataHoraSituacao ??
+      payload.dataSituacao ??
+      payload.dataPagamento ??
+      payload.dataHoraSituacao,
+  ).trim();
 
   return {
     codigoSolicitacao,
@@ -468,9 +492,17 @@ export function parseInterChargeDetails(
     pixTxid:
       typeof pixTxidRaw === "string" && pixTxidRaw.trim() ? pixTxidRaw.trim() : undefined,
     situacao: asText(cobranca.situacao ?? payload.situacao),
-    valorNominal: Number(cobranca.valorNominal ?? payload.valorNominal ?? 0),
+    valorNominal: parseInterAmount(cobranca.valorNominal ?? payload.valorNominal) ?? 0,
+    valorTotalRecebido: parseInterAmount(
+      cobranca.valorTotalRecebido ?? payload.valorTotalRecebido,
+    ),
+    dataSituacao: dataSituacao || undefined,
     dataVencimento: asText(cobranca.dataVencimento),
     seuNumero: asText(cobranca.seuNumero ?? payload.seuNumero),
+    origemRecebimento: origemRecebimento || undefined,
+    paymentMethod: origemRecebimento
+      ? resolveInterPaymentMethod(origemRecebimento)
+      : undefined,
   };
 }
 
@@ -507,19 +539,22 @@ export async function waitForInterChargeDetails(
 function parseChargeListItem(raw: Record<string, unknown>): InterChargeListItem {
   const cobranca = (raw.cobranca ?? raw) as Record<string, unknown>;
   const boleto = (raw.boleto ?? {}) as Record<string, unknown>;
+  const origemRecebimento = asText(
+    cobranca.origemRecebimento ?? raw.origemRecebimento,
+  ).trim();
 
   return {
     codigoSolicitacao: asText(cobranca.codigoSolicitacao ?? raw.codigoSolicitacao),
     seuNumero: asText(cobranca.seuNumero ?? raw.seuNumero),
     situacao: asText(cobranca.situacao ?? raw.situacao),
-    valorNominal: Number(cobranca.valorNominal ?? raw.valorNominal ?? 0),
-    valorTotalRecebido: Number(
-      cobranca.valorTotalRecebido ??
-        raw.valorTotalRecebido ??
-        cobranca.valorNominal ??
-        raw.valorNominal ??
-        0,
-    ),
+    valorNominal: parseInterAmount(cobranca.valorNominal ?? raw.valorNominal) ?? 0,
+    valorTotalRecebido:
+      parseInterAmount(
+        cobranca.valorTotalRecebido ??
+          raw.valorTotalRecebido ??
+          cobranca.valorNominal ??
+          raw.valorNominal,
+      ) ?? 0,
     dataSituacao: asText(
       cobranca.dataSituacao ??
         cobranca.dataPagamento ??
@@ -529,6 +564,10 @@ function parseChargeListItem(raw: Record<string, unknown>): InterChargeListItem 
         raw.dataHoraSituacao,
     ),
     nossoNumero: asText(boleto.nossoNumero ?? cobranca.nossoNumero ?? raw.nossoNumero),
+    origemRecebimento: origemRecebimento || undefined,
+    paymentMethod: origemRecebimento
+      ? resolveInterPaymentMethod(origemRecebimento)
+      : undefined,
   };
 }
 
@@ -568,10 +607,11 @@ export async function listInterCharges(
     const pageItems = (response.cobrancas ?? []).map(parseChargeListItem);
     allItems.push(...pageItems);
 
-    ultimaPagina =
-      response.paginacao?.ultimaPagina === true ||
-      pageItems.length === 0 ||
-      paginaAtual + 1 >= (response.paginacao?.quantidadeDePaginas ?? 1);
+    const totalPages =
+      response.totalPaginas ?? response.paginacao?.quantidadeDePaginas ?? 1;
+    const isLastFlag =
+      response.ultimaPagina === true || response.paginacao?.ultimaPagina === true;
+    ultimaPagina = isLastFlag || pageItems.length === 0 || paginaAtual + 1 >= totalPages;
     paginaAtual += 1;
   } while (!ultimaPagina);
 

@@ -3,7 +3,7 @@
   "crons": [
     {
       "path": "/api/cron/inter-sync",
-      "schedule": "0 */4 * * *"
+      "schedule": "*/30 * * * *"
     },
     {
       "path": "/api/cron/dunning",

@@ -11,6 +11,7 @@ import { formatCompetenceMonth } from "@/lib/billing";
 import { formatCurrency } from "@/lib/format-currency";
 import { parseAccountReceivableListQuery } from "@/schemas/accounts-receivable";
 import { listAccountsReceivable } from "@/server/dal/accounts-receivable";
+import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listClientsByIds } from "@/server/dal/clients";
 import {
   listContractIdsByNameSearch,
@@ -35,13 +36,16 @@ export default async function AccountsReceivablePage({
   const contractIds = query.q ? await listContractIdsByNameSearch(query.q) : undefined;
   const { items, total, summary } = await listAccountsReceivable(query, { contractIds });
 
-  const [clientSummaries, contractSummaries, issuerOptions] = await Promise.all([
-    listClientsByIds([...new Set(items.map((item) => item.clientId))]),
-    listContractSummariesByIds([
-      ...new Set(items.map((item) => item.contractId).filter(Boolean) as string[]),
-    ]),
-    listIssuerOptions(),
-  ]);
+  const [clientSummaries, contractSummaries, issuerOptions, bankAccountOptions] =
+    await Promise.all([
+      listClientsByIds([...new Set(items.map((item) => item.clientId))]),
+      listContractSummariesByIds([
+        ...new Set(items.map((item) => item.contractId).filter(Boolean) as string[]),
+      ]),
+      listIssuerOptions(),
+      listBankAccountOptions(),
+    ]);
+  const hasInterAccount = bankAccountOptions.some((account) => account.hasInterCredentials);
 
   const clientNameById = new Map(
     clientSummaries.map((client) => [client.id, client.name] as const),
@@ -159,7 +163,11 @@ export default async function AccountsReceivablePage({
           label: issuer.tradeName || issuer.legalName,
         }))}
       />
-      <AccountsReceivableListPanel rows={rows} showIssuer={issuerOptions.length > 1} />
+      <AccountsReceivableListPanel
+        rows={rows}
+        showIssuer={issuerOptions.length > 1}
+        hasInterAccount={hasInterAccount}
+      />
       <AccountsReceivablePagination query={query} total={total} />
     </div>
   );

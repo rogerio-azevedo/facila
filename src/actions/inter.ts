@@ -12,9 +12,14 @@ import {
 } from "@/server/inter/boleto";
 import {
   deleteInterCobrancaWebhook,
+  getInterCobrancaWebhook,
   registerInterCobrancaWebhook,
   testInterOAuthConnection,
 } from "@/server/inter/client";
+import {
+  maskInterWebhookUrl,
+  resolveCanonicalInterWebhookUrl,
+} from "@/server/inter/constants";
 import {
   getInterRuntimeConfig,
   getInterWebhookUrl,
@@ -68,9 +73,74 @@ export async function removeInterCredentialsAction(
   }
 }
 
+export type InterWebhookStatusData = {
+  expectedWebhookUrl: string | null;
+  registeredWebhookUrl: string | null;
+  isMismatch: boolean;
+  registeredRedirectsTo: string | null;
+};
+
+export async function getInterWebhookStatusAction(
+  bankAccountId: string,
+): Promise<InterActionResult<InterWebhookStatusData>> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "bank-accounts:read")) {
+    throw new ForbiddenError();
+  }
+
+  try {
+    const config = await getInterRuntimeConfig(bankAccountId, ctx.companyId);
+    const rawExpectedUrl = getInterWebhookUrl({ interWebhookToken: config.webhookToken });
+
+    const [canonicalExpected, remote] = await Promise.all([
+      rawExpectedUrl
+        ? resolveCanonicalInterWebhookUrl(rawExpectedUrl)
+        : Promise.resolve({ url: "", redirectedFrom: null }),
+      getInterCobrancaWebhook(bankAccountId, ctx.companyId).catch(() => ({
+        webhookUrl: undefined,
+      })),
+    ]);
+
+    const expectedFull = canonicalExpected.url || null;
+    const registeredFull = remote.webhookUrl?.trim() || null;
+
+    const registeredRedirectCheck = registeredFull
+      ? await resolveCanonicalInterWebhookUrl(registeredFull)
+      : { url: "", redirectedFrom: null };
+
+    const isMismatch = Boolean(
+      expectedFull &&
+        registeredFull &&
+        registeredFull.replace(/\/$/, "") !== expectedFull.replace(/\/$/, ""),
+    );
+
+    const canSeeFullUrl = can(ctx, "finance:credentials");
+    const formatUrl = (url: string | null) =>
+      url ? (canSeeFullUrl ? url : maskInterWebhookUrl(url)) : null;
+
+    return {
+      success: true,
+      data: {
+        expectedWebhookUrl: formatUrl(expectedFull),
+        registeredWebhookUrl: formatUrl(registeredFull),
+        isMismatch,
+        registeredRedirectsTo: registeredRedirectCheck.redirectedFrom
+          ? formatUrl(registeredRedirectCheck.url)
+          : null,
+      },
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Falha ao consultar webhook no Banco Inter.",
+    };
+  }
+}
+
 export async function registerInterWebhookAction(
   bankAccountId: string,
-): Promise<InterActionResult<{ webhookUrl: string }>> {
+): Promise<InterActionResult<{ webhookUrl: string; redirectedFrom: string | null }>> {
   const ctx = await requireCompanyContext();
   if (!can(ctx, "finance:credentials")) {
     throw new ForbiddenError();
@@ -78,18 +148,19 @@ export async function registerInterWebhookAction(
 
   try {
     const config = await getInterRuntimeConfig(bankAccountId, ctx.companyId);
-    const webhookUrl = getInterWebhookUrl({ interWebhookToken: config.webhookToken });
-    if (!webhookUrl) {
+    const rawWebhookUrl = getInterWebhookUrl({ interWebhookToken: config.webhookToken });
+    if (!rawWebhookUrl) {
       return { success: false, message: "Token de webhook ausente. Reenvie as credenciais." };
     }
-    if (!webhookUrl.startsWith("https://")) {
+    if (!rawWebhookUrl.startsWith("https://")) {
       return {
         success: false,
-        message: `O Banco Inter exige URL HTTPS pública para webhook (atual: ${webhookUrl}). Configure INTER_WEBHOOK_PUBLIC_URL ou NEXT_PUBLIC_APP_URL.`,
+        message: `O Banco Inter exige URL HTTPS pública para webhook (atual: ${rawWebhookUrl}). Configure INTER_WEBHOOK_PUBLIC_URL ou NEXT_PUBLIC_APP_URL.`,
       };
     }
 
-    await registerInterCobrancaWebhook(bankAccountId, webhookUrl, ctx.companyId);
+    const canonical = await resolveCanonicalInterWebhookUrl(rawWebhookUrl);
+    await registerInterCobrancaWebhook(bankAccountId, canonical.url, ctx.companyId);
 
     await db
       .update(bankAccounts)
@@ -101,8 +172,10 @@ export async function registerInterWebhookAction(
     revalidatePath("/banking");
     return {
       success: true,
-      message: "Webhook de cobrança registrado no Banco Inter.",
-      data: { webhookUrl },
+      message: canonical.redirectedFrom
+        ? `Webhook registrado com a URL canônica sem redirecionamento (${new URL(canonical.url).host}).`
+        : "Webhook de cobrança registrado no Banco Inter.",
+      data: { webhookUrl: canonical.url, redirectedFrom: canonical.redirectedFrom },
     };
   } catch (error) {
     return {
@@ -187,6 +260,52 @@ export async function syncInterChargesAction(
   }
 }
 
+export async function syncAllInterChargesAction(
+  days = 7,
+): Promise<
+  InterActionResult<{
+    consulted: number;
+    settled: number;
+    alreadyPaid: number;
+    errors: number;
+  }>
+> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "finance:manage")) {
+    throw new ForbiddenError();
+  }
+
+  try {
+    const summary = await syncInterPaidCharges({
+      companyId: ctx.companyId,
+      days,
+    });
+
+    revalidatePath("/banking");
+    revalidatePath("/accounts-receivable");
+    revalidatePath("/dashboard");
+
+    return {
+      success: summary.errors === 0,
+      message:
+        summary.errors > 0
+          ? `Sincronização concluída com ${summary.errors} erro(s): ${summary.errorMessages[0] ?? ""}`
+          : `${summary.settled} título(s) baixado(s) · ${summary.alreadyPaid} já quitado(s) (${summary.consulted} consultados nos últimos ${summary.days}d).`,
+      data: {
+        consulted: summary.consulted,
+        settled: summary.settled,
+        alreadyPaid: summary.alreadyPaid,
+        errors: summary.errors,
+      },
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "Falha ao sincronizar liquidações.",
+    };
+  }
+}
+
 export async function syncInterStatementAction(
   bankAccountId: string,
   days = 15,
@@ -196,6 +315,7 @@ export async function syncInterStatementAction(
     fetchedTransactions: number;
     inserted: number;
     skippedDuplicates: number;
+    settledCharges: number;
   }>
 > {
   const ctx = await requireCompanyContext();
@@ -204,6 +324,20 @@ export async function syncInterStatementAction(
   }
 
   try {
+    // Liquida primeiro eventuais boletos/Pix já pagos no Inter para que o extrato
+    // reconheça as baixas automaticamente sem gerar duplicidade.
+    let settledCharges = 0;
+    try {
+      const chargeSummary = await syncInterPaidCharges({
+        companyId: ctx.companyId,
+        bankAccountId,
+        days,
+      });
+      settledCharges = chargeSummary.settled;
+    } catch {
+      // Segue com a sincronização de extrato mesmo se o escopo de cobrança não estiver ativo
+    }
+
     const res = await syncInterStatementAndBalance({
       companyId: ctx.companyId,
       bankAccountId,
@@ -211,16 +345,24 @@ export async function syncInterStatementAction(
     });
 
     revalidatePath("/banking");
+    revalidatePath("/accounts-receivable");
     revalidatePath("/dashboard");
+
+    const parts = [
+      `Saldo atualizado`,
+      ...(settledCharges > 0 ? [`${settledCharges} conta(s) a receber baixada(s)`] : []),
+      `${res.inserted} lançamento(s) novo(s) importado(s) (${res.skippedDuplicates} duplicado(s) ignorado(s))`,
+    ];
 
     return {
       success: true,
-      message: `Saldo atualizado e ${res.inserted} lançamento(s) novo(s) importado(s) (${res.skippedDuplicates} duplicado(s) ignorado(s)).`,
+      message: `${parts.join(" · ")}.`,
       data: {
         balance: res.balance,
         fetchedTransactions: res.fetchedTransactions,
         inserted: res.inserted,
         skippedDuplicates: res.skippedDuplicates,
+        settledCharges,
       },
     };
   } catch (error) {

@@ -2,10 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   buildInterContaCorrente,
   computeReceivableNetBoletoAmount,
+  findMatchingStatementTransactionForInterSettlement,
+  findMatchingSyntheticSettlementForStatementEntry,
   formatLinhaDigitavel,
   isInterBankCode,
+  maskInterWebhookUrl,
   normalizeInterPdfBuffer,
   normalizeInterWebhookEvent,
+  parseInterAmount,
+  resolveCanonicalInterWebhookUrl,
+  resolveInterPaymentMethod,
+  shiftYmdDays,
   validateInterChargeConstraints,
 } from "./inter-helpers";
 
@@ -110,5 +117,132 @@ describe("inter-helpers", () => {
       nossoNumero: "00998877",
       paymentMethod: "pix",
     });
+  });
+
+  it("parses Inter monetary amounts from number and US/BR string formats", () => {
+    expect(parseInterAmount(10)).toBe(10);
+    expect(parseInterAmount("10.00")).toBe(10);
+    expect(parseInterAmount("297,50")).toBe(297.5);
+    expect(parseInterAmount("1.297,50")).toBe(1297.5);
+    expect(parseInterAmount("1,297.50")).toBe(1297.5);
+    expect(parseInterAmount("")).toBeUndefined();
+    expect(parseInterAmount(null)).toBeUndefined();
+    expect(parseInterAmount("invalido")).toBeUndefined();
+    expect(resolveInterPaymentMethod("PIX")).toBe("pix");
+    expect(resolveInterPaymentMethod("BOLETO")).toBe("boleto");
+    expect(shiftYmdDays("2026-12-05", -7)).toBe("2026-11-28");
+    expect(shiftYmdDays("2026-12-05", 1)).toBe("2026-12-06");
+  });
+
+  it("resolves canonical HTTPS webhook URL when apex redirects with HTTP 308 without leaking token", async () => {
+    const probedUrls: string[] = [];
+    const fakeFetch = (async (input: string | URL) => {
+      const url = String(input);
+      probedUrls.push(url);
+      if (url.startsWith("https://facila.com.br/")) {
+        return new Response(null, {
+          status: 308,
+          headers: {
+            location: "https://www.facila.com.br/api/webhooks/inter/cobranca/probe",
+          },
+        });
+      }
+      return new Response(null, { status: 405 });
+    }) as typeof fetch;
+
+    const secretToken = "supersecrettoken1234567890";
+    const resolved = await resolveCanonicalInterWebhookUrl(
+      `https://facila.com.br/api/webhooks/inter/cobranca/${secretToken}`,
+      fakeFetch,
+    );
+
+    expect(resolved).toEqual({
+      url: `https://www.facila.com.br/api/webhooks/inter/cobranca/${secretToken}`,
+      redirectedFrom: `https://facila.com.br/api/webhooks/inter/cobranca/${secretToken}`,
+    });
+    expect(probedUrls.every((u) => !u.includes(secretToken))).toBe(true);
+    expect(
+      maskInterWebhookUrl(`https://www.facila.com.br/api/webhooks/inter/cobranca/${secretToken}`),
+    ).toBe("https://www.facila.com.br/api/webhooks/inter/cobranca/supe••••7890");
+  });
+
+  it("ignores unsafe redirects (path change or HTTP downgrade) when resolving webhook URL", async () => {
+    const fakeFetch = (async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://www.facila.com.br/login" },
+      })) as unknown as typeof fetch;
+
+    const candidate = "https://facila.com.br/api/webhooks/inter/cobranca/token123456789012";
+    const resolved = await resolveCanonicalInterWebhookUrl(candidate, fakeFetch);
+    expect(resolved).toEqual({ url: candidate, redirectedFrom: null });
+  });
+
+  it("matches existing weekend Inter statement entry to settlement without duplicating", () => {
+    const statementRows = [
+      {
+        id: "tx-other",
+        postedAtYmd: "2026-12-05",
+        amount: 20000,
+        description: "Pix recebido — PIX RECEBIDO - Cp :00815319-PVI TECNOLOGIA LTDA",
+        documentNumber: null,
+      },
+      {
+        id: "tx-joey",
+        postedAtYmd: "2026-12-07",
+        amount: 10,
+        description: "Pix recebido — PIX RECEBIDO INTERNO - 00019 9898352 JOEY MIYASATO",
+        documentNumber: null,
+      },
+    ];
+
+    const matched = findMatchingStatementTransactionForInterSettlement(statementRows, {
+      paymentDateYmd: "2026-12-05",
+      receivedAmount: 10,
+      clientName: "Joey Miyasato",
+      nossoNumero: "90961412650",
+      pixTxid: "368089891796496008000w3SPOJxc0cgDVQ",
+    });
+
+    expect(matched?.id).toBe("tx-joey");
+
+    // Ambiguous duplicate statement rows must NOT be auto-matched
+    const ambiguous = findMatchingStatementTransactionForInterSettlement(
+      [
+        statementRows[1]!,
+        { ...statementRows[1]!, id: "tx-joey-2" },
+      ],
+      {
+        paymentDateYmd: "2026-12-05",
+        receivedAmount: 10,
+        clientName: "Joey Miyasato",
+      },
+    );
+    expect(ambiguous).toBeNull();
+  });
+
+  it("matches incoming statement entry to an already-created Inter webhook settlement", () => {
+    const syntheticSettlements = [
+      {
+        id: "syn-1",
+        paymentDateYmd: "2026-12-05",
+        receivedAmount: 10,
+        clientName: "Joey Miyasato",
+        nossoNumero: "90961412650",
+        pixTxid: "368089891796496008000w3SPOJxc0cgDVQ",
+      },
+    ];
+
+    const matched = findMatchingSyntheticSettlementForStatementEntry(
+      {
+        postedAtYmd: "2026-12-07",
+        amount: 10,
+        description: "Pix recebido — PIX RECEBIDO INTERNO - 00019 9898352 JOEY MIYASATO",
+        documentNumber: null,
+      },
+      syntheticSettlements,
+    );
+
+    expect(matched?.id).toBe("syn-1");
   });
 });

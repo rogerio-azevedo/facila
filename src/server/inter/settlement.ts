@@ -4,16 +4,23 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import {
   computeReceivableNetBoletoAmount,
+  findMatchingStatementTransactionForInterSettlement,
   INTER_PAID_STATUSES,
   normalizePaymentDateYmd,
+  parseInterAmount,
+  shiftYmdDays,
 } from "@/lib/inter-helpers";
 import {
   findBankTransactionByExternalFitIdForCompany,
+  findMatchedBankTransactionByReceivableIdForCompany,
   insertBankTransactionForCompany,
+  listUnmatchedStatementTransactionsInWindowForCompany,
+  updateBankTransactionInternal,
 } from "@/server/dal/bank-transactions";
 import { db } from "@/server/db";
 import {
   accountsReceivable,
+  clients,
   companyFinanceSettings,
   financialCategories,
 } from "@/server/db/schema";
@@ -25,7 +32,7 @@ export type InterSettlementInput = {
   codigoSolicitacao?: string;
   situacao?: string;
   paymentDateYmd?: string;
-  receivedAmount?: number;
+  receivedAmount?: number | string | null;
   nossoNumero?: string;
   paymentMethod?: "boleto" | "pix";
 };
@@ -43,11 +50,15 @@ export async function settleInterCharge(
   const codigoSolicitacao = input.codigoSolicitacao?.trim();
   const nossoNumero = input.nossoNumero?.trim();
 
-  let receivable = codigoSolicitacao
+  let matchedRow = codigoSolicitacao
     ? (
         await db
-          .select()
+          .select({
+            receivable: accountsReceivable,
+            clientName: clients.name,
+          })
           .from(accountsReceivable)
+          .leftJoin(clients, eq(accountsReceivable.clientId, clients.id))
           .where(
             and(
               eq(accountsReceivable.companyId, input.companyId),
@@ -60,11 +71,15 @@ export async function settleInterCharge(
       )[0]
     : undefined;
 
-  if (!receivable && nossoNumero) {
-    receivable = (
+  if (!matchedRow && nossoNumero) {
+    matchedRow = (
       await db
-        .select()
+        .select({
+          receivable: accountsReceivable,
+          clientName: clients.name,
+        })
         .from(accountsReceivable)
+        .leftJoin(clients, eq(accountsReceivable.clientId, clients.id))
         .where(
           and(
             eq(accountsReceivable.companyId, input.companyId),
@@ -77,6 +92,7 @@ export async function settleInterCharge(
     )[0];
   }
 
+  const receivable = matchedRow?.receivable;
   if (!receivable) {
     return "not_found";
   }
@@ -85,6 +101,7 @@ export async function settleInterCharge(
     return "already_paid";
   }
 
+  const clientName = matchedRow?.clientName ?? null;
   const paymentDateYmd = normalizePaymentDateYmd(input.paymentDateYmd);
   const paymentDate = new Date(`${paymentDateYmd}T00:00:00.000Z`);
   const expectedNetAmount = computeReceivableNetBoletoAmount({
@@ -93,9 +110,10 @@ export async function settleInterCharge(
     withheldTotal: receivable.withheldTotal,
   });
 
+  const parsedReceived = parseInterAmount(input.receivedAmount);
   const receivedAmount =
-    input.receivedAmount && input.receivedAmount > 0
-      ? Number(input.receivedAmount.toFixed(2))
+    parsedReceived !== undefined && parsedReceived > 0
+      ? Number(parsedReceived.toFixed(2))
       : expectedNetAmount;
 
   const accessoryAmount = Math.max(
@@ -142,36 +160,95 @@ export async function settleInterCharge(
       )[0]?.id ??
       null;
 
-    const existingMain = await findBankTransactionByExternalFitIdForCompany(
-      input.companyId,
-      input.bankAccountId,
-      fitPrefix,
-      tx,
-    );
+    const [existingByFit, existingByReceivable] = await Promise.all([
+      findBankTransactionByExternalFitIdForCompany(
+        input.companyId,
+        input.bankAccountId,
+        fitPrefix,
+        tx,
+      ),
+      findMatchedBankTransactionByReceivableIdForCompany(
+        input.companyId,
+        input.bankAccountId,
+        receivable.id,
+        tx,
+      ),
+    ]);
+
+    const existingMain = existingByFit ?? existingByReceivable;
+    let reconciledStatementTxId: string | null = null;
 
     if (!existingMain && principalAmount > 0) {
-      await insertBankTransactionForCompany(
+      const windowFrom = new Date(`${shiftYmdDays(paymentDateYmd, -5)}T00:00:00.000Z`);
+      const windowTo = new Date(`${shiftYmdDays(paymentDateYmd, 5)}T00:00:00.000Z`);
+      const unmatchedRows = await listUnmatchedStatementTransactionsInWindowForCompany(
         {
           companyId: input.companyId,
           bankAccountId: input.bankAccountId,
-          postedAt: paymentDate,
-          amount: principalAmount,
-          description: `Baixa boleto Inter - ${receivable.description}`,
-          documentNumber: receivable.nossoNumero,
-          externalFitId: fitPrefix,
-          source: input.source,
-          importBatchId: batchId,
-          status: "matched",
-          matchedAccountReceivableId: receivable.id,
-          categoryId: revenueCategoryId,
-          costCenterId: receivable.costCenterId,
-          matchedAt: new Date(),
+          from: windowFrom,
+          to: windowTo,
         },
         tx,
       );
+
+      const matchedStmtTx = findMatchingStatementTransactionForInterSettlement(
+        unmatchedRows.map((row) => ({
+          id: row.id,
+          postedAtYmd: row.postedAt.toISOString().slice(0, 10),
+          amount: Number(row.amount),
+          description: row.description,
+          documentNumber: row.documentNumber,
+        })),
+        {
+          paymentDateYmd,
+          receivedAmount,
+          clientName,
+          nossoNumero: receivable.nossoNumero,
+          pixTxid: receivable.pixTxid,
+        },
+      );
+
+      if (matchedStmtTx) {
+        reconciledStatementTxId = matchedStmtTx.id;
+        await updateBankTransactionInternal(
+          {
+            companyId: input.companyId,
+            transactionId: matchedStmtTx.id,
+            values: {
+              status: "matched",
+              amount: principalAmount.toFixed(2),
+              matchedAccountReceivableId: receivable.id,
+              categoryId: revenueCategoryId,
+              costCenterId: receivable.costCenterId,
+              matchedAt: new Date(),
+            },
+          },
+          tx,
+        );
+      } else {
+        await insertBankTransactionForCompany(
+          {
+            companyId: input.companyId,
+            bankAccountId: input.bankAccountId,
+            postedAt: paymentDate,
+            amount: principalAmount,
+            description: `Baixa boleto Inter - ${receivable.description}`,
+            documentNumber: receivable.nossoNumero,
+            externalFitId: fitPrefix,
+            source: input.source,
+            importBatchId: batchId,
+            status: "matched",
+            matchedAccountReceivableId: receivable.id,
+            categoryId: revenueCategoryId,
+            costCenterId: receivable.costCenterId,
+            matchedAt: new Date(),
+          },
+          tx,
+        );
+      }
     }
 
-    if (accessoryAmount > 0) {
+    if (accessoryAmount > 0 && !existingMain) {
       const accessoryFitId = `${fitPrefix}:accessory`;
       const existingAccessory = await findBankTransactionByExternalFitIdForCompany(
         input.companyId,
@@ -207,7 +284,9 @@ export async function settleInterCharge(
             documentNumber: receivable.nossoNumero,
             externalFitId: accessoryFitId,
             source: input.source,
-            importBatchId: `${batchId}-accessory`,
+            importBatchId: reconciledStatementTxId
+              ? `reconcile-accessory:${reconciledStatementTxId}`
+              : `${batchId}-accessory`,
             status: "matched",
             categoryId: interestCategoryId,
             costCenterId: receivable.costCenterId,

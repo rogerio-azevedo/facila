@@ -1,7 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { FileTextIcon, LandmarkIcon, MailIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
+import { FileTextIcon, LandmarkIcon, MailIcon, RefreshCwIcon } from "lucide-react";
+
+import { syncAllInterChargesAction } from "@/actions/inter";
 
 import {
   AccountsReceivableTable,
@@ -22,13 +25,21 @@ import {
 type AccountsReceivableListPanelProps = {
   rows: AccountReceivableTableRow[];
   showIssuer?: boolean;
+  hasInterAccount?: boolean;
 };
 
 export function AccountsReceivableListPanel({
   rows,
   showIssuer = false,
+  hasInterAccount = false,
 }: AccountsReceivableListPanelProps) {
+  const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [syncFeedback, setSyncFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [isSyncingInter, startSyncTransition] = useTransition();
   const nfseBatch = useNfseBatchEmission();
   const interBatch = useInterBatchBoleto();
   const emailBatch = useBillingBatchEmail();
@@ -106,10 +117,38 @@ export function AccountsReceivableListPanel({
     );
   }
 
-  const busy = nfseBatch.running || interBatch.running || emailBatch.running;
+  function handleSyncInterSettlements() {
+    setSyncFeedback(null);
+    startSyncTransition(async () => {
+      const res = await syncAllInterChargesAction(7);
+      setSyncFeedback({
+        kind: res.success ? "success" : "error",
+        text:
+          res.message ??
+          (res.success
+            ? "Liquidações Inter sincronizadas."
+            : "Falha ao sincronizar baixas Inter."),
+      });
+      router.refresh();
+    });
+  }
+
+  const busy = nfseBatch.running || interBatch.running || emailBatch.running || isSyncingInter;
 
   return (
     <div className="space-y-4">
+      {syncFeedback ? (
+        <div
+          className={`rounded-lg border px-4 py-2.5 text-sm ${
+            syncFeedback.kind === "success"
+              ? "border-success/30 bg-success-soft text-success"
+              : "border-destructive/30 bg-destructive/10 text-destructive"
+          }`}
+        >
+          {syncFeedback.text}
+        </div>
+      ) : null}
+
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 lg:flex-row lg:items-center lg:justify-between">
         <p className="text-sm text-muted-foreground">
           {selectedIds.size > 0
@@ -117,6 +156,20 @@ export function AccountsReceivableListPanel({
             : "Selecione contas para emitir NFS-e, Boletos + Pix Inter ou enviar cobranças por e-mail em lote"}
         </p>
         <div className="flex flex-wrap gap-2">
+          {hasInterAccount ? (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={handleSyncInterSettlements}
+              className="shrink-0"
+            >
+              <RefreshCwIcon
+                className={`mr-1.5 size-4 ${isSyncingInter ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              {isSyncingInter ? "Sincronizando Inter..." : "Sincronizar baixas Inter"}
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             disabled={selectedEmittableRows.length === 0 || busy}

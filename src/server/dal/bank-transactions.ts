@@ -1,7 +1,7 @@
 import "server-only";
 
 import crypto from "node:crypto";
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 
 import {
   findMatchingReconciliationRule,
@@ -84,6 +84,103 @@ export async function findBankTransactionByExternalFitIdForCompany(
     .limit(1);
 
   return row ?? null;
+}
+
+export async function findMatchedBankTransactionByReceivableIdForCompany(
+  companyId: string,
+  bankAccountId: string,
+  accountReceivableId: string,
+  tx?: DbTransaction,
+): Promise<{ id: string } | null> {
+  const [row] = await dbOrTx(tx)
+    .select({ id: bankTransactions.id })
+    .from(bankTransactions)
+    .where(
+      and(
+        eq(bankTransactions.companyId, companyId),
+        eq(bankTransactions.bankAccountId, bankAccountId),
+        eq(bankTransactions.matchedAccountReceivableId, accountReceivableId),
+      ),
+    )
+    .limit(1);
+
+  return row ?? null;
+}
+
+export async function listUnmatchedStatementTransactionsInWindowForCompany(
+  params: {
+    companyId: string;
+    bankAccountId: string;
+    from: Date;
+    to: Date;
+  },
+  tx?: DbTransaction,
+): Promise<
+  Array<{
+    id: string;
+    postedAt: Date;
+    amount: string;
+    description: string;
+    documentNumber: string | null;
+  }>
+> {
+  return dbOrTx(tx)
+    .select({
+      id: bankTransactions.id,
+      postedAt: bankTransactions.postedAt,
+      amount: bankTransactions.amount,
+      description: bankTransactions.description,
+      documentNumber: bankTransactions.documentNumber,
+    })
+    .from(bankTransactions)
+    .where(
+      and(
+        eq(bankTransactions.companyId, params.companyId),
+        eq(bankTransactions.bankAccountId, params.bankAccountId),
+        eq(bankTransactions.status, "unmatched"),
+        inArray(bankTransactions.source, ["inter_statement_api", "ofx_import"]),
+        gte(bankTransactions.postedAt, params.from),
+        lte(bankTransactions.postedAt, params.to),
+      ),
+    );
+}
+
+export async function listUnlinkedInterSettlementTransactionsInWindowForCompany(
+  params: {
+    companyId: string;
+    bankAccountId: string;
+    from: Date;
+    to: Date;
+  },
+  tx?: DbTransaction,
+): Promise<
+  Array<{
+    id: string;
+    postedAt: Date;
+    amount: string;
+    matchedAccountReceivableId: string | null;
+  }>
+> {
+  return dbOrTx(tx)
+    .select({
+      id: bankTransactions.id,
+      postedAt: bankTransactions.postedAt,
+      amount: bankTransactions.amount,
+      matchedAccountReceivableId: bankTransactions.matchedAccountReceivableId,
+    })
+    .from(bankTransactions)
+    .where(
+      and(
+        eq(bankTransactions.companyId, params.companyId),
+        eq(bankTransactions.bankAccountId, params.bankAccountId),
+        eq(bankTransactions.status, "matched"),
+        inArray(bankTransactions.source, ["inter_webhook", "inter_sync"]),
+        isNotNull(bankTransactions.matchedAccountReceivableId),
+        isNull(bankTransactions.fingerprintHash),
+        gte(bankTransactions.postedAt, params.from),
+        lte(bankTransactions.postedAt, params.to),
+      ),
+    );
 }
 
 /**

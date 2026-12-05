@@ -6,7 +6,9 @@ export {
   INTER_PAID_STATUSES,
   buildInterContaCorrente,
   isInterBankCode,
+  maskInterWebhookUrl,
   normalizeBankCode,
+  resolveCanonicalInterWebhookUrl,
 } from "@/lib/inter-helpers";
 
 export const INTER_DEFAULT_BASE_URL = "https://cdpj.partners.bancointer.com.br";
