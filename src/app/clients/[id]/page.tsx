@@ -11,6 +11,7 @@ import { getPrimaryAddressForClient } from "@/server/dal/addresses";
 import { listAccountsReceivableByClientId } from "@/server/dal/accounts-receivable";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { getClientById } from "@/server/dal/clients";
+import { countContractReadjustmentsByContractIds } from "@/server/dal/contract-readjustments";
 import { listContractsByClientId, listContractSummariesByIds } from "@/server/dal/contracts";
 import { listIssuerOptions } from "@/server/dal/issuers";
 
@@ -35,9 +36,16 @@ export default async function EditClientPage({ params, searchParams }: EditClien
     notFound();
   }
 
-  const contractSummaries = await listContractSummariesByIds([
-    ...new Set(receivables.map((item) => item.contractId).filter(Boolean) as string[]),
+  const [contractSummaries, readjustmentCountById] = await Promise.all([
+    listContractSummariesByIds([
+      ...new Set(receivables.map((item) => item.contractId).filter(Boolean) as string[]),
+    ]),
+    countContractReadjustmentsByContractIds(contracts.map((item) => item.id)),
   ]);
+  const contractRows = contracts.map((contract) => ({
+    ...contract,
+    readjustmentCount: readjustmentCountById.get(contract.id) ?? 0,
+  }));
   const contractNameById = new Map(
     contractSummaries.map((contract) => [contract.id, contract.name] as const),
   );
@@ -71,7 +79,7 @@ export default async function EditClientPage({ params, searchParams }: EditClien
       />
       <ClientContractsSection
         clientId={client.id}
-        contracts={contracts}
+        contracts={contractRows}
         returnTo={currentClientHref}
       />
       <ClientAccountsReceivableSection

@@ -18,11 +18,14 @@ export type ContractListItem = {
   id: string;
   clientId: string;
   name: string;
+  originalAmount: string;
   amount: string;
   status: "active" | "inactive" | "suspended" | "ended";
   dueDay: number;
   billingCycle: BillingCycle;
   autoRenew: boolean;
+  hasPenalty: boolean;
+  penaltyTerms: string | null;
   paymentMethod: string;
   startDate: Date;
   endDate: Date | null;
@@ -104,6 +107,12 @@ function buildListWhere(companyId: string, query: ContractListQuery) {
     conditions.push(eq(contracts.status, query.status));
   }
 
+  if (query.hasPenalty === "yes") {
+    conditions.push(eq(contracts.hasPenalty, true));
+  } else if (query.hasPenalty === "no") {
+    conditions.push(eq(contracts.hasPenalty, false));
+  }
+
   if (query.clientId) {
     conditions.push(eq(contracts.clientId, query.clientId));
   }
@@ -113,6 +122,7 @@ function buildListWhere(companyId: string, query: ContractListQuery) {
       or(
         ilike(contracts.name, `%${query.q}%`),
         ilike(contracts.description, `%${query.q}%`),
+        ilike(contracts.penaltyTerms, `%${query.q}%`),
       )!,
     );
   }
@@ -124,11 +134,14 @@ const contractListSelect = {
   id: contracts.id,
   clientId: contracts.clientId,
   name: contracts.name,
+  originalAmount: contracts.originalAmount,
   amount: contracts.amount,
   status: contracts.status,
   dueDay: contracts.dueDay,
   billingCycle: contracts.billingCycle,
   autoRenew: contracts.autoRenew,
+  hasPenalty: contracts.hasPenalty,
+  penaltyTerms: contracts.penaltyTerms,
   paymentMethod: contracts.paymentMethod,
   startDate: contracts.startDate,
   endDate: contracts.endDate,
@@ -398,6 +411,7 @@ export async function createContract(
   }
 
   const database = dbOrTx(tx);
+  const initialAmount = input.originalAmount.toFixed(2);
 
   const [row] = await database
     .insert(contracts)
@@ -406,13 +420,16 @@ export async function createContract(
       clientId: input.clientId,
       name: input.name,
       description: input.description,
-      amount: input.amount.toFixed(2),
+      originalAmount: initialAmount,
+      amount: initialAmount,
       startDate: input.startDate,
       endDate: input.endDate,
       termMonths: input.termMonths,
       dueDay: input.dueDay,
       billingCycle: input.billingCycle,
       autoRenew: input.autoRenew,
+      hasPenalty: input.hasPenalty,
+      penaltyTerms: input.hasPenalty ? (input.penaltyTerms ?? null) : null,
       readjustmentIndex: input.readjustmentIndex,
       readjustmentMonth: input.readjustmentMonth,
       status: input.status,
@@ -437,7 +454,7 @@ export async function createContract(
 export async function updateContract(
   contractId: string,
   input: ContractInput,
-  tx?: DbTransaction,
+  options?: { preserveAmounts?: boolean; tx?: DbTransaction },
 ): Promise<ContractRecord | null> {
   const ctx = await requireCompanyContext();
   if (!can(ctx, "contracts:manage")) {
@@ -449,7 +466,8 @@ export async function updateContract(
     throw new Error("client-not-found");
   }
 
-  const database = dbOrTx(tx);
+  const database = dbOrTx(options?.tx);
+  const initialAmount = input.originalAmount.toFixed(2);
 
   const [row] = await database
     .update(contracts)
@@ -457,13 +475,20 @@ export async function updateContract(
       clientId: input.clientId,
       name: input.name,
       description: input.description,
-      amount: input.amount.toFixed(2),
+      ...(options?.preserveAmounts
+        ? {}
+        : {
+            originalAmount: initialAmount,
+            amount: initialAmount,
+          }),
       startDate: input.startDate,
       endDate: input.endDate,
       termMonths: input.termMonths,
       dueDay: input.dueDay,
       billingCycle: input.billingCycle,
       autoRenew: input.autoRenew,
+      hasPenalty: input.hasPenalty,
+      penaltyTerms: input.hasPenalty ? (input.penaltyTerms ?? null) : null,
       readjustmentIndex: input.readjustmentIndex,
       readjustmentMonth: input.readjustmentMonth,
       status: input.status,
@@ -489,7 +514,7 @@ export async function updateContract(
 
 export async function updateContractAmountAfterReadjustment(
   contractId: string,
-  data: { amount: string; lastReadjustedAt: Date },
+  data: { amount: string; lastReadjustedAt: Date | null },
   tx?: DbTransaction,
 ): Promise<ContractRecord | null> {
   const ctx = await requireCompanyContext();

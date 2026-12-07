@@ -11,6 +11,10 @@ export function buildContractsListHref(params: ContractListQuery): string {
     search.set("status", params.status);
   }
 
+  if (params.hasPenalty) {
+    search.set("hasPenalty", params.hasPenalty);
+  }
+
   if (params.clientId) {
     search.set("clientId", params.clientId);
   }

@@ -47,9 +47,9 @@ export const contractSchema = z
       .or(z.literal(""))
       .transform((v) => (v === "" ? undefined : v))
       .pipe(z.string().optional()),
-    amount: z.coerce
-      .number({ error: "Valor do ciclo obrigatório" })
-      .positive({ error: "Valor deve ser maior que zero" }),
+    originalAmount: z.coerce
+      .number({ error: "Valor original do contrato obrigatório" })
+      .positive({ error: "Valor original deve ser maior que zero" }),
     startDate: z.coerce.date({ error: "Data de início obrigatória" }),
     endDate: z
       .union([z.coerce.date(), z.literal("")])
@@ -72,6 +72,15 @@ export const contractSchema = z
       .default(10),
     billingCycle: billingCycleSchema.default("monthly"),
     autoRenew: z.boolean().default(true),
+    hasPenalty: z.boolean().default(false),
+    penaltyTerms: z
+      .string()
+      .max(2000, { error: "Condições da multa devem ter no máximo 2.000 caracteres" })
+      .trim()
+      .optional()
+      .or(z.literal(""))
+      .transform((v) => (v === "" ? undefined : v))
+      .pipe(z.string().optional()),
     readjustmentIndex: readjustmentIndexSchema.optional().or(z.literal("")),
     readjustmentMonth: z.coerce
       .number()
@@ -107,6 +116,7 @@ export const contractSchema = z
   })
   .transform((data) => ({
     ...data,
+    penaltyTerms: data.hasPenalty ? data.penaltyTerms : undefined,
     readjustmentIndex:
       data.readjustmentIndex === "" || !data.readjustmentIndex
         ? undefined
@@ -114,6 +124,8 @@ export const contractSchema = z
   }));
 
 export type ContractInput = z.infer<typeof contractSchema>;
+
+export const contractPenaltyFilterSchema = z.enum(["yes", "no"]);
 
 const allowedPageSizes = [10, 20, 50] as const;
 
@@ -123,6 +135,7 @@ export const contractListQuerySchema = z.object({
     .optional()
     .transform((value) => value?.trim() ?? ""),
   status: contractStatusSchema.optional(),
+  hasPenalty: contractPenaltyFilterSchema.optional(),
   clientId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).catch(1),
   pageSize: z.coerce
@@ -149,6 +162,7 @@ export function parseContractListQuery(
   return contractListQuerySchema.parse({
     q: get("q"),
     status: get("status"),
+    hasPenalty: get("hasPenalty"),
     clientId: get("clientId"),
     page: get("page"),
     pageSize: get("pageSize"),

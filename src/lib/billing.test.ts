@@ -3,12 +3,15 @@ import {
   addMonthsUtc,
   buildDueDateFromContract,
   buildInstallmentSchedule,
+  calculateAccumulatedReadjustment,
   calculateContractReadjustment,
+  compareCalendarDatesUtc,
   computeSettlementOutcome,
   isContractActiveInCompetenceMonth,
   isContractDueByCycle,
   isOverdue,
   parseCompetenceMonth,
+  suggestNextReadjustmentDate,
 } from "./billing";
 
 function utc(y: number, m: number, d: number): Date {
@@ -179,6 +182,59 @@ describe("calculateContractReadjustment & isOverdue", () => {
     });
     expect(byVal.newAmount).toBe(1125);
     expect(byVal.percentApplied).toBe(12.5);
+  });
+
+  it("computes accumulated readjustment from original to current amount", () => {
+    const up = calculateAccumulatedReadjustment({
+      originalAmount: 1000,
+      currentAmount: 1620,
+    });
+    expect(up.differenceAmount).toBe(620);
+    expect(up.percentAccumulated).toBe(62);
+
+    const unchanged = calculateAccumulatedReadjustment({
+      originalAmount: 1000,
+      currentAmount: 1000,
+    });
+    expect(unchanged.differenceAmount).toBe(0);
+    expect(unchanged.percentAccumulated).toBe(0);
+
+    const down = calculateAccumulatedReadjustment({
+      originalAmount: 1000,
+      currentAmount: 850.5,
+    });
+    expect(down.differenceAmount).toBe(-149.5);
+    expect(down.percentAccumulated).toBe(-14.95);
+  });
+
+  it("compares UTC calendar dates and suggests next annual readjustment date", () => {
+    expect(compareCalendarDatesUtc(utc(2024, 1, 1), utc(2024, 1, 2))).toBe(-1);
+    expect(compareCalendarDatesUtc(utc(2024, 1, 1), utc(2024, 1, 1))).toBe(0);
+    expect(compareCalendarDatesUtc(utc(2025, 1, 1), utc(2024, 12, 31))).toBe(1);
+
+    expect(
+      suggestNextReadjustmentDate({ baseDate: utc(2020, 1, 15) })
+        .toISOString()
+        .slice(0, 10),
+    ).toBe("2021-01-15");
+
+    expect(
+      suggestNextReadjustmentDate({ baseDate: utc(2024, 2, 29) })
+        .toISOString()
+        .slice(0, 10),
+    ).toBe("2025-02-28");
+
+    expect(
+      suggestNextReadjustmentDate({ baseDate: utc(2020, 3, 10), readjustmentMonth: 1 })
+        .toISOString()
+        .slice(0, 10),
+    ).toBe("2021-01-01");
+
+    expect(
+      suggestNextReadjustmentDate({ baseDate: utc(2020, 1, 15), readjustmentMonth: 1 })
+        .toISOString()
+        .slice(0, 10),
+    ).toBe("2021-01-15");
   });
 
   it("treats both pending and partially_paid past dueDate as overdue", () => {

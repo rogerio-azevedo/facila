@@ -28,6 +28,7 @@ export default async function EditContractPage({
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const uploadError =
     typeof query.uploadError === "string" ? query.uploadError : undefined;
+  const defaultHistoryOpen = query.history === "1";
   const returnTo = sanitizeReturnTo(query.returnTo);
   const backHref = returnTo ?? "/contracts";
 
@@ -67,10 +68,23 @@ export default async function EditContractPage({
         }
       />
 
+      <ContractReadjustmentsSection
+        contractId={contract.id}
+        originalAmount={contract.originalAmount}
+        currentAmount={contract.amount}
+        startDate={contract.startDate}
+        defaultIndex={contract.readjustmentIndex}
+        readjustmentMonth={contract.readjustmentMonth}
+        lastReadjustedAt={contract.lastReadjustedAt}
+        readjustments={readjustments}
+        defaultHistoryOpen={defaultHistoryOpen}
+      />
+
       <ContractForm
         key={`${contract.id}-${contract.updatedAt.toISOString()}`}
         mode="edit"
         contractId={contract.id}
+        hasReadjustments={readjustments.length > 0}
         backHref={backHref}
         returnTo={returnTo}
         clients={clients}
@@ -85,14 +99,6 @@ export default async function EditContractPage({
           fileUploadedAt: contract.fileUploadedAt,
         }}
         initialUploadError={uploadError}
-      />
-
-      <ContractReadjustmentsSection
-        contractId={contract.id}
-        currentAmount={contract.amount}
-        defaultIndex={contract.readjustmentIndex}
-        lastReadjustedAt={contract.lastReadjustedAt}
-        readjustments={readjustments}
       />
     </div>
   );

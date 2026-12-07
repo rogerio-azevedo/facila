@@ -342,6 +342,63 @@ export function calculateContractReadjustment(params: {
   throw new Error("readjustment-value-required");
 }
 
+/** Calcula variação acumulada entre o valor original e o valor reajustado atual. */
+export function calculateAccumulatedReadjustment(params: {
+  originalAmount: number;
+  currentAmount: number;
+}): {
+  originalAmount: number;
+  currentAmount: number;
+  differenceAmount: number;
+  percentAccumulated: number;
+} {
+  const origCents = toCents(params.originalAmount);
+  const currCents = toCents(params.currentAmount);
+  const diffCents = currCents - origCents;
+  const percent = origCents > 0 ? (diffCents / origCents) * 100 : 0;
+
+  return {
+    originalAmount: fromCents(origCents),
+    currentAmount: fromCents(currCents),
+    differenceAmount: fromCents(diffCents),
+    percentAccumulated: Number(percent.toFixed(2)),
+  };
+}
+
+/** Compara duas datas civis em UTC (-1 se a < b, 0 se iguais, 1 se a > b). */
+export function compareCalendarDatesUtc(a: Date, b: Date): number {
+  const aUtc = Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate());
+  const bUtc = Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate());
+  if (aUtc < bUtc) return -1;
+  if (aUtc > bUtc) return 1;
+  return 0;
+}
+
+/**
+ * Sugere a próxima data anual de reajuste a partir de uma data-base (último reajuste ou início),
+ * alinhando ao mês de reajuste configurado no contrato quando informado.
+ */
+export function suggestNextReadjustmentDate(params: {
+  baseDate: Date;
+  readjustmentMonth?: number | null;
+}): Date {
+  const { baseDate, readjustmentMonth } = params;
+  const baseMonth = baseDate.getUTCMonth() + 1;
+
+  if (
+    readjustmentMonth !== undefined &&
+    readjustmentMonth !== null &&
+    Number.isInteger(readjustmentMonth) &&
+    readjustmentMonth >= 1 &&
+    readjustmentMonth <= 12 &&
+    readjustmentMonth !== baseMonth
+  ) {
+    return new Date(Date.UTC(baseDate.getUTCFullYear() + 1, readjustmentMonth - 1, 1));
+  }
+
+  return addMonthsUtc(baseDate, 12);
+}
+
 /** Título derivado: em aberto (pending ou partially_paid) com vencimento passado. */
 export function isOverdue(
   status: AccountReceivableStatusLike,

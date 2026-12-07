@@ -9,6 +9,7 @@ import { buildContractsListHref } from "@/lib/contracts-list-url";
 import { appendReturnTo } from "@/lib/return-to";
 import { parseContractListQuery } from "@/schemas/contracts";
 import { listClientsByIds } from "@/server/dal/clients";
+import { countContractReadjustmentsByContractIds } from "@/server/dal/contract-readjustments";
 import { listContracts } from "@/server/dal/contracts";
 
 type ContractsPageProps = {
@@ -19,12 +20,16 @@ export default async function ContractsPage({ searchParams }: ContractsPageProps
   const params = await searchParams;
   const query = parseContractListQuery(params);
   const { items, total } = await listContracts(query);
-  const clientSummaries = await listClientsByIds([...new Set(items.map((item) => item.clientId))]);
+  const [clientSummaries, readjustmentCountById] = await Promise.all([
+    listClientsByIds([...new Set(items.map((item) => item.clientId))]),
+    countContractReadjustmentsByContractIds(items.map((item) => item.id)),
+  ]);
   const clientNameById = new Map(clientSummaries.map((client) => [client.id, client.name] as const));
 
   const rows = items.map((item) => ({
     ...item,
     clientName: clientNameById.get(item.clientId),
+    readjustmentCount: readjustmentCountById.get(item.id) ?? 0,
   }));
 
   const currentListHref = buildContractsListHref(query);
@@ -42,7 +47,10 @@ export default async function ContractsPage({ searchParams }: ContractsPageProps
         }
       />
 
-      <ContractsFilters key={`${query.q}-${query.status}`} query={query} />
+      <ContractsFilters
+        key={`${query.q}-${query.status}-${query.hasPenalty}`}
+        query={query}
+      />
       <ContractsTable rows={rows} showClient returnTo={returnTo} />
       <ContractsPagination query={query} total={total} />
     </div>

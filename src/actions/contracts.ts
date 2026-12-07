@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { resolveReturnTo } from "@/lib/return-to";
 import { contractSchema, type ContractFormState } from "@/schemas/contracts";
 import { hasAccountsReceivableForContract } from "@/server/dal/accounts-receivable";
+import { hasContractReadjustments } from "@/server/dal/contract-readjustments";
 import {
   deleteContract,
   getContractById,
@@ -29,6 +30,7 @@ export async function createContractAction(input: unknown): Promise<ContractForm
     revalidatePath("/clients");
     revalidatePath(`/clients/${contract.clientId}`);
     revalidatePath("/billing");
+    revalidatePath("/dashboard");
     return { success: true, contractId: contract.id };
   } catch (error) {
     if (error instanceof Error && error.message === "client-not-found") {
@@ -54,7 +56,10 @@ export async function updateContractAction(
   }
 
   try {
-    const contract = await updateContract(contractId, parsed.data);
+    const hasReadjustments = await hasContractReadjustments(contractId);
+    const contract = await updateContract(contractId, parsed.data, {
+      preserveAmounts: hasReadjustments,
+    });
 
     if (!contract) {
       return {
@@ -67,6 +72,7 @@ export async function updateContractAction(
     revalidatePath("/clients");
     revalidatePath(`/clients/${contract.clientId}`);
     revalidatePath("/billing");
+    revalidatePath("/dashboard");
 
     return { success: true };
   } catch (error) {
@@ -119,6 +125,7 @@ export async function deleteContractAction(
   revalidatePath("/contracts");
   revalidatePath("/clients");
   revalidatePath(`/clients/${existing.clientId}`);
+  revalidatePath("/dashboard");
 
   const candidate = resolveReturnTo(returnTo, "/contracts");
   const redirectTarget =

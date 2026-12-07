@@ -48,6 +48,7 @@ type ContractFormValues = ContractFormInitial;
 type ContractFormProps = {
   mode: "create" | "edit";
   contractId?: string;
+  hasReadjustments?: boolean;
   clients: ClientOption[];
   issuers?: IssuerOption[];
   serviceProfiles?: IssuerServiceProfileOption[];
@@ -74,6 +75,7 @@ const defaultValues: ContractFormValues = {
   clientId: "",
   name: "",
   description: "",
+  originalAmount: "",
   amount: "",
   startDate: "",
   endDate: "",
@@ -81,6 +83,8 @@ const defaultValues: ContractFormValues = {
   dueDay: "10",
   billingCycle: "monthly",
   autoRenew: true,
+  hasPenalty: false,
+  penaltyTerms: "",
   readjustmentIndex: "",
   readjustmentMonth: "",
   status: "active",
@@ -101,6 +105,7 @@ const defaultValues: ContractFormValues = {
 export function ContractForm({
   mode,
   contractId,
+  hasReadjustments = false,
   clients,
   issuers = [],
   serviceProfiles = [],
@@ -166,13 +171,15 @@ export function ContractForm({
         clientId: values.clientId,
         name: values.name,
         description: values.description,
-        amount: values.amount,
+        originalAmount: values.originalAmount,
         startDate: values.startDate,
         endDate: values.endDate,
         termMonths: values.termMonths,
         dueDay: values.dueDay,
         billingCycle: values.billingCycle,
         autoRenew: values.autoRenew,
+        hasPenalty: values.hasPenalty,
+        penaltyTerms: values.hasPenalty ? values.penaltyTerms : "",
         readjustmentIndex: values.readjustmentIndex,
         readjustmentMonth: values.readjustmentMonth,
         status: values.status,
@@ -297,60 +304,142 @@ export function ContractForm({
             </p>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
-            <div className="space-y-2">
-              <Label htmlFor="amount">Valor do ciclo (R$)</Label>
-              <Input
-                id="amount"
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={values.amount}
-                onChange={(event) => updateField("amount", event.target.value)}
-                required
-              />
-              {state.errors?.amount ? (
-                <p className="text-sm text-destructive">{state.errors.amount[0]}</p>
-              ) : null}
-            </div>
+          {mode === "edit" && hasReadjustments ? (
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="originalAmount">Valor original do contrato (R$)</Label>
+                  <Input
+                    id="originalAmount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={values.originalAmount}
+                    disabled
+                    className="bg-muted/50"
+                  />
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="billingCycle">Ciclo de cobrança</Label>
-              <Select
-                value={values.billingCycle}
-                onValueChange={(value) =>
-                  updateField("billingCycle", value as ContractFormValues["billingCycle"])
-                }
-              >
-                <SelectTrigger id="billingCycle" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {BILLING_CYCLE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="currentAmount">Valor reajustado atual (R$)</Label>
+                  <Input
+                    id="currentAmount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={values.amount}
+                    disabled
+                    className="bg-muted/50"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Os valores estão protegidos pelo histórico de reajustes. Use o painel{" "}
+                <strong className="text-foreground">Valores e reajustes</strong> acima para aplicar
+                novos reajustes ou desfazer o mais recente.
+              </p>
 
-            <div className="space-y-2">
-              <Label htmlFor="dueDay">Dia de vencimento</Label>
-              <Input
-                id="dueDay"
-                type="number"
-                min="1"
-                max="31"
-                value={values.dueDay}
-                onChange={(event) => updateField("dueDay", event.target.value)}
-                required
-              />
-              {state.errors?.dueDay ? (
-                <p className="text-sm text-destructive">{state.errors.dueDay[0]}</p>
-              ) : null}
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="billingCycle">Ciclo de cobrança</Label>
+                  <Select
+                    value={values.billingCycle}
+                    onValueChange={(value) =>
+                      updateField("billingCycle", value as ContractFormValues["billingCycle"])
+                    }
+                  >
+                    <SelectTrigger id="billingCycle" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {BILLING_CYCLE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="dueDay">Dia de vencimento</Label>
+                  <Input
+                    id="dueDay"
+                    type="number"
+                    min="1"
+                    max="31"
+                    value={values.dueDay}
+                    onChange={(event) => updateField("dueDay", event.target.value)}
+                    required
+                  />
+                  {state.errors?.dueDay ? (
+                    <p className="text-sm text-destructive">{state.errors.dueDay[0]}</p>
+                  ) : null}
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="space-y-2">
+                <Label htmlFor="originalAmount">Valor original do ciclo (R$)</Label>
+                <Input
+                  id="originalAmount"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={values.originalAmount}
+                  onChange={(event) => updateField("originalAmount", event.target.value)}
+                  required
+                />
+                {state.errors?.originalAmount ? (
+                  <p className="text-sm text-destructive">{state.errors.originalAmount[0]}</p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {mode === "create"
+                      ? "Valor inicial firmado. Reajustes futuros preservam este valor original."
+                      : "Sem reajustes lançados: o valor atual acompanha o valor original."}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="billingCycle">Ciclo de cobrança</Label>
+                <Select
+                  value={values.billingCycle}
+                  onValueChange={(value) =>
+                    updateField("billingCycle", value as ContractFormValues["billingCycle"])
+                  }
+                >
+                  <SelectTrigger id="billingCycle" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {BILLING_CYCLE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="dueDay">Dia de vencimento</Label>
+                <Input
+                  id="dueDay"
+                  type="number"
+                  min="1"
+                  max="31"
+                  value={values.dueDay}
+                  onChange={(event) => updateField("dueDay", event.target.value)}
+                  required
+                />
+                {state.errors?.dueDay ? (
+                  <p className="text-sm text-destructive">{state.errors.dueDay[0]}</p>
+                ) : null}
+              </div>
+            </div>
+          )}
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
@@ -390,6 +479,39 @@ export function ContractForm({
             />
             <span>Renovação automática após a data de fim da vigência</span>
           </label>
+
+          <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={values.hasPenalty}
+                onChange={(event) => updateField("hasPenalty", event.target.checked)}
+              />
+              <span>Contrato possui cláusula de multa</span>
+            </label>
+
+            {values.hasPenalty ? (
+              <div className="space-y-2">
+                <Label htmlFor="penaltyTerms">Forma e condições da multa (opcional)</Label>
+                <textarea
+                  id="penaltyTerms"
+                  rows={3}
+                  value={values.penaltyTerms}
+                  onChange={(event) => updateField("penaltyTerms", event.target.value)}
+                  placeholder="Ex.: Multa rescisória de 20% sobre as parcelas restantes em caso de cancelamento antes de 12 meses; aviso prévio de 30 dias."
+                  className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
+                />
+                {state.errors?.penaltyTerms ? (
+                  <p className="text-sm text-destructive">{state.errors.penaltyTerms[0]}</p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">
+                  Campo informativo da cláusula contratual (não altera a multa por atraso dos
+                  boletos configurada na conta bancária).
+                </p>
+              </div>
+            ) : null}
+          </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">

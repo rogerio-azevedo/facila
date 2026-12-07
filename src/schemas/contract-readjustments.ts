@@ -51,9 +51,18 @@ export const contractReadjustmentSchema = z
 
 export type ContractReadjustmentInput = z.infer<typeof contractReadjustmentSchema>;
 
+export const deleteContractReadjustmentSchema = z.object({
+  contractId: z.uuid({ error: "Contrato obrigatório" }),
+  readjustmentId: z.uuid({ error: "Reajuste obrigatório" }),
+});
+
+export type DeleteContractReadjustmentInput = z.infer<typeof deleteContractReadjustmentSchema>;
+
 export type ContractReadjustmentFormState = {
   errors?: Record<string, string[] | undefined> & { form?: string[] };
   message?: string;
   success?: boolean;
   readjustmentId?: string;
+  newAmount?: string;
+  effectiveDate?: string;
 };

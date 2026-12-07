@@ -13,6 +13,7 @@ export type ContractFormInitial = {
   clientId: string;
   name: string;
   description: string;
+  originalAmount: string;
   amount: string;
   startDate: string;
   endDate: string;
@@ -20,6 +21,8 @@ export type ContractFormInitial = {
   dueDay: string;
   billingCycle: BillingCycle;
   autoRenew: boolean;
+  hasPenalty: boolean;
+  penaltyTerms: string;
   readjustmentIndex: string;
   readjustmentMonth: string;
   status: "active" | "inactive" | "suspended" | "ended";
@@ -41,6 +44,7 @@ export function buildContractFormInitial(contract: {
   clientId: string;
   name: string;
   description: string | null;
+  originalAmount: string;
   amount: string;
   startDate: Date;
   endDate: Date | null;
@@ -48,6 +52,8 @@ export function buildContractFormInitial(contract: {
   dueDay: number;
   billingCycle?: string | null;
   autoRenew?: boolean | null;
+  hasPenalty?: boolean | null;
+  penaltyTerms?: string | null;
   readjustmentIndex: "IPCA" | "IGPM" | "INPC" | "FIXED" | null;
   readjustmentMonth: number | null;
   status: "active" | "inactive" | "suspended" | "ended";
@@ -68,6 +74,7 @@ export function buildContractFormInitial(contract: {
     clientId: contract.clientId,
     name: contract.name,
     description: contract.description ?? "",
+    originalAmount: contract.originalAmount,
     amount: contract.amount,
     startDate: toDateInputValue(contract.startDate),
     endDate: toDateInputValue(contract.endDate),
@@ -75,6 +82,8 @@ export function buildContractFormInitial(contract: {
     dueDay: String(contract.dueDay),
     billingCycle: (contract.billingCycle as BillingCycle | undefined) ?? "monthly",
     autoRenew: contract.autoRenew ?? true,
+    hasPenalty: contract.hasPenalty ?? false,
+    penaltyTerms: contract.penaltyTerms ?? "",
     readjustmentIndex: contract.readjustmentIndex ?? "",
     readjustmentMonth: contract.readjustmentMonth ? String(contract.readjustmentMonth) : "",
     status: contract.status,
