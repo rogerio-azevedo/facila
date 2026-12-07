@@ -5,6 +5,8 @@ import { ClientsPagination } from "@/components/clients/clients-pagination";
 import { ClientsTable } from "@/components/clients/clients-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { buildClientsListHref } from "@/lib/clients-list-url";
+import { appendReturnTo } from "@/lib/return-to";
 import { parseClientListQuery } from "@/schemas/clients";
 import { listPrimaryAddressesByClientIds } from "@/server/dal/addresses";
 import { listClients } from "@/server/dal/clients";
@@ -31,6 +33,11 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
     contractStats.map((stat) => [stat.clientId, stat] as const),
   );
 
+  const currentListHref = buildClientsListHref(query);
+  const newClientHref =
+    currentListHref !== "/clients"
+      ? appendReturnTo("/clients/new", currentListHref)
+      : "/clients/new";
   const rows = items.map((item) => {
     const address = addressByClientId.get(item.id);
     const stats = statsByClientId.get(item.id);
@@ -41,6 +48,7 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
       state: address?.state ?? null,
       activeContracts: stats?.activeCount ?? 0,
       monthlyAmount: stats?.monthlyAmount ?? "0",
+      contracts: stats?.contracts ?? [],
     };
   });
 
@@ -51,7 +59,7 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
         description="Gerencie os dados contratuais dos seus clientes para faturamento."
         actions={
           <Button asChild>
-            <Link href="/clients/new">Novo cliente</Link>
+            <Link href={newClientHref}>Novo cliente</Link>
           </Button>
         }
       />
@@ -60,7 +68,7 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
         key={`${query.q}-${query.personType}-${query.onlyWithActiveContract}`}
         query={query}
       />
-      <ClientsTable rows={rows} />
+      <ClientsTable rows={rows} currentListHref={currentListHref} />
       <ClientsPagination query={query} total={total} />
     </div>
   );

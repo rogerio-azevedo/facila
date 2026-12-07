@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency, formatDate } from "@/lib/format-currency";
 import { formatMonthShortPt, type AgingBucketKey } from "@/lib/reports-math";
+import { appendReturnTo } from "@/lib/return-to";
 import { getCompanyById } from "@/server/dal/companies";
 import { requireCompanyContext } from "@/server/dal/context";
 import { getExecutiveDashboard } from "@/server/reports/dashboard";
@@ -499,7 +500,9 @@ export default async function DashboardPage() {
                       </div>
                     </div>
                     <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
-                      <Link href={`/contracts/${adj.contractId}`}>Reajustar</Link>
+                      <Link href={appendReturnTo(`/contracts/${adj.contractId}`, "/dashboard")}>
+                        Reajustar
+                      </Link>
                     </Button>
                   </li>
                 ))}

@@ -6,6 +6,7 @@ import { ClientContractsSection } from "@/components/contracts/client-contracts-
 import { ClientForm } from "@/components/clients/client-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { appendReturnTo, resolveReturnTo } from "@/lib/return-to";
 import { getPrimaryAddressForClient } from "@/server/dal/addresses";
 import { listAccountsReceivableByClientId } from "@/server/dal/accounts-receivable";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
@@ -15,10 +16,12 @@ import { listIssuerOptions } from "@/server/dal/issuers";
 
 type EditClientPageProps = {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export default async function EditClientPage({ params }: EditClientPageProps) {
-  const { id } = await params;
+export default async function EditClientPage({ params, searchParams }: EditClientPageProps) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const backHref = resolveReturnTo(query.returnTo, "/clients");
   const [client, address, contracts, receivables, issuers, bankAccounts] = await Promise.all([
     getClientById(id),
     getPrimaryAddressForClient(id),
@@ -52,6 +55,9 @@ export default async function EditClientPage({ params }: EditClientPageProps) {
     nfseStatus: item.nfseStatus,
   }));
 
+  const currentClientHref =
+    backHref !== "/clients" ? appendReturnTo(`/clients/${client.id}`, backHref) : `/clients/${client.id}`;
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -59,12 +65,20 @@ export default async function EditClientPage({ params }: EditClientPageProps) {
         description="Editar dados fiscais, endereço, contratos e contas a receber."
         actions={
           <Button variant="outline" asChild>
-            <Link href="/clients">Voltar</Link>
+            <Link href={backHref}>Voltar</Link>
           </Button>
         }
       />
-      <ClientContractsSection clientId={client.id} contracts={contracts} />
-      <ClientAccountsReceivableSection clientId={client.id} receivables={receivableRows} />
+      <ClientContractsSection
+        clientId={client.id}
+        contracts={contracts}
+        returnTo={currentClientHref}
+      />
+      <ClientAccountsReceivableSection
+        clientId={client.id}
+        receivables={receivableRows}
+        returnTo={currentClientHref}
+      />
       <ClientForm
         mode="edit"
         clientId={client.id}

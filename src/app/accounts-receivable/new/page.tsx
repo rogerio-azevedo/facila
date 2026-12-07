@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AccountReceivableForm } from "@/components/accounts-receivable/account-receivable-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { sanitizeReturnTo } from "@/lib/return-to";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listClientBillingOptions } from "@/server/dal/clients";
 import { listContractOptions } from "@/server/dal/contracts";
@@ -20,6 +21,8 @@ export default async function NewAccountReceivablePage({
 }: NewAccountReceivablePageProps) {
   const params = await searchParams;
   const clientId = typeof params.clientId === "string" ? params.clientId : undefined;
+  const returnTo = sanitizeReturnTo(params.returnTo);
+  const backHref = returnTo ?? "/accounts-receivable";
 
   const [
     clients,
@@ -48,13 +51,15 @@ export default async function NewAccountReceivablePage({
         description="Crie cobranças avulsas em parcela única ou parceladas em até 36x, com prévia tributária e opção de emitir NFS-e imediatamente."
         actions={
           <Button variant="outline" asChild>
-            <Link href="/accounts-receivable">Voltar</Link>
+            <Link href={backHref}>Voltar</Link>
           </Button>
         }
       />
 
       <AccountReceivableForm
         mode="create"
+        backHref={backHref}
+        returnTo={returnTo}
         clients={clients}
         contracts={contracts}
         issuers={issuers}

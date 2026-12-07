@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/table";
 import { formatCompetenceMonth, isOverdue } from "@/lib/billing";
 import { formatCurrency, formatDate } from "@/lib/format-currency";
+import { appendReturnTo } from "@/lib/return-to";
 import {
   accountReceivableStatusLabels,
   paymentMethodLabels,
@@ -57,6 +58,7 @@ type AccountsReceivableTableProps = {
   onToggleSelectAll?: (checked: boolean) => void;
   allSelected?: boolean;
   someSelected?: boolean;
+  returnTo?: string;
 };
 
 function getStatusBadge(row: AccountReceivableTableRow) {
@@ -113,6 +115,7 @@ export function AccountsReceivableTable({
   onToggleSelectAll,
   allSelected = false,
   someSelected = false,
+  returnTo,
 }: AccountsReceivableTableProps) {
   const colSpan = 8 + (showClient ? 1 : 0) + (showIssuer ? 1 : 0) + (selectable ? 1 : 0);
 
@@ -252,7 +255,9 @@ export function AccountsReceivableTable({
                   </TableCell>
                   <TableCell className="py-2 text-right">
                     <Button asChild size="sm">
-                      <Link href={`/accounts-receivable/${row.id}`}>Abrir</Link>
+                      <Link href={appendReturnTo(`/accounts-receivable/${row.id}`, returnTo)}>
+                        Abrir
+                      </Link>
                     </Button>
                   </TableCell>
                 </TableRow>

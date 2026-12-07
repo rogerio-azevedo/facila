@@ -5,6 +5,8 @@ import { ContractsPagination } from "@/components/contracts/contracts-pagination
 import { ContractsTable } from "@/components/contracts/contracts-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { buildContractsListHref } from "@/lib/contracts-list-url";
+import { appendReturnTo } from "@/lib/return-to";
 import { parseContractListQuery } from "@/schemas/contracts";
 import { listClientsByIds } from "@/server/dal/clients";
 import { listContracts } from "@/server/dal/contracts";
@@ -25,6 +27,9 @@ export default async function ContractsPage({ searchParams }: ContractsPageProps
     clientName: clientNameById.get(item.clientId),
   }));
 
+  const currentListHref = buildContractsListHref(query);
+  const returnTo = currentListHref !== "/contracts" ? currentListHref : undefined;
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -32,13 +37,13 @@ export default async function ContractsPage({ searchParams }: ContractsPageProps
         description="Gerencie os dados contratuais dos seus clientes para faturamento."
         actions={
           <Button asChild>
-            <Link href="/contracts/new">Novo contrato</Link>
+            <Link href={appendReturnTo("/contracts/new", returnTo)}>Novo contrato</Link>
           </Button>
         }
       />
 
       <ContractsFilters key={`${query.q}-${query.status}`} query={query} />
-      <ContractsTable rows={rows} showClient />
+      <ContractsTable rows={rows} showClient returnTo={returnTo} />
       <ContractsPagination query={query} total={total} />
     </div>
   );

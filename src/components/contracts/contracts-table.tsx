@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/table";
 import type { BillingCycle } from "@/lib/billing";
 import { formatCurrency, formatDateRange } from "@/lib/format-currency";
+import { appendReturnTo } from "@/lib/return-to";
 import { BILLING_CYCLE_LABELS, CONTRACT_STATUS_LABELS } from "@/schemas/contracts";
 
 export type ContractTableRow = {
@@ -36,9 +37,10 @@ const statusBadgeStyles: Record<ContractTableRow["status"], string> = {
 type ContractsTableProps = {
   rows: ContractTableRow[];
   showClient?: boolean;
+  returnTo?: string;
 };
 
-export function ContractsTable({ rows, showClient = false }: ContractsTableProps) {
+export function ContractsTable({ rows, showClient = false, returnTo }: ContractsTableProps) {
   const colSpan = 7 + (showClient ? 1 : 0);
 
   return (
@@ -105,7 +107,7 @@ export function ContractsTable({ rows, showClient = false }: ContractsTableProps
                 </TableCell>
                 <TableCell className="py-2 text-right">
                   <Button asChild size="sm">
-                    <Link href={`/contracts/${row.id}`}>Abrir</Link>
+                    <Link href={appendReturnTo(`/contracts/${row.id}`, returnTo)}>Abrir</Link>
                   </Button>
                 </TableCell>
               </TableRow>

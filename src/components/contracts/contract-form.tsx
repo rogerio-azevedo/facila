@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { uploadContractPdf } from "@/lib/contract-file-upload";
 import type { ContractFormInitial, TriStateOverride } from "@/lib/contract-form-initial";
+import { appendReturnTo } from "@/lib/return-to";
 import { PAYMENT_METHOD_OPTIONS } from "@/schemas/accounts-receivable";
 import {
   BILLING_CYCLE_OPTIONS,
@@ -59,6 +60,8 @@ type ContractFormProps = {
     fileUploadedAt: Date | null;
   };
   initialUploadError?: string;
+  backHref?: string;
+  returnTo?: string;
 };
 
 const RETENTION_OVERRIDE_OPTIONS: ReadonlyArray<{ value: TriStateOverride; label: string }> = [
@@ -107,6 +110,8 @@ export function ContractForm({
   initial,
   fileMeta,
   initialUploadError,
+  backHref = "/contracts",
+  returnTo,
 }: ContractFormProps) {
   const router = useRouter();
   const [values, setValues] = useState<ContractFormValues>({
@@ -193,6 +198,8 @@ export function ContractForm({
           return;
         }
 
+        const nextHref = appendReturnTo(`/contracts/${result.contractId}`, returnTo);
+
         if (pendingFile) {
           try {
             await uploadContractPdf(result.contractId, pendingFile);
@@ -201,14 +208,14 @@ export function ContractForm({
               error instanceof Error
                 ? error.message
                 : "Contrato criado, mas não foi possível anexar o PDF.";
-            router.push(
-              `/contracts/${result.contractId}?uploadError=${encodeURIComponent(message)}`,
-            );
+            const target = new URL(nextHref, "http://localhost");
+            target.searchParams.set("uploadError", message);
+            router.push(`${target.pathname}${target.search}`);
             return;
           }
         }
 
-        router.push(`/contracts/${result.contractId}`);
+        router.push(nextHref);
         return;
       }
 
@@ -226,7 +233,7 @@ export function ContractForm({
     }
 
     startDeleteTransition(async () => {
-      const result = await deleteContractAction(contractId);
+      const result = await deleteContractAction(contractId, backHref);
       setState(result);
     });
   };
@@ -778,7 +785,7 @@ export function ContractForm({
         </Button>
 
         <Button variant="outline" asChild>
-          <Link href="/contracts">Cancelar</Link>
+          <Link href={backHref}>Cancelar</Link>
         </Button>
 
         {mode === "edit" ? (

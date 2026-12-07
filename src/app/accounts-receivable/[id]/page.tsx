@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { formatCompetenceMonth } from "@/lib/billing";
 import { resolveClientBillingRecipients } from "@/lib/billing-comms";
 import { formatCurrency, formatDate, toDateInputValue } from "@/lib/format-currency";
+import { sanitizeReturnTo } from "@/lib/return-to";
 import {
   accountReceivableStatusLabels,
   paymentMethodLabels,
@@ -28,6 +29,7 @@ import { listServiceInvoicesByAccountReceivable } from "@/server/dal/service-inv
 
 type AccountReceivableDetailPageProps = {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 function getReceivableTitle(
@@ -48,8 +50,11 @@ function getReceivableTitle(
 
 export default async function AccountReceivableDetailPage({
   params,
+  searchParams,
 }: AccountReceivableDetailPageProps) {
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const returnTo = sanitizeReturnTo(query.returnTo);
+  const backHref = returnTo ?? "/accounts-receivable";
   const receivable = await getAccountReceivableById(id);
 
   if (!receivable) {
@@ -98,7 +103,7 @@ export default async function AccountReceivableDetailPage({
         description={`Competência ${formatCompetenceMonth(receivable.competenceDate)} · ${formatCurrency(receivable.amount)} · ${accountReceivableStatusLabels[receivable.status]}${receivable.installmentNumber && receivable.installmentTotal ? ` · Parcela ${receivable.installmentNumber}/${receivable.installmentTotal}` : ""}`}
         actions={
           <Button variant="outline" asChild>
-            <Link href="/accounts-receivable">Voltar</Link>
+            <Link href={backHref}>Voltar</Link>
           </Button>
         }
       />
@@ -146,6 +151,8 @@ export default async function AccountReceivableDetailPage({
         key={`${receivable.id}-${receivable.updatedAt.toISOString()}`}
         mode="edit"
         accountReceivableId={receivable.id}
+        backHref={backHref}
+        returnTo={returnTo}
         clients={clients}
         contracts={contracts}
         issuers={issuers}

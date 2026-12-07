@@ -3,14 +3,21 @@ import Link from "next/link";
 import { ClientForm } from "@/components/clients/client-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { resolveReturnTo } from "@/lib/return-to";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listIssuerOptions } from "@/server/dal/issuers";
 
-export default async function NewClientPage() {
-  const [issuers, bankAccounts] = await Promise.all([
+type NewClientPageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function NewClientPage({ searchParams }: NewClientPageProps) {
+  const [params, issuers, bankAccounts] = await Promise.all([
+    searchParams,
     listIssuerOptions(),
     listBankAccountOptions(),
   ]);
+  const backHref = resolveReturnTo(params.returnTo, "/clients");
 
   return (
     <div className="space-y-4">
@@ -19,7 +26,7 @@ export default async function NewClientPage() {
         description="Dados fiscais, cobrança e endereço."
         actions={
           <Button variant="outline" asChild>
-            <Link href="/clients">Voltar</Link>
+            <Link href={backHref}>Voltar</Link>
           </Button>
         }
       />

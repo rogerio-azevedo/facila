@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/table";
 import { formatCompetenceLabel } from "@/lib/billing";
 import { formatCurrency, formatDate } from "@/lib/format-currency";
+import { appendReturnTo } from "@/lib/return-to";
 import type { BatchBillingPreviewItem } from "@/modules/billing/preview";
 import {
   batchBillingPreviewStatusLabels,
@@ -328,7 +329,7 @@ export function BatchBillingPanel({
                   <TableCell className="py-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Link
-                        href={`/contracts/${item.contractId}`}
+                        href={appendReturnTo(`/contracts/${item.contractId}`, "/billing")}
                         className="hover:underline"
                       >
                         {item.contractName}
@@ -351,7 +352,10 @@ export function BatchBillingPanel({
                       </span>
                       {item.existingAccountReceivableId ? (
                         <Link
-                          href={`/accounts-receivable/${item.existingAccountReceivableId}`}
+                          href={appendReturnTo(
+                            `/accounts-receivable/${item.existingAccountReceivableId}`,
+                            "/billing",
+                          )}
                           className="text-xs text-primary hover:underline"
                         >
                           Ver título

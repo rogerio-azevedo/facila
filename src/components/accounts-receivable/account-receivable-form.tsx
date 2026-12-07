@@ -40,6 +40,7 @@ import {
 } from "@/lib/billing";
 import { formatCurrency, formatDate, toDateInputValue } from "@/lib/format-currency";
 import { isInterBankCode } from "@/lib/inter-helpers";
+import { appendReturnTo } from "@/lib/return-to";
 import { estimateTaxPreview } from "@/lib/tax-preview";
 import {
   PAYMENT_METHOD_OPTIONS,
@@ -99,6 +100,8 @@ type AccountReceivableFormProps = {
   costCenters?: CostCenterOption[];
   initial?: Partial<AccountReceivableFormValues>;
   readOnly?: boolean;
+  backHref?: string;
+  returnTo?: string;
 };
 
 function defaultDueDateString(): string {
@@ -144,6 +147,8 @@ export function AccountReceivableForm({
   costCenters = [],
   initial,
   readOnly = false,
+  backHref = "/accounts-receivable",
+  returnTo,
 }: AccountReceivableFormProps) {
   const router = useRouter();
   const [values, setValues] = useState<AccountReceivableFormValues>(() =>
@@ -438,8 +443,8 @@ export function AccountReceivableForm({
         const createdIds = result.createdIds ?? [result.accountReceivableId];
         const redirectTarget =
           createdIds.length === 1
-            ? `/accounts-receivable/${createdIds[0]}`
-            : "/accounts-receivable";
+            ? appendReturnTo(`/accounts-receivable/${createdIds[0]}`, returnTo)
+            : backHref;
         const clientName = selectedClient?.name ?? "Cliente";
         const batchTargets = createdIds.map((id, idx) => ({
           id,
@@ -1062,7 +1067,7 @@ export function AccountReceivableForm({
                   : "Salvar alterações"}
             </Button>
             <Button variant="outline" asChild>
-              <Link href="/accounts-receivable">Cancelar</Link>
+              <Link href={backHref}>Cancelar</Link>
             </Button>
           </div>
         ) : null}

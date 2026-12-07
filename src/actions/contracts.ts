@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { resolveReturnTo } from "@/lib/return-to";
 import { contractSchema, type ContractFormState } from "@/schemas/contracts";
 import { hasAccountsReceivableForContract } from "@/server/dal/accounts-receivable";
 import {
@@ -26,6 +27,7 @@ export async function createContractAction(input: unknown): Promise<ContractForm
     const contract = await createContract(parsed.data);
     revalidatePath("/contracts");
     revalidatePath("/clients");
+    revalidatePath(`/clients/${contract.clientId}`);
     revalidatePath("/billing");
     return { success: true, contractId: contract.id };
   } catch (error) {
@@ -78,7 +80,10 @@ export async function updateContractAction(
   }
 }
 
-export async function deleteContractAction(contractId: string): Promise<ContractFormState> {
+export async function deleteContractAction(
+  contractId: string,
+  returnTo?: string,
+): Promise<ContractFormState> {
   const existing = await getContractById(contractId);
 
   if (!existing) {
@@ -114,5 +119,11 @@ export async function deleteContractAction(contractId: string): Promise<Contract
   revalidatePath("/contracts");
   revalidatePath("/clients");
   revalidatePath(`/clients/${existing.clientId}`);
-  redirect("/contracts");
+
+  const candidate = resolveReturnTo(returnTo, "/contracts");
+  const redirectTarget =
+    candidate === `/contracts/${contractId}` || candidate.startsWith(`/contracts/${contractId}?`)
+      ? "/contracts"
+      : candidate;
+  redirect(redirectTarget);
 }

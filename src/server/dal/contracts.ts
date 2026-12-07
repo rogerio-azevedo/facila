@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, count, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 
 import type { BillingCycle } from "@/lib/billing";
 import type { ContractInput, ContractListQuery } from "@/schemas/contracts";
@@ -71,10 +71,19 @@ export type ContractSummary = {
   name: string;
 };
 
+export type ActiveContractPreview = {
+  id: string;
+  name: string;
+  amount: string;
+  billingCycle: BillingCycle;
+  dueDay: number;
+};
+
 export type ActiveContractStats = {
   clientId: string;
   activeCount: number;
   monthlyAmount: string;
+  contracts: ActiveContractPreview[];
 };
 
 export type ContractFileMetaInput = {
@@ -237,9 +246,12 @@ export async function listActiveContractStatsByClientIds(
 
   const rows = await db
     .select({
+      id: contracts.id,
       clientId: contracts.clientId,
-      activeCount: count(),
-      monthlyAmount: sql<string>`coalesce(sum(${contracts.amount}), 0)::text`,
+      name: contracts.name,
+      amount: contracts.amount,
+      billingCycle: contracts.billingCycle,
+      dueDay: contracts.dueDay,
     })
     .from(contracts)
     .where(
@@ -250,12 +262,31 @@ export async function listActiveContractStatsByClientIds(
         inArray(contracts.clientId, clientIds),
       ),
     )
-    .groupBy(contracts.clientId);
+    .orderBy(desc(contracts.createdAt));
 
-  return rows.map((row) => ({
-    clientId: row.clientId,
-    activeCount: Number(row.activeCount),
-    monthlyAmount: row.monthlyAmount,
+  const grouped = new Map<
+    string,
+    { amountCents: number; contracts: ActiveContractPreview[] }
+  >();
+
+  for (const row of rows) {
+    const current = grouped.get(row.clientId) ?? { amountCents: 0, contracts: [] };
+    current.amountCents += Math.round(Number(row.amount) * 100);
+    current.contracts.push({
+      id: row.id,
+      name: row.name,
+      amount: row.amount,
+      billingCycle: row.billingCycle as BillingCycle,
+      dueDay: row.dueDay,
+    });
+    grouped.set(row.clientId, current);
+  }
+
+  return Array.from(grouped, ([clientId, entry]) => ({
+    clientId,
+    activeCount: entry.contracts.length,
+    monthlyAmount: (entry.amountCents / 100).toFixed(2),
+    contracts: entry.contracts,
   }));
 }
 

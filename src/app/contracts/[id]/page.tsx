@@ -6,6 +6,7 @@ import { ContractReadjustmentsSection } from "@/components/contracts/contract-re
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { buildContractFormInitial } from "@/lib/contract-form-initial";
+import { sanitizeReturnTo } from "@/lib/return-to";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listClientOptions } from "@/server/dal/clients";
 import { listContractReadjustments } from "@/server/dal/contract-readjustments";
@@ -24,10 +25,11 @@ export default async function EditContractPage({
   params,
   searchParams,
 }: EditContractPageProps) {
-  const { id } = await params;
-  const query = await searchParams;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const uploadError =
     typeof query.uploadError === "string" ? query.uploadError : undefined;
+  const returnTo = sanitizeReturnTo(query.returnTo);
+  const backHref = returnTo ?? "/contracts";
 
   const [
     contract,
@@ -60,7 +62,7 @@ export default async function EditContractPage({
         description="Editar dados contratuais, ciclo de cobrança, reajustes, configuração fiscal e PDF assinado."
         actions={
           <Button variant="outline" asChild>
-            <Link href="/contracts">Voltar</Link>
+            <Link href={backHref}>Voltar</Link>
           </Button>
         }
       />
@@ -69,6 +71,8 @@ export default async function EditContractPage({
         key={`${contract.id}-${contract.updatedAt.toISOString()}`}
         mode="edit"
         contractId={contract.id}
+        backHref={backHref}
+        returnTo={returnTo}
         clients={clients}
         issuers={issuers}
         serviceProfiles={serviceProfiles}
