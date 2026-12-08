@@ -1,31 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Facila ERP — Monorepo
 
-## Getting Started
+Monorepo gerenciado com **pnpm workspaces** e **Turborepo**.
 
-Install dependencies and run the development server with pnpm:
+## Estrutura
+
+- `apps/web` (`@facila/web`) — Aplicação web/ERP em Next.js 16, Drizzle ORM (Neon Postgres), Auth.js, Tailwind 4 e shadcn/ui.
+- `apps/mobile` *(Fase 3)* — App Expo / React Native do técnico em campo (isolado do workspace pnpm via `!apps/mobile` para compatibilidade com Metro).
+- `packages/shared` (`@facila/shared`) — Contratos Zod, enums e regras puras de domínio compartilhadas entre Web e Mobile (zero dependência de runtime Node/Next/RN).
+- `docs/` — Estudos técnicos e blueprints arquiteturais.
+
+## Comandos principais (na raiz)
 
 ```bash
 pnpm install
-pnpm dev
+pnpm dev          # sobe os apps em modo dev via Turborepo
+pnpm dev:web      # sobe apenas apps/web (http://localhost:3000)
+pnpm build        # build de produção
+pnpm lint         # lint + typecheck dos pacotes
+pnpm typecheck    # checagem TypeScript
+pnpm test         # suíte Vitest em todos os pacotes
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Banco de dados (`apps/web/drizzle`)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Configure `apps/web/.env` a partir de `apps/web/.env.example` e execute na raiz:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+pnpm db:generate
+pnpm db:migrate
+pnpm db:studio
+```
 
-## Learn More
+## Deploy na Vercel
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Configure **Root Directory** do projeto na Vercel para `apps/web`. A Vercel detecta automaticamente o `pnpm-workspace.yaml` na raiz, instala `@facila/shared` e respeita o `apps/web/vercel.json`.

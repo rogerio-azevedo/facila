@@ -5,9 +5,17 @@ description: Convenções do ERP Facila (Next 16, DAL, Auth.js, Drizzle, multi-e
 
 # Convenções do projeto Facila
 
+## Estrutura Monorepo
+
+O repositório é um monorepo gerenciado com **pnpm workspaces + Turborepo**:
+
+- `apps/web/` (`@facila/web`) — Aplicação Next.js 16 (todos os caminhos `src/...` e `drizzle/` abaixo vivem dentro de `apps/web/`).
+- `packages/shared/` (`@facila/shared`) — Contratos Zod, enums e máquinas de estado puras compartilhadas entre Web e Mobile (zero dependência de Node/Next/RN).
+- `apps/mobile/` — App Expo/React Native (excluído do workspace pnpm via `!apps/mobile` para evitar conflito Metro ↔ symlinks).
+
 ## Stack
 
-Next 16+ · React 19+ · TypeScript · Tailwind 4 · shadcn/ui · PostgreSQL (Neon) · Drizzle · Zod · Auth.js · Zustand (estado global de UI)
+Next 16+ · React 19+ · TypeScript · Tailwind 4 · shadcn/ui · PostgreSQL (Neon) · Drizzle · Zod · Auth.js · Zustand (estado global de UI) · Turborepo
 
 ## Gerenciamento de pacotes
 
