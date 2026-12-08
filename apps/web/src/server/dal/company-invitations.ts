@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { CompanyRole } from "@facila/shared";
 import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
 
 import { ForbiddenError, requirePlatformContext } from "@/server/dal/context";
@@ -16,7 +17,7 @@ export type CompanyInvitationRecord = typeof companyInvitations.$inferSelect;
 export type CreateInvitationInput = {
   companyId: string;
   email: string;
-  role: "admin" | "member";
+  role: CompanyRole;
   token: string;
   invitedByUserId: string;
   expiresAt: Date;

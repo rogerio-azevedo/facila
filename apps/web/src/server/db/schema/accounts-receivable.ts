@@ -23,6 +23,7 @@ import { costCenters } from "./cost-centers";
 import { financialCategories } from "./financial-categories";
 import { issuerServiceProfiles } from "./issuer-service-profiles";
 import { issuers } from "./issuers";
+import { salesOrders } from "./sales-orders";
 import { serviceInvoices } from "./service-invoices";
 
 export const accountReceivableStatusEnum = pgEnum("account_receivable_status", [
@@ -63,6 +64,9 @@ export const accountsReceivable = pgTable(
       .references(() => clients.id, { onDelete: "restrict" }),
     contractId: uuid("contract_id").references(() => contracts.id, {
       onDelete: "restrict",
+    }),
+    salesOrderId: uuid("sales_order_id").references(() => salesOrders.id, {
+      onDelete: "set null",
     }),
     billingRunId: uuid("billing_run_id").references(() => billingRuns.id, {
       onDelete: "set null",
@@ -139,6 +143,7 @@ export const accountsReceivable = pgTable(
     index("accounts_receivable_company_id_idx").on(table.companyId),
     index("accounts_receivable_client_id_idx").on(table.clientId),
     index("accounts_receivable_contract_id_idx").on(table.contractId),
+    index("accounts_receivable_sales_order_id_idx").on(table.salesOrderId),
     index("accounts_receivable_billing_run_id_idx").on(table.billingRunId),
     index("accounts_receivable_bank_account_id_idx").on(table.bankAccountId),
     index("accounts_receivable_company_competence_idx").on(
@@ -162,7 +167,10 @@ export const accountsReceivable = pgTable(
     index("accounts_receivable_boleto_external_id_idx")
       .on(table.boletoExternalId)
       .where(sql`${table.boletoExternalId} IS NOT NULL`),
-    check("ar_origin_check", sql`${table.origin} IN ('batch_billing', 'manual')`),
+    check(
+      "ar_origin_check",
+      sql`${table.origin} IN ('batch_billing', 'manual', 'sales_order', 'service_order')`,
+    ),
     check(
       "ar_boleto_provider_check",
       sql`${table.boletoProvider} IS NULL OR ${table.boletoProvider} IN ('inter', 'manual')`,

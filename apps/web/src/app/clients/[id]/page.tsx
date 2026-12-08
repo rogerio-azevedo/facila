@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ClientAccountsReceivableSection } from "@/components/accounts-receivable/client-accounts-receivable-section";
+import { ClientAssetsSection } from "@/components/assets/client-assets-section";
 import { ClientContractsSection } from "@/components/contracts/client-contracts-section";
 import { ClientForm } from "@/components/clients/client-form";
 import { PageHeader } from "@/components/page-header";
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { appendReturnTo, resolveReturnTo } from "@/lib/return-to";
 import { getPrimaryAddressForClient } from "@/server/dal/addresses";
 import { listAccountsReceivableByClientId } from "@/server/dal/accounts-receivable";
+import { listAssetUnitsByClientId } from "@/server/dal/asset-units";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { getClientById } from "@/server/dal/clients";
 import { countContractReadjustmentsByContractIds } from "@/server/dal/contract-readjustments";
@@ -23,14 +25,16 @@ type EditClientPageProps = {
 export default async function EditClientPage({ params, searchParams }: EditClientPageProps) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const backHref = resolveReturnTo(query.returnTo, "/clients");
-  const [client, address, contracts, receivables, issuers, bankAccounts] = await Promise.all([
-    getClientById(id),
-    getPrimaryAddressForClient(id),
-    listContractsByClientId(id),
-    listAccountsReceivableByClientId(id),
-    listIssuerOptions(),
-    listBankAccountOptions(),
-  ]);
+  const [client, address, contracts, receivables, assets, issuers, bankAccounts] =
+    await Promise.all([
+      getClientById(id),
+      getPrimaryAddressForClient(id),
+      listContractsByClientId(id),
+      listAccountsReceivableByClientId(id),
+      listAssetUnitsByClientId(id),
+      listIssuerOptions(),
+      listBankAccountOptions(),
+    ]);
 
   if (!client) {
     notFound();
@@ -82,6 +86,7 @@ export default async function EditClientPage({ params, searchParams }: EditClien
         contracts={contractRows}
         returnTo={currentClientHref}
       />
+      <ClientAssetsSection clientId={client.id} assets={assets} />
       <ClientAccountsReceivableSection
         clientId={client.id}
         receivables={receivableRows}

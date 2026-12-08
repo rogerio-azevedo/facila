@@ -198,7 +198,7 @@ export async function acceptCompanyInvitationAction(
         await signIn("credentials", {
           email: invitation.email,
           password: parsed.data.password,
-          redirectTo: "/dashboard",
+          redirectTo: invitation.role === "technician" ? "/field" : "/dashboard",
         });
       }
     } else {

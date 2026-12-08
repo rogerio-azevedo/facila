@@ -27,7 +27,7 @@ export type AccountReceivableTableRow = {
   contractId: string | null;
   contractName?: string | null;
   description?: string;
-  origin?: "batch_billing" | "manual";
+  origin?: "batch_billing" | "manual" | "sales_order" | "service_order";
   installmentNumber?: number | null;
   installmentTotal?: number | null;
   amount: string;
@@ -100,6 +100,14 @@ function getContractLabel(row: AccountReceivableTableRow) {
 
   if (row.contractId) {
     return "Contrato removido";
+  }
+
+  if (row.origin === "sales_order") {
+    return "Pedido de venda";
+  }
+
+  if (row.origin === "service_order") {
+    return "Ordem de serviço";
   }
 
   return "Avulso";

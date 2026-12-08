@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { CompanyRole } from "@facila/shared";
 import { auth } from "@/server/auth";
 
 export type PlatformContext = {
@@ -12,7 +13,7 @@ export type CompanyContext = {
   kind: "company";
   userId: string;
   companyId: string;
-  role: "admin" | "member" | "super_admin";
+  role: CompanyRole | "super_admin";
   isActingAs: boolean;
 };
 

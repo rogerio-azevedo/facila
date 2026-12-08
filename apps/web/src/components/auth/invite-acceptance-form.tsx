@@ -1,5 +1,6 @@
 "use client";
 
+import type { CompanyRole } from "@facila/shared";
 import { useState } from "react";
 import Link from "next/link";
 import { acceptCompanyInvitationAction } from "@/actions/company-invitations";
@@ -18,7 +19,7 @@ type InviteAcceptanceFormProps = {
   token: string;
   email: string;
   companyName: string;
-  role: "admin" | "member";
+  role: CompanyRole;
   isExistingUser: boolean;
 };
 
@@ -35,7 +36,8 @@ export function InviteAcceptanceForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const roleLabel = role === "admin" ? "Administrador" : "Membro";
+  const roleLabel =
+    role === "admin" ? "Administrador" : role === "technician" ? "Técnico" : "Membro";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

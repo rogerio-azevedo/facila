@@ -9,6 +9,7 @@ import { userSchema } from "@/schemas/users";
 import { signIn, signOut } from "@/server/auth";
 import { addMember } from "@/server/dal/company-members";
 import { createCompany } from "@/server/dal/companies";
+import { ensureDefaultStockLocationForCompany } from "@/server/dal/stock-locations";
 import {
   createUser,
   getPostLoginRedirect,
@@ -93,6 +94,7 @@ export async function registerAction(
         const user = await createUser(userParsed.data, tx);
         const company = await createCompany(companyParsed.data, tx);
         await seedChartOfAccountsForCompany(company.id, tx);
+        await ensureDefaultStockLocationForCompany(company.id, tx);
         await addMember(
           {
             companyId: company.id,

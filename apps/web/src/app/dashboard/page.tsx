@@ -15,6 +15,7 @@ import {
   WalletIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,9 @@ const MONTH_NAMES = [
 
 export default async function DashboardPage() {
   const ctx = await requireCompanyContext();
+  if (ctx.role === "technician") {
+    redirect("/field");
+  }
   const [company, data] = await Promise.all([
     getCompanyById(ctx.companyId),
     getExecutiveDashboard(),

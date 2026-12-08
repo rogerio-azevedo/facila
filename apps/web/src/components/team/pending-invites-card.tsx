@@ -93,7 +93,11 @@ export function PendingInvitesCard({ invitations, canManage }: PendingInvitesCar
                   <TableCell className="font-medium">{inv.email}</TableCell>
                   <TableCell>
                     <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
-                      {inv.role === "admin" ? "Admin" : "Membro"}
+                      {inv.role === "admin"
+                        ? "Admin"
+                        : inv.role === "technician"
+                          ? "Técnico"
+                          : "Membro"}
                     </span>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">

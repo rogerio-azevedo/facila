@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { CompanyRole } from "@facila/shared";
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
 import { listMembershipsByUserId } from "@/server/dal/company-members";
@@ -24,7 +25,7 @@ export async function resolveSessionCompanyContext(
       if (company) {
         return {
           activeCompanyId: company.id,
-          companyRole: null as "admin" | "member" | null,
+          companyRole: null as CompanyRole | null,
           isActingAs: true,
         };
       }
@@ -32,7 +33,7 @@ export async function resolveSessionCompanyContext(
 
     return {
       activeCompanyId: null,
-      companyRole: null as "admin" | "member" | null,
+      companyRole: null as CompanyRole | null,
       isActingAs: false,
     };
   }
@@ -42,7 +43,7 @@ export async function resolveSessionCompanyContext(
   if (memberships.length === 0) {
     return {
       activeCompanyId: null,
-      companyRole: null as "admin" | "member" | null,
+      companyRole: null as CompanyRole | null,
       isActingAs: false,
     };
   }

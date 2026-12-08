@@ -2,22 +2,27 @@
 
 import {
   BarChart3Icon,
+  BoxesIcon,
   Building2Icon,
   ChevronUpIcon,
+  CpuIcon,
   FactoryIcon,
   FileTextIcon,
   LandmarkIcon,
   LayersIcon,
   LayoutDashboardIcon,
   LogOutIcon,
+  PackageIcon,
   ReceiptIcon,
   ReceiptTextIcon,
   ShieldCheckIcon,
+  ShoppingCartIcon,
   SlidersHorizontalIcon,
   TruckIcon,
   UserCogIcon,
   UsersIcon,
   WalletIcon,
+  WrenchIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -77,9 +82,39 @@ const companyNavigationGroups = [
         icon: FileTextIcon,
       },
       {
+        href: "/sales",
+        label: "Pedidos de Venda",
+        icon: ShoppingCartIcon,
+      },
+      {
         href: "/billing",
         label: "Faturamento",
         icon: LayersIcon,
+      },
+    ],
+  },
+  {
+    label: "Catálogo & Operação",
+    items: [
+      {
+        href: "/products",
+        label: "Produtos",
+        icon: PackageIcon,
+      },
+      {
+        href: "/services",
+        label: "Serviços",
+        icon: WrenchIcon,
+      },
+      {
+        href: "/inventory",
+        label: "Estoque",
+        icon: BoxesIcon,
+      },
+      {
+        href: "/assets",
+        label: "Ativos & Comodato",
+        icon: CpuIcon,
       },
     ],
   },
@@ -145,6 +180,24 @@ const companyNavigationGroups = [
   },
 ] as const;
 
+const technicianNavigationGroups = [
+  {
+    label: "Operação em Campo",
+    items: [
+      {
+        href: "/field",
+        label: "Meu Dia",
+        icon: WrenchIcon,
+      },
+      {
+        href: "/inventory",
+        label: "Minha Viatura",
+        icon: BoxesIcon,
+      },
+    ],
+  },
+] as const;
+
 const platformNavigationGroups = [
   {
     label: "Plataforma",
@@ -159,7 +212,10 @@ const platformNavigationGroups = [
 ] as const;
 
 const navigation = {
-  company: companyNavigationGroups.flatMap((group) => [...group.items]),
+  company: [
+    ...companyNavigationGroups.flatMap((group) => [...group.items]),
+    ...technicianNavigationGroups.flatMap((group) => [...group.items]),
+  ],
   platform: platformNavigationGroups.flatMap((group) => [...group.items]),
 };
 
@@ -190,7 +246,11 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
   const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
   const groups =
-    context.kind === "company" ? companyNavigationGroups : platformNavigationGroups;
+    context.kind === "platform"
+      ? platformNavigationGroups
+      : context.role === "technician"
+        ? technicianNavigationGroups
+        : companyNavigationGroups;
   const homeHref = groups[0].items[0].href;
   const isActingAs = context.kind === "company" && context.isActingAs;
 

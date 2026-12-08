@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ClientAssetsSection } from "@/components/assets/client-assets-section";
 import { ContractForm } from "@/components/contracts/contract-form";
 import { ContractReadjustmentsSection } from "@/components/contracts/contract-readjustments-section";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { buildContractFormInitial } from "@/lib/contract-form-initial";
 import { sanitizeReturnTo } from "@/lib/return-to";
+import { listAssetUnitsByContractId } from "@/server/dal/asset-units";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listClientOptions } from "@/server/dal/clients";
 import { listContractReadjustments } from "@/server/dal/contract-readjustments";
@@ -41,6 +43,7 @@ export default async function EditContractPage({
     incomeCategories,
     costCenters,
     readjustments,
+    contractAssets,
   ] = await Promise.all([
     getContractById(id),
     listClientOptions(),
@@ -50,6 +53,7 @@ export default async function EditContractPage({
     listFinancialCategoryOptions("income"),
     listCostCenterOptions(),
     listContractReadjustments(id),
+    listAssetUnitsByContractId(id),
   ]);
 
   if (!contract) {
@@ -78,6 +82,13 @@ export default async function EditContractPage({
         lastReadjustedAt={contract.lastReadjustedAt}
         readjustments={readjustments}
         defaultHistoryOpen={defaultHistoryOpen}
+      />
+
+      <ClientAssetsSection
+        title="Equipamentos vinculados ao contrato"
+        description="Itens em comodato, locação ou cobertos por este contrato."
+        clientId={contract.clientId}
+        assets={contractAssets}
       />
 
       <ContractForm

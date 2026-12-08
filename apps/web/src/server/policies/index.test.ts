@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { AppContext } from "@/server/dal/context";
-import { can } from "@/server/policies";
+import { can, type PolicyAction } from "@/server/policies";
 
-describe("policies: issuers:credentials", () => {
+describe("policies RBAC matrix", () => {
   const adminCtx: AppContext = {
     kind: "company",
     userId: "user-admin",
@@ -28,6 +28,14 @@ describe("policies: issuers:credentials", () => {
     isActingAs: false,
   };
 
+  const technicianCtx: AppContext = {
+    kind: "company",
+    userId: "user-tech",
+    companyId: "company-1",
+    role: "technician",
+    isActingAs: false,
+  };
+
   const platformCtx: AppContext = {
     kind: "platform",
     userId: "user-sa",
@@ -38,10 +46,72 @@ describe("policies: issuers:credentials", () => {
     expect(can(adminCtx, "issuers:credentials")).toBe(true);
     expect(can(superAdminCompanyCtx, "issuers:credentials")).toBe(true);
     expect(can(memberCtx, "issuers:credentials")).toBe(false);
+    expect(can(technicianCtx, "issuers:credentials")).toBe(false);
     expect(can(platformCtx, "issuers:credentials")).toBe(false);
   });
 
-  it("still allows company members to read issuer metadata", () => {
+  it("allows company members to read issuer metadata and manage ERP modules", () => {
     expect(can(memberCtx, "issuers:read")).toBe(true);
+    expect(can(memberCtx, "products:manage")).toBe(true);
+    expect(can(memberCtx, "stock-movements:manage")).toBe(true);
+    expect(can(memberCtx, "sales-orders:manage")).toBe(true);
+    expect(can(memberCtx, "service-orders:manage")).toBe(true);
+  });
+
+  it("strictly blocks technician from all financial, fiscal, CRM, billing, and admin actions", () => {
+    const blockedForTechnician: PolicyAction[] = [
+      "companies:manage",
+      "company-members:read",
+      "company-members:manage",
+      "company-invitations:manage",
+      "clients:read",
+      "clients:manage",
+      "contracts:read",
+      "contracts:manage",
+      "accounts-receivable:read",
+      "accounts-receivable:manage",
+      "accounts-payable:read",
+      "accounts-payable:manage",
+      "billing-runs:read",
+      "billing-runs:manage",
+      "issuers:read",
+      "issuers:manage",
+      "issuers:credentials",
+      "finance:read",
+      "finance:manage",
+      "finance:credentials",
+      "bank-accounts:read",
+      "bank-accounts:manage",
+      "bank-transactions:read",
+      "reports:read",
+      "suppliers:read",
+      "products:manage",
+      "service-catalog:manage",
+      "stock-locations:manage",
+      "stock-movements:read",
+      "stock-movements:manage",
+      "asset-units:manage",
+      "sales-orders:read",
+      "sales-orders:manage",
+      "service-orders:manage",
+    ];
+
+    for (const action of blockedForTechnician) {
+      expect(can(technicianCtx, action), `technician must be denied ${action}`).toBe(false);
+    }
+  });
+
+  it("grants technician only field-scoped actions", () => {
+    const allowedForTechnician: PolicyAction[] = [
+      "service-orders:field",
+      "products:read",
+      "service-catalog:read",
+      "stock-locations:read",
+      "asset-units:read",
+    ];
+
+    for (const action of allowedForTechnician) {
+      expect(can(technicianCtx, action), `technician must be allowed ${action}`).toBe(true);
+    }
   });
 });

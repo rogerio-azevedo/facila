@@ -141,6 +141,13 @@
       "when": 1796680000000,
       "tag": "0019_contract_original_amount_and_penalty",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796760000000,
+      "tag": "0020_erp_catalog_inventory_assets_sales_foundation",
+      "breakpoints": true
     }
   ]
 }

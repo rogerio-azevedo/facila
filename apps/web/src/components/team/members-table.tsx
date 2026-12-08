@@ -1,5 +1,6 @@
 "use client";
 
+import type { CompanyRole } from "@facila/shared";
 import { useState } from "react";
 import {
   MoreHorizontalIcon,
@@ -7,6 +8,7 @@ import {
   UserIcon,
   UserMinusIcon,
   UserPenIcon,
+  WrenchIcon,
 } from "lucide-react";
 
 import { removeCompanyMemberAction, updateCompanyMemberRoleAction } from "@/actions/company-members";
@@ -47,7 +49,7 @@ export function MembersTable({ members, currentUserId, canManage }: MembersTable
   } | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
 
-  async function handleRoleChange(memberId: string, newRole: "admin" | "member") {
+  async function handleRoleChange(memberId: string, newRole: CompanyRole) {
     setActionError(null);
     setLoadingMemberId(memberId);
     try {
@@ -137,6 +139,11 @@ export function MembersTable({ members, currentUserId, canManage }: MembersTable
                         <ShieldCheckIcon className="h-3 w-3" />
                         Administrador
                       </span>
+                    ) : member.role === "technician" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-sky/50 px-2.5 py-0.5 text-xs font-medium text-navy">
+                        <WrenchIcon className="h-3 w-3" />
+                        Técnico
+                      </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
                         <UserIcon className="h-3 w-3" />
@@ -180,21 +187,30 @@ export function MembersTable({ members, currentUserId, canManage }: MembersTable
 
                           <DropdownMenuSeparator />
                           <DropdownMenuLabel>Permissões</DropdownMenuLabel>
-                          {member.role === "member" ? (
+                          {member.role !== "admin" ? (
                             <DropdownMenuItem
                               onClick={() => handleRoleChange(member.id, "admin")}
                             >
                               <ShieldCheckIcon className="mr-2 h-4 w-4" />
-                              Promover a Administrador
+                              Definir como Administrador
                             </DropdownMenuItem>
-                          ) : (
+                          ) : null}
+                          {member.role !== "member" ? (
                             <DropdownMenuItem
                               onClick={() => handleRoleChange(member.id, "member")}
                             >
                               <UserIcon className="mr-2 h-4 w-4" />
-                              Alterar para Membro
+                              Definir como Membro
                             </DropdownMenuItem>
-                          )}
+                          ) : null}
+                          {member.role !== "technician" ? (
+                            <DropdownMenuItem
+                              onClick={() => handleRoleChange(member.id, "technician")}
+                            >
+                              <WrenchIcon className="mr-2 h-4 w-4" />
+                              Definir como Técnico (Campo)
+                            </DropdownMenuItem>
+                          ) : null}
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             className="text-destructive focus:text-destructive"

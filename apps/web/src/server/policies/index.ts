@@ -42,18 +42,43 @@ export type PolicyAction =
   | "bank-webhook-events:read"
   | "company-finance-settings:read"
   | "company-finance-settings:manage"
-  | "reports:read";
+  | "reports:read"
+  // Fase 1 — Catálogo, Estoque, Ativos/Comodato e Pedidos de Venda
+  | "products:read"
+  | "products:manage"
+  | "service-catalog:read"
+  | "service-catalog:manage"
+  | "stock-locations:read"
+  | "stock-locations:manage"
+  | "stock-movements:read"
+  | "stock-movements:manage"
+  | "asset-units:read"
+  | "asset-units:manage"
+  | "sales-orders:read"
+  | "sales-orders:manage"
+  // Fase 2+ — Ordens de Serviço
+  | "service-orders:read"
+  | "service-orders:manage"
+  | "service-orders:field";
+
+export function isCompanyAdmin(ctx: CompanyContext) {
+  return ctx.role === "admin" || ctx.role === "super_admin";
+}
+
+export function isCompanyBackoffice(ctx: AppContext): ctx is CompanyContext {
+  return ctx.kind === "company" && ctx.role !== "technician";
+}
 
 export function can(ctx: AppContext, action: PolicyAction): boolean {
   switch (action) {
     case "platform:companies":
-      return ctx.kind === "platform" && ctx.role === "super_admin";
-
     case "platform:act-as":
       return ctx.kind === "platform" && ctx.role === "super_admin";
 
     case "company-members:read":
-      return true;
+      return ctx.kind === "platform"
+        ? ctx.role === "super_admin"
+        : ctx.role !== "technician";
 
     case "company-members:manage":
     case "company-invitations:manage":
@@ -70,6 +95,16 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
       }
       return ctx.role === "admin" || ctx.role === "super_admin";
 
+    // Operações de campo acessíveis ao técnico (com escopo restrito na DAL)
+    case "products:read":
+    case "service-catalog:read":
+    case "stock-locations:read":
+    case "asset-units:read":
+    case "service-orders:field":
+      return ctx.kind === "company";
+
+    // Todo backoffice (financeiro, fiscal, CRM, estoque geral, pedidos, despacho OS)
+    // Explicitamente BLOQUEADO para o papel "technician"
     case "clients:manage":
     case "clients:read":
     case "contracts:manage":
@@ -104,13 +139,19 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "company-finance-settings:read":
     case "company-finance-settings:manage":
     case "reports:read":
-      return ctx.kind === "company";
+    case "products:manage":
+    case "service-catalog:manage":
+    case "stock-locations:manage":
+    case "stock-movements:read":
+    case "stock-movements:manage":
+    case "asset-units:manage":
+    case "sales-orders:read":
+    case "sales-orders:manage":
+    case "service-orders:read":
+    case "service-orders:manage":
+      return isCompanyBackoffice(ctx);
 
     default:
       return false;
   }
-}
-
-export function isCompanyAdmin(ctx: CompanyContext) {
-  return ctx.role === "admin" || ctx.role === "super_admin";
 }

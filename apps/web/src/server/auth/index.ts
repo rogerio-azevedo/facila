@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { CompanyRole } from "@facila/shared";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
@@ -157,7 +158,7 @@ export const {
         session.user.id = token.userId as string;
         session.user.platformRole = (token.platformRole as "user" | "super_admin") ?? "user";
         session.user.activeCompanyId = (token.activeCompanyId as string | null) ?? null;
-        session.user.companyRole = (token.companyRole as "admin" | "member" | null) ?? null;
+        session.user.companyRole = (token.companyRole as CompanyRole | null) ?? null;
         session.user.isActingAs = Boolean(token.isActingAs);
       }
 

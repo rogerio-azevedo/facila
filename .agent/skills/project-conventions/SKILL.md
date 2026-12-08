@@ -137,6 +137,14 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `bank_transactions` | `db/schema/bank-transactions.ts` | `schemas/bank-transactions.ts` | `dal/bank-transactions.ts` | `actions/bank-transactions.ts` |
 | `bank_webhook_events` | `db/schema/bank-webhook-events.ts` | `schemas/bank-webhook-events.ts` | `dal/bank-webhook-events.ts` | `actions/bank-webhook-events.ts` |
 | `company_finance_settings` | `db/schema/company-finance-settings.ts` | `schemas/company-finance-settings.ts` | `dal/company-finance-settings.ts` | `actions/company-finance-settings.ts` |
+| `products` | `db/schema/products.ts` | `schemas/products.ts` | `dal/products.ts` | `actions/products.ts` |
+| `service_catalog` | `db/schema/service-catalog.ts` | `schemas/service-catalog.ts` | `dal/service-catalog.ts` | `actions/service-catalog.ts` |
+| `stock_locations` | `db/schema/stock-locations.ts` | `schemas/stock-locations.ts` | `dal/stock-locations.ts` | `actions/stock-locations.ts` |
+| `stock_balances` | `db/schema/stock-balances.ts` | `schemas/stock-balances.ts` | `dal/stock-balances.ts` | `actions/stock-balances.ts` |
+| `stock_movements` | `db/schema/stock-movements.ts` | `schemas/stock-movements.ts` | `dal/stock-movements.ts` | `actions/stock-movements.ts` |
+| `asset_units` | `db/schema/asset-units.ts` | `schemas/asset-units.ts` | `dal/asset-units.ts` | `actions/asset-units.ts` |
+| `sales_orders` | `db/schema/sales-orders.ts` | `schemas/sales-orders.ts` | `dal/sales-orders.ts` | `actions/sales-orders.ts` |
+| `sales_order_items` | `db/schema/sales-order-items.ts` | `schemas/sales-order-items.ts` | `dal/sales-order-items.ts` | `actions/sales-order-items.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`
 

@@ -1,5 +1,6 @@
 "use client";
 
+import type { CompanyRole } from "@facila/shared";
 import { useState } from "react";
 import { CheckIcon, CopyIcon, UserPlusIcon } from "lucide-react";
 
@@ -50,7 +51,7 @@ export function InviteModal({
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"admin" | "member">("member");
+  const [role, setRole] = useState<CompanyRole>("member");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
@@ -150,13 +151,14 @@ export function InviteModal({
               <Label htmlFor="inviteRole">Nível de acesso (Papel)</Label>
               <Select
                 value={role}
-                onValueChange={(val) => setRole(val as "admin" | "member")}
+                onValueChange={(val) => setRole(val as CompanyRole)}
               >
                 <SelectTrigger id="inviteRole" className="w-full">
                   <SelectValue placeholder="Selecione o papel" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="member">Membro (Acesso operacional padrão)</SelectItem>
+                  <SelectItem value="technician">Técnico (Somente atendimento em campo)</SelectItem>
                   <SelectItem value="admin">Administrador (Gestão total da empresa)</SelectItem>
                 </SelectContent>
               </Select>
@@ -183,7 +185,8 @@ export function InviteModal({
             <div className="rounded-lg border bg-muted/40 p-3 text-sm">
               <p className="font-medium text-foreground">Link de acesso pronto!</p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                O convite foi gerado para <strong>{email}</strong> ({role === "admin" ? "Admin" : "Membro"}) e é válido por 7 dias.
+                O convite foi gerado para <strong>{email}</strong> (
+                {role === "admin" ? "Admin" : role === "technician" ? "Técnico" : "Membro"}) e é válido por 7 dias.
               </p>
             </div>
 

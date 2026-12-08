@@ -1,5 +1,6 @@
 "use client";
 
+import type { CompanyRole } from "@facila/shared";
 import { usePathname } from "next/navigation";
 
 import { AppSidebar, getNavigationItem } from "@/components/app-sidebar";
@@ -29,6 +30,7 @@ export type AppShellContext =
       kind: "company";
       label: string;
       isActingAs: boolean;
+      role?: CompanyRole | "super_admin";
     }
   | {
       kind: "platform";

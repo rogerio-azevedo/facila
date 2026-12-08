@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import {
   removeCompanyMemberSchema,
+  updateCompanyMemberOperationalSchema,
   updateCompanyMemberRoleSchema,
 } from "@/schemas/company-members";
 import {
@@ -11,6 +12,7 @@ import {
   deleteMember,
   getMemberById,
   listMembersWithUsers,
+  updateMemberOperationalProfile,
   updateMemberRole,
 } from "@/server/dal/company-members";
 import { listInvitationsByCompanyId } from "@/server/dal/company-invitations";
@@ -62,8 +64,8 @@ export async function updateCompanyMemberRoleAction(
     throw new ForbiddenError();
   }
 
-  // Se estiver rebaixando de admin para member, verificar se resta ao menos outro admin
-  if (targetMember.role === "admin" && parsed.data.role === "member") {
+  // Se estiver rebaixando de admin para outro papel, verificar se resta ao menos outro admin
+  if (targetMember.role === "admin" && parsed.data.role !== "admin") {
     const adminCount = await countAdminsInCompany(targetMember.companyId);
     if (adminCount <= 1) {
       return { error: "A empresa precisa manter ao menos um administrador." };
@@ -74,6 +76,46 @@ export async function updateCompanyMemberRoleAction(
 
   revalidatePath("/users");
   revalidatePath("/platform/companies");
+
+  return { success: true };
+}
+
+export async function updateCompanyMemberOperationalAction(
+  input: unknown,
+): Promise<CompanyMemberActionState> {
+  const ctx = await requireAuthContext();
+  if (!can(ctx, "company-members:manage")) {
+    throw new ForbiddenError();
+  }
+
+  const parsed = updateCompanyMemberOperationalSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: "Dados operacionais inválidos." };
+  }
+
+  const targetMember = await getMemberById(parsed.data.memberId);
+  if (!targetMember) {
+    return { error: "Membro não encontrado." };
+  }
+
+  if (ctx.kind === "company" && targetMember.companyId !== ctx.companyId) {
+    throw new ForbiddenError();
+  }
+
+  const hourlyCost =
+    parsed.data.hourlyCost === undefined
+      ? undefined
+      : parsed.data.hourlyCost === "" || parsed.data.hourlyCost === null
+        ? null
+        : parsed.data.hourlyCost.toFixed(2);
+
+  await updateMemberOperationalProfile(parsed.data.memberId, {
+    phone: parsed.data.phone === undefined ? undefined : parsed.data.phone || null,
+    hourlyCost,
+    isActiveFieldTech: parsed.data.isActiveFieldTech,
+  });
+
+  revalidatePath("/users");
 
   return { success: true };
 }

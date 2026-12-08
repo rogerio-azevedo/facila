@@ -24,7 +24,7 @@ export type AccountReceivableListItem = {
   id: string;
   clientId: string;
   contractId: string | null;
-  origin: "batch_billing" | "manual";
+  origin: "batch_billing" | "manual" | "sales_order" | "service_order";
   installmentNumber: number | null;
   installmentTotal: number | null;
   description: string;
@@ -95,8 +95,9 @@ export type AccountReceivableSummary = {
 export type CreateAccountReceivableInput = {
   clientId: string;
   contractId?: string | null;
+  salesOrderId?: string | null;
   billingRunId?: string | null;
-  origin?: "batch_billing" | "manual";
+  origin?: "batch_billing" | "manual" | "sales_order" | "service_order";
   installmentNumber?: number | null;
   installmentTotal?: number | null;
   description: string;
@@ -167,7 +168,12 @@ function mapListRow(
 ): AccountReceivableListItem {
   return {
     ...row,
-    origin: row.origin === "batch_billing" ? "batch_billing" : "manual",
+    origin:
+      row.origin === "batch_billing" ||
+      row.origin === "sales_order" ||
+      row.origin === "service_order"
+        ? row.origin
+        : "manual",
   };
 }
 
@@ -494,6 +500,7 @@ export async function createAccountReceivable(
       companyId: ctx.companyId,
       clientId: input.clientId,
       contractId: input.contractId ?? null,
+      salesOrderId: input.salesOrderId ?? null,
       billingRunId: input.billingRunId ?? null,
       origin: input.origin ?? "manual",
       installmentNumber: input.installmentNumber ?? null,

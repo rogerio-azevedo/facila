@@ -31,6 +31,7 @@ export async function CompanyRouteShell({ children }: { children: React.ReactNod
         kind: "company",
         label: company?.name ?? "Área da empresa",
         isActingAs: session.user.isActingAs,
+        role: ctx.role,
       }}
       defaultOpen={getSidebarDefaultOpen(cookieStore.get(SIDEBAR_COOKIE_NAME)?.value)}
       user={{
