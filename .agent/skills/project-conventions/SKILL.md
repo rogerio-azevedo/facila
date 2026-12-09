@@ -157,6 +157,7 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `mobile_sync_mutations` | `db/schema/mobile-sync-mutations.ts` | `schemas/mobile-sync-mutations.ts` | `dal/mobile-sync-mutations.ts` | `actions/mobile-sync-mutations.ts` |
 | `company_ai_settings` | `db/schema/company-ai-settings.ts` | `schemas/company-ai-settings.ts` | `dal/company-ai-settings.ts` | `actions/company-ai-settings.ts` |
 | `ai_usage_logs` | `db/schema/ai-usage-logs.ts` | `schemas/ai-usage-logs.ts` | `dal/ai-usage-logs.ts` | `actions/ai-usage-logs.ts` |
+| `contract_service_plans` | `db/schema/contract-service-plans.ts` | `schemas/contract-service-plans.ts` | `dal/contract-service-plans.ts` | `actions/contract-service-plans.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`
 

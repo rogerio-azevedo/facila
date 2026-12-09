@@ -10,6 +10,7 @@ import {
   serviceOrderStatusLabels,
 } from "@/lib/service-orders-helpers";
 import {
+  publicQrAssetTicketSchema,
   publicQuoteDecisionSchema,
   publicServiceOrderRatingSchema,
   serviceOrderCreateSchema,
@@ -18,8 +19,15 @@ import {
   serviceOrderUpdateScheduleSchema,
 } from "@/schemas/service-orders";
 import { createAccountReceivable } from "@/server/dal/accounts-receivable";
-import { getPrimaryAddressForClient } from "@/server/dal/addresses";
-import { createAssetUnit, listAssetUnitsByContractId } from "@/server/dal/asset-units";
+import {
+  getPrimaryAddressForClient,
+  getPrimaryAddressForClientInternal,
+} from "@/server/dal/addresses";
+import {
+  createAssetUnit,
+  getAssetUnitByQrTokenInternal,
+  listAssetUnitsByContractId,
+} from "@/server/dal/asset-units";
 import { getChecklistTemplateById } from "@/server/dal/checklist-templates";
 import { getClientById, getClientContactInfoInternal } from "@/server/dal/clients";
 import { getCompanyById } from "@/server/dal/companies";
@@ -60,6 +68,7 @@ export type ServiceOrderActionState = {
   error?: string;
   id?: string;
   code?: string;
+  publicToken?: string;
 };
 
 export async function createServiceOrderAction(
@@ -932,4 +941,96 @@ export async function submitPublicRatingAction(
   revalidatePath(`/os/${order.publicToken}`);
   revalidatePath(`/service-orders/${order.id}`);
   return { success: true };
+}
+
+export async function submitPublicAssetQrTicketAction(
+  input: unknown,
+): Promise<ServiceOrderActionState> {
+  const parsed = publicQrAssetTicketSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Revise os dados do chamado.",
+    };
+  }
+
+  const asset = await getAssetUnitByQrTokenInternal(parsed.data.qrToken);
+  if (!asset || !asset.clientId) {
+    return {
+      error:
+        "Este equipamento não está vinculado a um cliente ativo para abertura automática.",
+    };
+  }
+
+  const [primaryAddress, reworkCandidate] = await Promise.all([
+    asset.addressId
+      ? Promise.resolve(null)
+      : getPrimaryAddressForClientInternal(asset.clientId, asset.companyId),
+    findRecentCompletedOrderForRework({
+      companyId: asset.companyId,
+      clientId: asset.clientId,
+      primaryAssetUnitId: asset.id,
+    }),
+  ]);
+
+  const now = new Date();
+  const slaResponseHours = parsed.data.priority === "urgent" ? 2 : 4;
+  const slaResolutionHours = parsed.data.priority === "urgent" ? 8 : 24;
+
+  const created = await db.transaction(async (tx) => {
+    const orderNumber = await allocateNextServiceOrderNumber(asset.companyId, tx);
+    const code = formatServiceOrderCode(orderNumber);
+
+    const order = await createServiceOrderRecord(
+      {
+        companyId: asset.companyId,
+        orderNumber,
+        code,
+        title: `Chamado QR — ${asset.name}${asset.serialNumber ? ` (S/N ${asset.serialNumber})` : ""}`,
+        description: `${parsed.data.description}\n\nSolicitante: ${parsed.data.requesterName}${parsed.data.requesterPhone ? ` (${parsed.data.requesterPhone})` : ""}`,
+        clientId: asset.clientId!,
+        addressId: asset.addressId ?? primaryAddress?.id ?? null,
+        contractId: asset.contractId ?? null,
+        primaryAssetUnitId: asset.id,
+        typeId: null,
+        assignedTechnicianId: null,
+        status: "open",
+        priority: parsed.data.priority,
+        origin: "qr_portal",
+        externalRef: asset.serialNumber ?? `QR:${asset.id.slice(0, 8)}`,
+        slaResponseDueAt: new Date(now.getTime() + slaResponseHours * 3_600_000),
+        slaResolutionDueAt: new Date(now.getTime() + slaResolutionHours * 3_600_000),
+        scheduledStartAt: null,
+        scheduledEndAt: null,
+        estimatedDurationMinutes: 60,
+        internalNotes: `Pré-chamado aberto via QR Code do equipamento ${asset.name}.`,
+        reworkOfServiceOrderId: reworkCandidate?.id ?? null,
+        createdByUserId: null,
+      },
+      tx,
+    );
+
+    await createServiceOrderEventRecord(
+      {
+        companyId: asset.companyId,
+        serviceOrderId: order.id,
+        eventType: "status_change",
+        visibility: "public",
+        actorLabel: parsed.data.requesterName,
+        message: `Chamado ${code} aberto pelo cliente via QR Code do equipamento ${asset.name}.`,
+        payload: { origin: "qr_portal", assetUnitId: asset.id },
+      },
+      tx,
+    );
+
+    return order;
+  });
+
+  revalidatePath("/service-orders");
+  revalidatePath(`/qr/${parsed.data.qrToken}`);
+  return {
+    success: true,
+    id: created.id,
+    code: created.code,
+    publicToken: created.publicToken,
+  };
 }

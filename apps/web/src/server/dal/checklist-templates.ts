@@ -46,6 +46,19 @@ export async function getChecklistTemplateById(
   });
 }
 
+export async function getChecklistTemplateByIdInternal(
+  id: string,
+  companyId: string,
+  tx?: DbTransaction,
+): Promise<ChecklistTemplateRecord | undefined> {
+  return dbOrTx(tx).query.checklistTemplates.findFirst({
+    where: and(
+      eq(checklistTemplates.id, id),
+      eq(checklistTemplates.companyId, companyId),
+    ),
+  });
+}
+
 export async function createChecklistTemplate(
   input: ChecklistTemplateInput,
   tx?: DbTransaction,

@@ -643,3 +643,18 @@ export async function deleteAllContractsForCompanyInternal(
 ): Promise<void> {
   await tx.delete(contracts).where(eq(contracts.companyId, companyId));
 }
+
+export async function getContractByIdInternal(
+  contractId: string,
+  companyId: string,
+  tx?: DbTransaction,
+): Promise<ContractRecord | null> {
+  const row = await dbOrTx(tx).query.contracts.findFirst({
+    where: and(
+      eq(contracts.id, contractId),
+      eq(contracts.companyId, companyId),
+      isNull(contracts.archivedAt),
+    ),
+  });
+  return row ?? null;
+}

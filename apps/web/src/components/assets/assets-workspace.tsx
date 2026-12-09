@@ -1,7 +1,16 @@
 "use client";
 
 import type { AssetOwnershipType, AssetStatus } from "@facila/shared";
-import { CpuIcon, PencilIcon, PlusIcon, SearchIcon, ShieldIcon, Trash2Icon } from "lucide-react";
+import {
+  CpuIcon,
+  PencilIcon,
+  PlusIcon,
+  QrCodeIcon,
+  SearchIcon,
+  ShieldIcon,
+  Trash2Icon,
+} from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
@@ -431,6 +440,17 @@ export function AssetsWorkspace({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-primary"
+                          asChild
+                          title="Etiqueta QR Code & Autoatendimento"
+                        >
+                          <Link href={`/assets/${item.id}/label`}>
+                            <QrCodeIcon className="h-4 w-4" />
+                          </Link>
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon"

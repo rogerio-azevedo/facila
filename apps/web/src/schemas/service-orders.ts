@@ -77,6 +77,18 @@ export const publicServiceOrderRatingSchema = z.object({
   feedback: z.string().trim().max(1000).optional().nullable(),
 });
 
+export const publicQrAssetTicketSchema = z.object({
+  qrToken: z.string().trim().min(16),
+  requesterName: z.string().trim().min(2, "Informe seu nome.").max(120),
+  requesterPhone: z.string().trim().max(40).optional().nullable(),
+  description: z
+    .string()
+    .trim()
+    .min(8, "Descreva brevemente o problema observado.")
+    .max(2000),
+  priority: z.enum(["normal", "high", "urgent"]).default("normal"),
+});
+
 export type ServiceOrderCreateInput = z.infer<typeof serviceOrderCreateSchema>;
 
 export type ServiceOrderListQuery = {

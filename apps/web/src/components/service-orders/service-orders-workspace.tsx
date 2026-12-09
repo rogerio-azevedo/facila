@@ -8,6 +8,8 @@ import {
 } from "@facila/shared";
 import {
   AlertTriangleIcon,
+  BarChart3Icon,
+  CalendarClockIcon,
   CalendarDaysIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -391,11 +393,23 @@ export function ServiceOrdersWorkspace({
         title="Ordens de Serviço"
         description="Central operacional em 4 visões: triagem, orçamentos, despacho em campo e mapa Mapbox."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild className="gap-1.5">
+              <Link href="/service-orders/analytics">
+                <BarChart3Icon className="h-4 w-4 text-primary" />
+                BI &amp; Rentabilidade
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild className="gap-1.5">
+              <Link href="/service-orders/preventive">
+                <CalendarClockIcon className="h-4 w-4 text-primary" />
+                Preventivas
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" asChild className="gap-1.5">
               <Link href="/service-orders/settings">
                 <Settings2Icon className="h-4 w-4" />
-                Tipos & Checklists
+                Tipos &amp; Checklists
               </Link>
             </Button>
             <Button

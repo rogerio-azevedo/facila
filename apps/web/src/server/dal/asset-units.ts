@@ -209,3 +209,31 @@ export async function archiveAssetUnit(
 
   return archived;
 }
+
+export async function getAssetUnitById(
+  id: string,
+  tx?: DbTransaction,
+): Promise<AssetUnitRecord | undefined> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "asset-units:read")) {
+    throw new ForbiddenError();
+  }
+
+  return dbOrTx(tx).query.assetUnits.findFirst({
+    where: and(
+      eq(assetUnits.id, id),
+      eq(assetUnits.companyId, ctx.companyId),
+      isNull(assetUnits.archivedAt),
+    ),
+  });
+}
+
+export async function getAssetUnitByQrTokenInternal(
+  token: string,
+  tx?: DbTransaction,
+): Promise<AssetUnitRecord | undefined> {
+  if (!token || token.length < 16) return undefined;
+  return dbOrTx(tx).query.assetUnits.findFirst({
+    where: and(eq(assetUnits.qrCodeToken, token), isNull(assetUnits.archivedAt)),
+  });
+}

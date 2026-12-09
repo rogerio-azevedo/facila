@@ -12,6 +12,10 @@
     {
       "path": "/api/cron/nfse-reconcile",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/preventive-os",
+      "schedule": "0 9 * * *"
     }
   ]
 }

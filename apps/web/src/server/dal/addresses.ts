@@ -314,3 +314,19 @@ export async function listAddressesByIdsInternal(
     .from(addresses)
     .where(and(eq(addresses.companyId, companyId), inArray(addresses.id, addressIds)));
 }
+
+export async function getPrimaryAddressForClientInternal(
+  clientId: string,
+  companyId: string,
+  tx?: DbTransaction,
+): Promise<AddressRecord | null> {
+  const row = await dbOrTx(tx).query.addresses.findFirst({
+    where: and(
+      eq(addresses.companyId, companyId),
+      eq(addresses.ownerType, "client"),
+      eq(addresses.clientOwnerId, clientId),
+      eq(addresses.isPrimary, true),
+    ),
+  });
+  return row ?? null;
+}

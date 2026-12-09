@@ -244,3 +244,53 @@ export async function listServiceOrdersForMobileSyncInternal(
     .orderBy(desc(serviceOrders.updatedAt))
     .limit(100);
 }
+
+export async function listServiceOrdersForAnalytics(
+  since: Date,
+  tx?: DbTransaction,
+): Promise<ServiceOrderRecord[]> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "service-orders:read")) {
+    throw new ForbiddenError();
+  }
+
+  return dbOrTx(tx)
+    .select()
+    .from(serviceOrders)
+    .where(
+      and(
+        eq(serviceOrders.companyId, ctx.companyId),
+        gte(serviceOrders.createdAt, since),
+        isNull(serviceOrders.archivedAt),
+      ),
+    )
+    .orderBy(desc(serviceOrders.createdAt));
+}
+
+export async function listRecentPublicOrdersByAssetIdInternal(
+  assetUnitId: string,
+  companyId: string,
+  limit = 5,
+  tx?: DbTransaction,
+) {
+  return dbOrTx(tx)
+    .select({
+      id: serviceOrders.id,
+      code: serviceOrders.code,
+      title: serviceOrders.title,
+      status: serviceOrders.status,
+      customerSummary: serviceOrders.customerSummary,
+      completedAt: serviceOrders.completedAt,
+      createdAt: serviceOrders.createdAt,
+    })
+    .from(serviceOrders)
+    .where(
+      and(
+        eq(serviceOrders.companyId, companyId),
+        eq(serviceOrders.primaryAssetUnitId, assetUnitId),
+        isNull(serviceOrders.archivedAt),
+      ),
+    )
+    .orderBy(desc(serviceOrders.createdAt))
+    .limit(limit);
+}
