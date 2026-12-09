@@ -3,14 +3,19 @@
 import type { SalesOrderOperationType, SalesOrderStatus } from "@facila/shared";
 import {
   CheckCircle2Icon,
+  FileCode2Icon,
+  FileTextIcon,
   PlusIcon,
   SearchIcon,
   ShoppingCartIcon,
   Trash2Icon,
   XCircleIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
+
+import { emitProductInvoiceFromSalesOrderAction } from "@/actions/product-invoices";
 
 import {
   cancelSalesOrderAction,
@@ -63,6 +68,7 @@ type SalesWorkspaceProps = {
   products: ProductOption[];
   locations: Array<{ id: string; name: string; isDefault: boolean }>;
   issuers: Array<{ id: string; name: string }>;
+  enabledNfeIssuerIds: string[];
   bankAccounts: Array<{ id: string; name: string }>;
   incomeCategories: FinancialCategoryOption[];
 };
@@ -83,6 +89,7 @@ export function SalesWorkspace({
   products,
   locations,
   issuers,
+  enabledNfeIssuerIds,
   bankAccounts,
   incomeCategories,
 }: SalesWorkspaceProps) {
@@ -268,6 +275,39 @@ export function SalesWorkspace({
         setFeedback({ kind: "success", text: `Pedido #${order.orderNumber} cancelado.` });
         router.refresh();
       }
+    });
+  }
+
+  function handleEmitNfe(order: SalesOrderRecord) {
+    const targetIssuerId =
+      (order.issuerId && enabledNfeIssuerIds.includes(order.issuerId)
+        ? order.issuerId
+        : enabledNfeIssuerIds[0]) ?? "";
+    if (!targetIssuerId) {
+      setFeedback({
+        kind: "error",
+        text: "Nenhum emissor habilitado para NF-e (Modelo 55). Ative NF-e em Emissores primeiro.",
+      });
+      return;
+    }
+
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await emitProductInvoiceFromSalesOrderAction({
+        salesOrderId: order.id,
+        issuerId: targetIssuerId,
+        finNfe: 1,
+        indPres: order.operationType === "sale" ? 1 : 0,
+      });
+      if (!res.ok) {
+        setFeedback({ kind: "error", text: res.error });
+        return;
+      }
+      setFeedback({
+        kind: res.status === "authorized" ? "success" : "error",
+        text: res.message,
+      });
+      router.push(`/product-invoices/${res.invoiceId}`);
     });
   }
 
@@ -477,6 +517,41 @@ export function SalesWorkspace({
                             <XCircleIcon className="h-4 w-4" />
                           </Button>
                         </div>
+                      ) : order.activeProductInvoiceId ? (
+                        <div className="flex justify-end gap-1">
+                          <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" asChild>
+                            <Link href={`/product-invoices/${order.activeProductInvoiceId}`}>
+                              <FileCode2Icon className="h-3.5 w-3.5 text-primary" />
+                              Ver NF-e
+                            </Link>
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            title="Baixar DANFE PDF"
+                            asChild
+                          >
+                            <a
+                              href={`/api/product-invoices/${order.activeProductInvoiceId}/file?kind=danfe`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <FileTextIcon className="h-3.5 w-3.5" />
+                            </a>
+                          </Button>
+                        </div>
+                      ) : order.status === "confirmed" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 gap-1 text-xs"
+                          onClick={() => handleEmitNfe(order)}
+                          disabled={isPending}
+                        >
+                          <FileCode2Icon className="h-3.5 w-3.5 text-primary" />
+                          Emitir NF-e
+                        </Button>
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>
                       )}

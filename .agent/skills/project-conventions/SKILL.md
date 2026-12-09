@@ -158,6 +158,12 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `company_ai_settings` | `db/schema/company-ai-settings.ts` | `schemas/company-ai-settings.ts` | `dal/company-ai-settings.ts` | `actions/company-ai-settings.ts` |
 | `ai_usage_logs` | `db/schema/ai-usage-logs.ts` | `schemas/ai-usage-logs.ts` | `dal/ai-usage-logs.ts` | `actions/ai-usage-logs.ts` |
 | `contract_service_plans` | `db/schema/contract-service-plans.ts` | `schemas/contract-service-plans.ts` | `dal/contract-service-plans.ts` | `actions/contract-service-plans.ts` |
+| `issuer_nfe_settings` | `db/schema/issuer-nfe-settings.ts` | `schemas/issuer-nfe-settings.ts` | `dal/issuer-nfe-settings.ts` | `actions/issuer-nfe-settings.ts` |
+| `fiscal_number_sequences` | `db/schema/fiscal-number-sequences.ts` | `schemas/fiscal-number-sequences.ts` | `dal/fiscal-number-sequences.ts` | `actions/fiscal-number-sequences.ts` |
+| `product_invoices` | `db/schema/product-invoices.ts` | `schemas/product-invoices.ts` | `dal/product-invoices.ts` | `actions/product-invoices.ts` |
+| `product_invoice_items` | `db/schema/product-invoice-items.ts` | `schemas/product-invoice-items.ts` | `dal/product-invoice-items.ts` | `actions/product-invoice-items.ts` |
+| `product_invoice_events` | `db/schema/product-invoice-events.ts` | `schemas/product-invoice-events.ts` | `dal/product-invoice-events.ts` | `actions/product-invoice-events.ts` |
+| `product_invoice_inutilizations` | `db/schema/product-invoice-inutilizations.ts` | `schemas/product-invoice-inutilizations.ts` | `dal/product-invoice-inutilizations.ts` | `actions/product-invoice-inutilizations.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`
 

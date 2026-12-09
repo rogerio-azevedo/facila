@@ -577,23 +577,35 @@ export async function invoiceAndCloseServiceOrderAction(
         }
       }
 
-      // 2. Gerar Pedido de Venda (pronto para futura NF-e) para produtos faturáveis ou em comodato
-      const orderableProducts = productItems.filter(
-        (i) =>
-          (i.billingMode === "billable_now" || i.billingMode === "comodato") &&
-          !i.salesOrderId,
+      // 2. Separar e gerar Pedidos de Venda / Remessa Comodato (prontos para NF-e Modelo 55)
+      const soldProducts = productItems.filter(
+        (i) => i.billingMode === "billable_now" && !i.salesOrderId,
       );
-      if (orderableProducts.length > 0) {
+      const comodatoProducts = productItems.filter(
+        (i) => i.billingMode === "comodato" && !i.salesOrderId,
+      );
+
+      let saleSalesOrderId: string | null = null;
+
+      const createOrderFromOsItems = async (
+        subset: typeof productItems,
+        operationType: "sale" | "comodato",
+      ) => {
         const orderNumber = await allocateNextSalesOrderNumber(ctx.companyId, tx);
-        const totalProd = orderableProducts.reduce((acc, i) => acc + Number(i.totalPrice), 0);
-        const hasBillable = orderableProducts.some((i) => i.billingMode === "billable_now");
+        const totalProd = Number(
+          subset.reduce((acc, i) => acc + Number(i.totalPrice), 0).toFixed(2),
+        );
+        const isSale = operationType === "sale";
         const salesOrder = await createSalesOrderRecord(
           {
             clientId: order.clientId,
             issuerId: null,
             stockLocationId: techVan?.id ?? defaultLoc.id,
             serviceOrderId: order.id,
-            operationType: hasBillable ? "sale" : "comodato",
+            operationType,
+            natOp: isSale
+              ? "Venda de mercadoria"
+              : "Remessa de bem por conta de contrato de comodato",
             freightMode: "9",
             volumesCount: null,
             freightAmount: 0,
@@ -606,19 +618,21 @@ export async function invoiceAndCloseServiceOrderAction(
             bankAccountId: null,
             categoryId: null,
             costCenterId: null,
-            notes: `Gerado automaticamente pela ${order.code}`,
-            additionalInfo: null,
+            notes: isSale
+              ? `Venda de peças gerada pela ${order.code}`
+              : `Remessa em comodato gerada pela ${order.code}`,
+            additionalInfo: `Ref. Ordem de Serviço ${order.code}`,
             orderNumber,
-            totalProductsAmount: hasBillable ? totalProd : 0,
-            totalOrderAmount: hasBillable ? totalProd : 0,
+            totalProductsAmount: totalProd,
+            totalOrderAmount: isSale ? totalProd : 0,
             status: "confirmed",
           },
           tx,
         );
 
         const itemRows = [];
-        for (let idx = 0; idx < orderableProducts.length; idx++) {
-          const item = orderableProducts[idx]!;
+        for (let idx = 0; idx < subset.length; idx++) {
+          const item = subset[idx]!;
           const prod = await getProductById(item.productId!, tx);
           itemRows.push({
             companyId: ctx.companyId,
@@ -629,7 +643,7 @@ export async function invoiceAndCloseServiceOrderAction(
             description: item.description,
             ncm: prod?.ncm ?? null,
             cest: prod?.cest ?? null,
-            cfop: prod?.cfopInternal ?? null,
+            cfop: isSale ? (prod?.cfopInternal ?? null) : "5908",
             unit: item.unit,
             quantity: Number(item.quantity),
             unitPrice: Number(item.unitPrice),
@@ -642,7 +656,7 @@ export async function invoiceAndCloseServiceOrderAction(
         }
         await createSalesOrderItemsBatch(itemRows, tx);
 
-        for (const item of orderableProducts) {
+        for (const item of subset) {
           await updateServiceOrderItemRecord(
             item.id,
             ctx.companyId,
@@ -650,41 +664,99 @@ export async function invoiceAndCloseServiceOrderAction(
             tx,
           );
         }
+
+        return salesOrder;
+      };
+
+      if (soldProducts.length > 0) {
+        const saleOrder = await createOrderFromOsItems(soldProducts, "sale");
+        saleSalesOrderId = saleOrder.id;
+      }
+      if (comodatoProducts.length > 0) {
+        await createOrderFromOsItems(comodatoProducts, "comodato");
       }
 
-      // 3. Gerar Conta a Receber para itens "billable_now"
-      const billableNowItems = activeItems.filter(
-        (i) => i.billingMode === "billable_now" && !i.receivableId,
+      // 3. Gerar Contas a Receber separadas: Peças Vendidas (vínculo NF-e) vs Serviços (pronto NFS-e)
+      const billableProductItems = activeItems.filter(
+        (i) => i.itemKind === "product" && i.billingMode === "billable_now" && !i.receivableId,
       );
-      const billableTotal = Number(
-        billableNowItems.reduce((acc, i) => acc + Number(i.totalPrice), 0).toFixed(2),
+      const billableServiceItems = activeItems.filter(
+        (i) => i.itemKind === "service" && i.billingMode === "billable_now" && !i.receivableId,
       );
+      const billableProductsTotal = Number(
+        billableProductItems.reduce((acc, i) => acc + Number(i.totalPrice), 0).toFixed(2),
+      );
+      const billableServicesTotal = Number(
+        billableServiceItems.reduce((acc, i) => acc + Number(i.totalPrice), 0).toFixed(2),
+      );
+      const billableTotal = Number((billableProductsTotal + billableServicesTotal).toFixed(2));
+      const dueDate = new Date(todayDate.getTime() + 7 * 24 * 60 * 60 * 1000);
 
       let receivableId: string | null = null;
-      if (billableTotal > 0) {
-        const dueDate = new Date(todayDate.getTime() + 7 * 24 * 60 * 60 * 1000);
-        const ar = await createAccountReceivable(
+      const generatedReceivableIds: string[] = [];
+
+      if (billableProductsTotal > 0) {
+        const linkedSalesOrderId =
+          saleSalesOrderId ?? billableProductItems.find((i) => i.salesOrderId)?.salesOrderId ?? null;
+        const arProd = await createAccountReceivable(
+          {
+            clientId: order.clientId,
+            contractId: order.contractId,
+            salesOrderId: linkedSalesOrderId,
+            serviceOrderId: order.id,
+            origin: "service_order",
+            description:
+              billableServicesTotal > 0
+                ? `${order.code} (Peças/Equipamentos) — ${order.title}`
+                : `${order.code} — ${order.title}`,
+            amount: billableProductsTotal,
+            competenceDate,
+            issueDate: todayDate,
+            dueDate,
+            notes: `Faturamento de mercadorias gerado ao encerrar ${order.code}.`,
+          },
+          tx,
+        );
+        receivableId = arProd.id;
+        generatedReceivableIds.push(arProd.id);
+
+        for (const item of billableProductItems) {
+          await updateServiceOrderItemRecord(
+            item.id,
+            ctx.companyId,
+            { receivableId: arProd.id },
+            tx,
+          );
+        }
+      }
+
+      if (billableServicesTotal > 0) {
+        const arServ = await createAccountReceivable(
           {
             clientId: order.clientId,
             contractId: order.contractId,
             serviceOrderId: order.id,
             origin: "service_order",
-            description: `${order.code} — ${order.title}`,
-            amount: billableTotal,
+            description:
+              billableProductsTotal > 0
+                ? `${order.code} (Serviços) — ${order.title}`
+                : `${order.code} — ${order.title}`,
+            amount: billableServicesTotal,
             competenceDate,
             issueDate: todayDate,
             dueDate,
-            notes: `Faturamento gerado ao encerrar ${order.code}.`,
+            notes: `Faturamento de serviços gerado ao encerrar ${order.code}.`,
           },
           tx,
         );
-        receivableId = ar.id;
+        receivableId = receivableId ?? arServ.id;
+        generatedReceivableIds.push(arServ.id);
 
-        for (const item of billableNowItems) {
+        for (const item of billableServiceItems) {
           await updateServiceOrderItemRecord(
             item.id,
             ctx.companyId,
-            { receivableId: ar.id },
+            { receivableId: arServ.id },
             tx,
           );
         }
@@ -700,9 +772,11 @@ export async function invoiceAndCloseServiceOrderAction(
           actorUserId: ctx.userId,
           message:
             billableTotal > 0
-              ? `OS encerrada e faturada (Conta a Receber gerada de R$ ${billableTotal.toFixed(2)}).`
-              : "OS encerrada e conferida (coberta por contrato/garantia/comodato, sem cobrança avulsa).",
-          payload: { billableTotal, receivableId },
+              ? `OS encerrada e faturada (${generatedReceivableIds.length} título(s), total R$ ${billableTotal.toFixed(2)}${comodatoProducts.length > 0 ? " + remessa em comodato pronta para NF-e" : ""}).`
+              : comodatoProducts.length > 0
+                ? "OS encerrada com remessa em comodato pronta para emissão de NF-e (CFOP 5908)."
+                : "OS encerrada e conferida (coberta por contrato/garantia/comodato, sem cobrança avulsa).",
+          payload: { billableTotal, receivableId, generatedReceivableIds },
         },
         tx,
       );

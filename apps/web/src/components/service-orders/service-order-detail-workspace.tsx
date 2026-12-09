@@ -14,7 +14,9 @@ import {
   CheckIcon,
   CopyIcon,
   ExternalLinkIcon,
+  FileCode2Icon,
   FileDownIcon,
+  FileTextIcon,
   MailIcon,
   MapPinIcon,
   MessageCircleIcon,
@@ -31,6 +33,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 
+import { emitProductInvoiceFromSalesOrderAction } from "@/actions/product-invoices";
 import {
   deleteServiceOrderAttachmentAction,
   uploadServiceOrderAttachmentAction,
@@ -62,6 +65,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/format-currency";
+import { getProductInvoiceStatusMeta } from "@/lib/nfe/status-ui";
 import {
   buildWhatsAppShareUrl,
   buildWhatsAppStatusMessage,
@@ -154,6 +158,26 @@ type ServiceOrderDetailWorkspaceProps = {
   services: Array<{ id: string; code: string; name: string; unit: string; unitPrice: string }>;
   locations: Array<{ id: string; name: string }>;
   technicians: Array<{ userId: string; name: string }>;
+  linkedSalesOrders: Array<{
+    id: string;
+    orderNumber: number;
+    operationType: string;
+    natOp: string;
+    status: string;
+    totalAmount: number;
+    issuerId: string | null;
+    activeProductInvoiceId: string | null;
+  }>;
+  linkedProductInvoices: Array<{
+    id: string;
+    salesOrderId: string | null;
+    series: number;
+    number: number;
+    status: string;
+    environment: "homologacao" | "producao";
+    hasAccessKey: boolean;
+  }>;
+  enabledNfeIssuerIds: string[];
 };
 
 export function ServiceOrderDetailWorkspace({
@@ -176,6 +200,9 @@ export function ServiceOrderDetailWorkspace({
   services,
   locations,
   technicians,
+  linkedSalesOrders,
+  linkedProductInvoices,
+  enabledNfeIssuerIds,
 }: ServiceOrderDetailWorkspaceProps) {
   const router = useRouter();
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
@@ -1359,6 +1386,114 @@ export function ServiceOrderDetailWorkspace({
               ) : null}
             </CardContent>
           </Card>
+
+          {/* Notas Fiscais de Produto (NF-e Modelo 55) */}
+          {canManage && (linkedSalesOrders.length > 0 || linkedProductInvoices.length > 0) ? (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-1.5 text-sm font-semibold text-navy">
+                  <FileCode2Icon className="h-4 w-4 text-primary" />
+                  NF-e de Peças &amp; Comodato
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Pedidos e remessas gerados por esta OS prontos para SEFAZ (Modelo 55).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2.5 text-xs">
+                {linkedSalesOrders.map((so) => {
+                  const inv = linkedProductInvoices.find(
+                    (p) => p.id === so.activeProductInvoiceId || p.salesOrderId === so.id,
+                  );
+                  const invMeta = inv ? getProductInvoiceStatusMeta(inv.status) : null;
+                  const targetIssuer =
+                    (so.issuerId && enabledNfeIssuerIds.includes(so.issuerId)
+                      ? so.issuerId
+                      : enabledNfeIssuerIds[0]) ?? "";
+
+                  return (
+                    <div
+                      key={so.id}
+                      className="rounded-lg border border-border bg-muted/20 p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">
+                          Pedido #{so.orderNumber} ·{" "}
+                          {so.operationType === "comodato" ? "Comodato (5908)" : "Venda"}
+                        </span>
+                        <span className="font-mono font-semibold text-navy">
+                          {formatCurrency(so.totalAmount)}
+                        </span>
+                      </div>
+
+                      {inv && invMeta ? (
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${invMeta.badgeClass}`}
+                          >
+                            NF-e {inv.number} · {invMeta.label}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {inv.hasAccessKey ? (
+                              <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" asChild>
+                                <a
+                                  href={`/api/product-invoices/${inv.id}/file?kind=danfe`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <FileTextIcon className="mr-1 h-3 w-3" />
+                                  DANFE
+                                </a>
+                              </Button>
+                            ) : null}
+                            <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" asChild>
+                              <Link href={`/product-invoices/${inv.id}`}>Abrir</Link>
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 w-full gap-1.5 text-xs"
+                          disabled={isPending}
+                          onClick={() => {
+                            if (!targetIssuer) {
+                              setFeedback({
+                                kind: "error",
+                                text: "Habilite NF-e (Modelo 55) em um emissor antes de emitir.",
+                              });
+                              return;
+                            }
+                            setFeedback(null);
+                            startTransition(async () => {
+                              const res = await emitProductInvoiceFromSalesOrderAction({
+                                salesOrderId: so.id,
+                                issuerId: targetIssuer,
+                                finNfe: 1,
+                                indPres: so.operationType === "sale" ? 1 : 0,
+                              });
+                              if (!res.ok) {
+                                setFeedback({ kind: "error", text: res.error });
+                                return;
+                              }
+                              setFeedback({
+                                kind: res.status === "authorized" ? "success" : "error",
+                                text: res.message,
+                              });
+                              router.refresh();
+                            });
+                          }}
+                        >
+                          <FileCode2Icon className="h-3.5 w-3.5" />
+                          Emitir NF-e ({so.operationType === "comodato" ? "Comodato" : "Venda"})
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          ) : null}
 
           {/* Cliente & Local */}
           <Card>

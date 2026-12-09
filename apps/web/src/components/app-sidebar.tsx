@@ -8,6 +8,7 @@ import {
   ClipboardListIcon,
   CpuIcon,
   FactoryIcon,
+  FileCode2Icon,
   FileTextIcon,
   LandmarkIcon,
   LayersIcon,
@@ -159,8 +160,13 @@ const companyNavigationGroups = [
     items: [
       {
         href: "/service-invoices",
-        label: "Notas Fiscais",
+        label: "Notas de Serviço (NFS-e)",
         icon: ReceiptTextIcon,
+      },
+      {
+        href: "/product-invoices",
+        label: "Notas de Produto (NF-e)",
+        icon: FileCode2Icon,
       },
       {
         href: "/issuers",

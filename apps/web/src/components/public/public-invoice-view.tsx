@@ -58,6 +58,9 @@ export type PublicInvoiceViewProps = {
     hasNfseXml: boolean;
     nfseNumber: string | null;
     nfseAccessKey: string | null;
+    hasDanfePdf?: boolean;
+    hasNfeXml?: boolean;
+    nfeNumber?: string | null;
   };
 };
 
@@ -225,9 +228,15 @@ export function PublicInvoiceView({
                 <p className="font-medium">{formatDate(invoice.dueDateYmd)}</p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">NFS-e</p>
+                <p className="text-xs text-muted-foreground">
+                  {invoice.nfeNumber ? "NF-e (Produto)" : "NFS-e"}
+                </p>
                 <p className="font-medium">
-                  {invoice.nfseNumber ? `Nº ${invoice.nfseNumber}` : "—"}
+                  {invoice.nfeNumber
+                    ? `Nº ${invoice.nfeNumber}`
+                    : invoice.nfseNumber
+                      ? `Nº ${invoice.nfseNumber}`
+                      : "—"}
                 </p>
               </div>
             </div>
@@ -382,7 +391,11 @@ export function PublicInvoiceView({
         ) : null}
 
         {/* Documentos Fiscais e Comprovantes */}
-        {invoice.hasBoletoPdf || invoice.hasDanfsePdf || invoice.hasNfseXml ? (
+        {invoice.hasBoletoPdf ||
+        invoice.hasDanfsePdf ||
+        invoice.hasNfseXml ||
+        invoice.hasDanfePdf ||
+        invoice.hasNfeXml ? (
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Documentos disponíveis</CardTitle>
@@ -423,6 +436,32 @@ export function PublicInvoiceView({
                   >
                     <FileCode2Icon className="mr-1.5 size-4" aria-hidden="true" />
                     XML da NFS-e
+                  </a>
+                </Button>
+              ) : null}
+
+              {invoice.hasDanfePdf ? (
+                <Button asChild variant="outline" size="sm">
+                  <a
+                    href={`/api/public/invoices/${encodedToken}/danfe.pdf`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <FileTextIcon className="mr-1.5 size-4" aria-hidden="true" />
+                    DANFE — NF-e (PDF)
+                  </a>
+                </Button>
+              ) : null}
+
+              {invoice.hasNfeXml ? (
+                <Button asChild variant="outline" size="sm">
+                  <a
+                    href={`/api/public/invoices/${encodedToken}/nfe.xml`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <FileCode2Icon className="mr-1.5 size-4" aria-hidden="true" />
+                    XML da NF-e
                   </a>
                 </Button>
               ) : null}

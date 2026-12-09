@@ -18,6 +18,7 @@ export const config = {
     "/billing/:path*",
     "/issuers/:path*",
     "/service-invoices/:path*",
+    "/product-invoices/:path*",
     "/suppliers/:path*",
     "/banking/:path*",
     "/reports/:path*",

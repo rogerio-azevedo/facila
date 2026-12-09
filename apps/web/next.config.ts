@@ -2,9 +2,20 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@facila/shared"],
-  // open-nfse puxa xmllint-wasm (validação XSD) e pdfkit/fontkit (DANFSe),
-  // que usam __dirname — não podem ser bundled pelo Turbopack/Webpack.
-  serverExternalPackages: ["open-nfse", "xmllint-wasm", "pdfkit", "fontkit"],
+  // open-nfse puxa xmllint-wasm (validação XSD) e pdfkit/fontkit (DANFSe/DANFE),
+  // undici e xml-crypto/xmldom são nativos server-side para NF-e SEFAZ mTLS.
+  serverExternalPackages: [
+    "open-nfse",
+    "xmllint-wasm",
+    "pdfkit",
+    "fontkit",
+    "undici",
+    "xml-crypto",
+    "@xmldom/xmldom",
+  ],
+  outputFileTracingIncludes: {
+    "/*": ["./src/server/nfe/certs/**/*"],
+  },
   experimental: {
     authInterrupts: true,
     taint: true,

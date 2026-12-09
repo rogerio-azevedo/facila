@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { toggleIssuerEnvironmentAction } from "@/actions/issuer-environment";
 import { IssuerForm } from "@/components/issuers/issuer-form";
 import { IssuerMeiLimitCard } from "@/components/issuers/issuer-mei-limit-card";
+import { IssuerNfeSettingsSection } from "@/components/issuers/issuer-nfe-settings-section";
 import { IssuerProxyAuthorizationPanel } from "@/components/issuers/issuer-proxy-authorization-panel";
 import { IssuerServiceProfilesSection } from "@/components/issuers/issuer-service-profiles-section";
 import { PageHeader } from "@/components/page-header";
@@ -19,6 +20,8 @@ import {
 import { getPrimaryAddressForIssuer } from "@/server/dal/addresses";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { requireCompanyContext } from "@/server/dal/context";
+import { getFiscalNumberSequence } from "@/server/dal/fiscal-number-sequences";
+import { getIssuerNfeSettings } from "@/server/dal/issuer-nfe-settings";
 import { listIssuerServiceProfiles } from "@/server/dal/issuer-service-profiles";
 import {
   getIssuerById,
@@ -75,6 +78,7 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
     delegatedIssuers,
     allIssuerOptions,
     meiAnnualRevenue,
+    nfeSettings,
   ] = await Promise.all([
     getPrimaryAddressForIssuer(id),
     listIssuerServiceProfiles(id),
@@ -90,7 +94,18 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
     issuer.taxRegime === "mei"
       ? getIssuerAnnualAuthorizedRevenue(id, currentYear)
       : Promise.resolve(null),
+    getIssuerNfeSettings(id),
   ]);
+
+  const nfeEnv = nfeSettings?.nfeEnvironment ?? "homologacao";
+  const nfeSeries = nfeSettings?.defaultSeries ?? 1;
+  const nfeSequence = await getFiscalNumberSequence({
+    issuerId: id,
+    environment: nfeEnv,
+    model: "55",
+    series: nfeSeries,
+  });
+  const defaultCrt = issuer.taxRegime === "mei" ? 4 : issuer.opSimpNac === "1" ? 3 : 1;
 
   const proxyTargets: ProxyTargetOption[] = [
     ...proxyEligibleIssuers.map((item) => ({
@@ -220,6 +235,40 @@ export default async function IssuerDetailPage({ params }: IssuerDetailPageProps
         cloneSourceIssuers={cloneSourceIssuers}
         showSimplesFields={issuer.opSimpNac !== "1"}
         requirePTotTribSn={issuer.opSimpNac === "3"}
+      />
+
+      <IssuerNfeSettingsSection
+        issuerId={issuer.id}
+        municipalityUf={issuer.municipalityUf}
+        hasStateRegistration={Boolean(issuer.stateRegistration?.replace(/\D/g, ""))}
+        hasCertificate={Boolean(
+          (issuer.certificateMode === "own_a1" &&
+            issuer.certificateFileKey &&
+            issuer.certificatePasswordCiphertext) ||
+            (issuer.certificateMode === "delegated_issuer" &&
+              (issuer.proxyIssuerId || issuer.proxyCertificateId)),
+        )}
+        initialSettings={{
+          enabled: nfeSettings?.enabled ?? false,
+          crt: nfeSettings?.crt ?? defaultCrt,
+          nfeEnvironment: nfeEnv,
+          defaultSeries: nfeSeries,
+          nextNumber: (nfeSequence?.currentNumber ?? 0) + 1,
+          defaultNatOp: nfeSettings?.defaultNatOp ?? "Venda de mercadoria",
+          defaultCsosn: nfeSettings?.defaultCsosn ?? "102",
+          defaultIcmsCst: nfeSettings?.defaultIcmsCst ?? "00",
+          defaultOrigin: nfeSettings?.defaultOrigin ?? 0,
+          pCredSn: Number(nfeSettings?.pCredSn ?? 0),
+          defaultPisCst: nfeSettings?.defaultPisCst ?? "49",
+          defaultCofinsCst: nfeSettings?.defaultCofinsCst ?? "49",
+          respTecCnpj: nfeSettings?.respTecCnpj ?? "",
+          respTecContact: nfeSettings?.respTecContact ?? "",
+          respTecEmail: nfeSettings?.respTecEmail ?? "",
+          respTecPhone: nfeSettings?.respTecPhone ?? "",
+          ieCheckStatus: nfeSettings?.ieCheckStatus ?? null,
+          ieCheckMessage: nfeSettings?.ieCheckMessage ?? null,
+          ieCheckedAt: nfeSettings?.ieCheckedAt?.toISOString() ?? null,
+        }}
       />
 
       <IssuerForm

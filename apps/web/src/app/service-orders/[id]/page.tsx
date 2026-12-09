@@ -1,3 +1,4 @@
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 
@@ -8,6 +9,8 @@ import { getCompanyById } from "@/server/dal/companies";
 import { listCompanyTechnicianOptions } from "@/server/dal/company-members";
 import { requireCompanyContext } from "@/server/dal/context";
 import { getContractById } from "@/server/dal/contracts";
+import { listEnabledIssuerNfeSettings } from "@/server/dal/issuer-nfe-settings";
+import { listProductInvoicesByServiceOrderId } from "@/server/dal/product-invoices";
 import { listProductOptions } from "@/server/dal/products";
 import { listServiceCatalog } from "@/server/dal/service-catalog";
 import { listServiceOrderAttachments } from "@/server/dal/service-order-attachments";
@@ -18,6 +21,8 @@ import { getServiceOrderTypeById } from "@/server/dal/service-order-types";
 import { getServiceOrderById } from "@/server/dal/service-orders";
 import { listStockLocations } from "@/server/dal/stock-locations";
 import { getUserById } from "@/server/dal/users";
+import { db } from "@/server/db";
+import { salesOrders } from "@/server/db/schema";
 import { can } from "@/server/policies";
 import { getServiceOrderAttachmentSignedUrl } from "@/server/storage/r2-service-orders";
 
@@ -52,6 +57,9 @@ export default async function ServiceOrderDetailPage({
     servicesResult,
     locations,
     technicians,
+    linkedSalesOrders,
+    linkedProductInvoices,
+    enabledNfeSettings,
   ] = await Promise.all([
     getCompanyById(ctx.companyId),
     getClientContactInfoInternal(order.clientId, ctx.companyId),
@@ -73,6 +81,25 @@ export default async function ServiceOrderDetailPage({
     listServiceCatalog({ q: "", status: "active" }),
     listStockLocations(),
     can(ctx, "company-members:read") ? listCompanyTechnicianOptions() : Promise.resolve([]),
+    can(ctx, "sales-orders:read")
+      ? db
+          .select()
+          .from(salesOrders)
+          .where(
+            and(
+              eq(salesOrders.companyId, ctx.companyId),
+              eq(salesOrders.serviceOrderId, order.id),
+              isNull(salesOrders.archivedAt),
+            ),
+          )
+          .orderBy(desc(salesOrders.orderNumber))
+      : Promise.resolve([]),
+    can(ctx, "product-invoices:read")
+      ? listProductInvoicesByServiceOrderId(order.id, ctx.companyId)
+      : Promise.resolve([]),
+    can(ctx, "product-invoices:read")
+      ? listEnabledIssuerNfeSettings()
+      : Promise.resolve([]),
   ]);
 
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -191,6 +218,26 @@ export default async function ServiceOrderDetailPage({
       }))}
       locations={locations.map((l) => ({ id: l.id, name: l.name }))}
       technicians={technicians.map((t) => ({ userId: t.userId, name: t.name }))}
+      linkedSalesOrders={linkedSalesOrders.map((so) => ({
+        id: so.id,
+        orderNumber: so.orderNumber,
+        operationType: so.operationType,
+        natOp: so.natOp,
+        status: so.status,
+        totalAmount: Number(so.totalOrderAmount),
+        issuerId: so.issuerId,
+        activeProductInvoiceId: so.activeProductInvoiceId,
+      }))}
+      linkedProductInvoices={linkedProductInvoices.map((inv) => ({
+        id: inv.id,
+        salesOrderId: inv.salesOrderId,
+        series: inv.series,
+        number: inv.number,
+        status: inv.status,
+        environment: inv.environment,
+        hasAccessKey: Boolean(inv.accessKey),
+      }))}
+      enabledNfeIssuerIds={enabledNfeSettings.map((s) => s.issuerId)}
     />
   );
 }

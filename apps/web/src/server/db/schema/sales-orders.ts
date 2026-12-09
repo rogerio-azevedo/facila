@@ -95,6 +95,7 @@ export const salesOrders = pgTable(
     }),
     notes: text("notes"),
     additionalInfo: text("additional_info"),
+    activeProductInvoiceId: uuid("active_product_invoice_id"),
     confirmedAt: timestamp("confirmed_at", { mode: "date", withTimezone: true }),
     canceledAt: timestamp("canceled_at", { mode: "date", withTimezone: true }),
     archivedAt: timestamp("archived_at", { mode: "date", withTimezone: true }),

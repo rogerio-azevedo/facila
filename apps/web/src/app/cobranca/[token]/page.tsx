@@ -61,6 +61,9 @@ export default async function PublicInvoicePage({ params }: PublicInvoicePagePro
   const hasAuthorizedNfse = Boolean(
     loaded.invoice && loaded.invoice.status === "authorized",
   );
+  const hasAuthorizedNfe = Boolean(
+    loaded.productInvoice && loaded.productInvoice.status === "authorized",
+  );
 
   return (
     <PublicInvoiceView
@@ -102,6 +105,14 @@ export default async function PublicInvoicePage({ params }: PublicInvoicePagePro
             )
           : null,
         nfseAccessKey: hasAuthorizedNfse ? (loaded.invoice?.accessKey ?? null) : null,
+        hasDanfePdf: Boolean(hasAuthorizedNfe && loaded.productInvoice?.accessKey),
+        hasNfeXml: Boolean(
+          hasAuthorizedNfe &&
+            (loaded.productInvoice?.nfeProcXmlKey || loaded.productInvoice?.signedXmlKey),
+        ),
+        nfeNumber: hasAuthorizedNfe
+          ? `${loaded.productInvoice!.number} (Série ${loaded.productInvoice!.series})`
+          : null,
       }}
     />
   );

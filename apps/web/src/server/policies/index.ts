@@ -62,7 +62,10 @@ export type PolicyAction =
   | "service-orders:field"
   // Fase 3 — IA por Voz & Sessões Mobile
   | "ai-settings:manage"
-  | "ai-voice:use";
+  | "ai-voice:use"
+  // Fase 5 — NF-e (Modelo 55 / Produtos)
+  | "product-invoices:read"
+  | "product-invoices:manage";
 
 export function isCompanyAdmin(ctx: CompanyContext) {
   return ctx.role === "admin" || ctx.role === "super_admin";
@@ -154,6 +157,8 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "sales-orders:manage":
     case "service-orders:read":
     case "service-orders:manage":
+    case "product-invoices:read":
+    case "product-invoices:manage":
       return isCompanyBackoffice(ctx);
 
     default:

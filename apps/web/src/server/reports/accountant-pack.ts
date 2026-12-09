@@ -1,12 +1,14 @@
 import "server-only";
 
-import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
 import JSZip from "jszip";
 
 import { getTodayYmdBrazil } from "@/lib/inter-helpers";
 import { buildCsvWithBom, buildDreCsv, round2 } from "@/lib/reports-math";
 import {
+  loadDanfePdfBufferForProductInvoice,
   loadDanfsePdfBufferForServiceInvoice,
+  loadNfeXmlBufferForProductInvoice,
   loadNfseXmlBufferForServiceInvoice,
 } from "@/server/billing/invoice-documents";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
@@ -21,11 +23,15 @@ import {
   costCenters,
   financialCategories,
   issuers,
+  productInvoiceEvents,
+  productInvoiceInutilizations,
+  productInvoices,
   serviceInvoices,
   suppliers,
 } from "@/server/db/schema";
 import { can } from "@/server/policies";
 import { getDreReportForCompanyInternal } from "@/server/reports/dre";
+import { readProductInvoiceFile } from "@/server/storage/r2-product-invoices";
 
 export type AccountantPackPreviewDTO = {
   month: string;
@@ -44,6 +50,7 @@ function parseYearMonth(raw?: string | null): {
   month: string;
   startDate: Date;
   endDate: Date;
+  endExclusive: Date;
   startYmd: string;
   endYmd: string;
 } {
@@ -54,11 +61,13 @@ function parseYearMonth(raw?: string | null): {
   const monthNum = Number(mStr);
   const startDate = new Date(Date.UTC(year, monthNum - 1, 1));
   const endDate = new Date(Date.UTC(year, monthNum, 0));
+  const endExclusive = new Date(Date.UTC(year, monthNum, 1));
 
   return {
     month: clean,
     startDate,
     endDate,
+    endExclusive,
     startYmd: startDate.toISOString().slice(0, 10),
     endYmd: endDate.toISOString().slice(0, 10),
   };
@@ -198,7 +207,8 @@ export async function buildAccountantPackZip(rawMonth?: string | null): Promise<
     throw new ForbiddenError();
   }
 
-  const { month, startDate, endDate, startYmd, endYmd } = parseYearMonth(rawMonth);
+  const { month, startDate, endDate, endExclusive, startYmd, endYmd } =
+    parseYearMonth(rawMonth);
 
   const [
     [company],
@@ -206,6 +216,9 @@ export async function buildAccountantPackZip(rawMonth?: string | null): Promise<
     pays,
     txs,
     invs,
+    nfeInvs,
+    nfeEvents,
+    nfeInuts,
     dreAccrual,
     dreCash,
   ] = await Promise.all([
@@ -309,6 +322,51 @@ export async function buildAccountantPackZip(rawMonth?: string | null): Promise<
         ),
       )
       .orderBy(asc(serviceInvoices.dpsNumber)),
+    db
+      .select({
+        invoice: productInvoices,
+        issuerLegalName: issuers.legalName,
+        issuerCnpj: issuers.cnpj,
+        clientName: clients.name,
+        clientDocument: clients.document,
+      })
+      .from(productInvoices)
+      .innerJoin(issuers, eq(productInvoices.issuerId, issuers.id))
+      .innerJoin(clients, eq(productInvoices.clientId, clients.id))
+      .where(
+        and(
+          eq(productInvoices.companyId, ctx.companyId),
+          inArray(productInvoices.status, ["authorized", "cancelled", "denied"]),
+          gte(productInvoices.issuedAt, startDate),
+          lt(productInvoices.issuedAt, endExclusive),
+          isNull(productInvoices.archivedAt),
+        ),
+      )
+      .orderBy(asc(productInvoices.series), asc(productInvoices.number)),
+    db
+      .select()
+      .from(productInvoiceEvents)
+      .where(
+        and(
+          eq(productInvoiceEvents.companyId, ctx.companyId),
+          eq(productInvoiceEvents.status, "authorized"),
+          gte(productInvoiceEvents.createdAt, startDate),
+          lt(productInvoiceEvents.createdAt, endExclusive),
+        ),
+      )
+      .orderBy(asc(productInvoiceEvents.createdAt)),
+    db
+      .select()
+      .from(productInvoiceInutilizations)
+      .where(
+        and(
+          eq(productInvoiceInutilizations.companyId, ctx.companyId),
+          eq(productInvoiceInutilizations.status, "authorized"),
+          gte(productInvoiceInutilizations.createdAt, startDate),
+          lt(productInvoiceInutilizations.createdAt, endExclusive),
+        ),
+      )
+      .orderBy(asc(productInvoiceInutilizations.createdAt)),
     getDreReportForCompanyInternal(ctx.companyId, {
       from: startYmd,
       to: endYmd,
@@ -556,6 +614,105 @@ export async function buildAccountantPackZip(rawMonth?: string | null): Promise<
     }
   }
 
+  // 6B. Resumo Fiscal NF-e (Modelo 55 — Produtos / Comodato / Devoluções) + XMLs + DANFE + Eventos + Inutilizações
+  if (nfeInvs.length > 0 || nfeEvents.length > 0 || nfeInuts.length > 0) {
+    zip.file(
+      "planilhas/resumo_fiscal_nfe.csv",
+      buildCsvWithBom(
+        [
+          "Serie",
+          "Numero",
+          "Status",
+          "Ambiente",
+          "Finalidade",
+          "Natureza Operacao",
+          "Chave Acesso",
+          "Protocolo",
+          "Data Emissao",
+          "Emitente",
+          "CNPJ Emitente",
+          "Destinatario",
+          "Doc Destinatario",
+          "vProd",
+          "vDesc",
+          "vFrete",
+          "vNF",
+        ],
+        nfeInvs.map((row) => [
+          row.invoice.series,
+          row.invoice.number,
+          row.invoice.status,
+          row.invoice.environment,
+          row.invoice.finNfe,
+          row.invoice.natOp,
+          row.invoice.accessKey ?? "",
+          row.invoice.protocol ?? "",
+          fmtDate(row.invoice.issuedAt),
+          row.issuerLegalName,
+          row.issuerCnpj,
+          row.clientName,
+          row.clientDocument,
+          fmtNum(row.invoice.totalsSnapshot?.vProd),
+          fmtNum(row.invoice.totalsSnapshot?.vDesc),
+          fmtNum(row.invoice.totalsSnapshot?.vFrete),
+          fmtNum(row.invoice.totalsSnapshot?.vNF),
+        ]),
+      ),
+    );
+  }
+
+  let nfeXmlAttached = 0;
+  let nfePdfAttached = 0;
+  let nfeEventsAttached = 0;
+  let nfeInutAttached = 0;
+
+  for (const row of nfeInvs) {
+    const sub =
+      row.invoice.status === "cancelled"
+        ? "canceladas"
+        : row.invoice.status === "denied"
+          ? "denegadas"
+          : "autorizadas";
+    const [xmlRes, pdfRes] = await Promise.all([
+      loadNfeXmlBufferForProductInvoice(row.invoice, { allowCanceled: true }).catch(
+        () => null,
+      ),
+      loadDanfePdfBufferForProductInvoice(row.invoice).catch(() => null),
+    ]);
+    if (xmlRes) {
+      zip.file(`nfe/${sub}/xml/${xmlRes.filename}`, xmlRes.buffer);
+      nfeXmlAttached += 1;
+    }
+    if (pdfRes) {
+      zip.file(`nfe/${sub}/pdf/${pdfRes.filename}`, pdfRes.buffer);
+      nfePdfAttached += 1;
+    }
+  }
+
+  for (const evt of nfeEvents) {
+    if (!evt.procEventoXmlKey) continue;
+    const buf = await readProductInvoiceFile(evt.procEventoXmlKey).catch(() => null);
+    if (buf) {
+      zip.file(
+        `nfe/eventos/procEvento_${evt.tpEvento}_seq${evt.seqNumber}_${evt.id.slice(0, 8)}.xml`,
+        buf,
+      );
+      nfeEventsAttached += 1;
+    }
+  }
+
+  for (const inut of nfeInuts) {
+    if (!inut.procInutXmlKey) continue;
+    const buf = await readProductInvoiceFile(inut.procInutXmlKey).catch(() => null);
+    if (buf) {
+      zip.file(
+        `nfe/inutilizacoes/ProcInutNFe_s${inut.series}_${inut.startNumber}_${inut.endNumber}.xml`,
+        buf,
+      );
+      nfeInutAttached += 1;
+    }
+  }
+
   // 7. README do pacote
   const readme = [
     `PACOTE DO CONTADOR — FACILA ERP`,
@@ -571,6 +728,8 @@ export async function buildAccountantPackZip(rawMonth?: string | null): Promise<
     `- planilhas/dre_caixa.csv (Resultado Final: R$ ${dreCash.totals.finalResult.toFixed(2)})`,
     `- planilhas/resumo_fiscal_nfse_retencoes_ibs_cbs.csv (${invs.length} NFS-e(s))`,
     `- nfse/autorizadas/ e nfse/canceladas/ (${xmlAttached} XML(s) · ${pdfAttached} DANFSe PDF(s))`,
+    `- planilhas/resumo_fiscal_nfe.csv (${nfeInvs.length} NF-e(s) Modelo 55)`,
+    `- nfe/ (${nfeXmlAttached} XML(s) · ${nfePdfAttached} DANFE PDF(s) · ${nfeEventsAttached} evento(s) · ${nfeInutAttached} inutilização(ões))`,
     ``,
     `Obs.: Planilhas exportadas em UTF-8 com BOM e separador ";" para abertura direta no Excel.`,
   ].join("\r\n");

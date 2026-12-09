@@ -123,6 +123,7 @@ export const accountsReceivable = pgTable(
       () => serviceInvoices.id,
       { onDelete: "set null" },
     ),
+    activeProductInvoiceId: uuid("active_product_invoice_id"),
     nossoNumero: varchar("nosso_numero", { length: 64 }),
     boletoProvider: varchar("boleto_provider", { length: 24 }),
     boletoExternalId: varchar("boleto_external_id", { length: 128 }),

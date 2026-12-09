@@ -95,6 +95,8 @@ describe("policies RBAC matrix", () => {
       "sales-orders:manage",
       "service-orders:manage",
       "ai-settings:manage",
+      "product-invoices:read",
+      "product-invoices:manage",
     ];
 
     for (const action of blockedForTechnician) {
