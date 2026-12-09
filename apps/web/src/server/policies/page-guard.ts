@@ -2,12 +2,21 @@ import "server-only";
 
 import { forbidden, redirect } from "next/navigation";
 
+import { auth } from "@/server/auth";
 import {
   getCurrentContext,
   type CompanyContext,
   type PlatformContext,
 } from "@/server/dal/context";
 import { can, type PolicyAction } from "@/server/policies";
+
+async function redirectIfSuspendedOrUnauthenticated() {
+  const session = await auth();
+  if (session?.user?.id && !session.user.accessInvalidated && session.user.suspendedCompanyId) {
+    redirect("/select-company");
+  }
+  redirect("/login");
+}
 
 /**
  * Valida sessão e autorização na entrada de uma página RSC da empresa,
@@ -19,7 +28,8 @@ export async function requireCompanyPagePermission(
 ): Promise<CompanyContext> {
   const ctx = await getCurrentContext();
   if (!ctx) {
-    redirect("/login");
+    await redirectIfSuspendedOrUnauthenticated();
+    throw new Error("unreachable");
   }
   if (ctx.kind !== "company" || !can(ctx, action)) {
     forbidden();
@@ -32,7 +42,8 @@ export async function requireCompanyPageAnyPermission(
 ): Promise<CompanyContext> {
   const ctx = await getCurrentContext();
   if (!ctx) {
-    redirect("/login");
+    await redirectIfSuspendedOrUnauthenticated();
+    throw new Error("unreachable");
   }
   if (ctx.kind !== "company" || !actions.some((action) => can(ctx, action))) {
     forbidden();

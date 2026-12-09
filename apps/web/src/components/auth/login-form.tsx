@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 
 import { loginAction, loginWithGoogleAction } from "@/actions/auth";
@@ -14,7 +15,19 @@ import type { AuthFormState } from "@/schemas/auth";
 const initialState: AuthFormState = {};
 
 export function LoginForm() {
+  const searchParams = useSearchParams();
+  const reason = searchParams.get("reason");
+  const errorParam = searchParams.get("error");
   const [state, formAction, pending] = useActionState(loginAction, initialState);
+
+  const infoNotice =
+    reason === "password-changed"
+      ? "Senha alterada com sucesso. Faça login novamente com sua nova senha."
+      : reason === "session-expired"
+        ? "Sua sessão foi encerrada por segurança. Entre novamente para continuar."
+        : errorParam === "no-active-company"
+          ? "Sua conta não possui nenhuma empresa ativa no momento. Solicite acesso ao administrador."
+          : null;
 
   return (
     <Card className="w-full max-w-md">
@@ -23,6 +36,12 @@ export function LoginForm() {
         <CardDescription>Acesse sua conta Facila</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {infoNotice ? (
+          <div className="rounded-md border border-primary/25 bg-accent/50 px-3 py-2 text-xs text-foreground">
+            {infoNotice}
+          </div>
+        ) : null}
+
         <form action={formAction} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email">E-mail</Label>
@@ -34,7 +53,15 @@ export function LoginForm() {
             ))}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password">Senha</Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="password">Senha</Label>
+              <Link
+                href="/forgot-password"
+                className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Esqueci minha senha
+              </Link>
+            </div>
             <Input
               id="password"
               name="password"
@@ -48,7 +75,7 @@ export function LoginForm() {
               </p>
             ))}
           </div>
-          {state.message && <p className="text-sm text-destructive">{state.message}</p>}
+          {state.message ? <p className="text-sm text-destructive">{state.message}</p> : null}
           <Button type="submit" className="w-full" disabled={pending}>
             {pending ? "Entrando..." : "Entrar"}
           </Button>
@@ -68,7 +95,10 @@ export function LoginForm() {
 
         <p className="text-center text-sm text-muted-foreground">
           Não tem conta?{" "}
-          <Link href="/register" className="font-medium text-foreground underline-offset-4 hover:underline">
+          <Link
+            href="/register"
+            className="font-medium text-foreground underline-offset-4 hover:underline"
+          >
             Cadastre-se
           </Link>
         </p>

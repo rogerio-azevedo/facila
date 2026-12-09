@@ -15,6 +15,7 @@ class ForbiddenSentinel extends Error {
 }
 
 const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
   getCurrentContext: vi.fn(),
   redirect: vi.fn((url: string): never => {
     throw new RedirectSentinel(url);
@@ -33,6 +34,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
   forbidden: mocks.forbidden,
+}));
+
+vi.mock("@/server/auth", () => ({
+  auth: mocks.auth,
 }));
 
 vi.mock("@/server/dal/context", () => ({
@@ -78,12 +83,29 @@ describe("page-guard authorization helpers", () => {
 
   it("redirects unauthenticated visitors to /login", async () => {
     mocks.getCurrentContext.mockResolvedValue(null);
+    mocks.auth.mockResolvedValue(null);
 
     await expect(requireCompanyPagePermission("accounts-receivable:read")).rejects.toThrow(
       "NEXT_REDIRECT:/login",
     );
     expect(mocks.redirect).toHaveBeenCalledWith("/login");
     expect(mocks.forbidden).not.toHaveBeenCalled();
+  });
+
+  it("redirects suspended multi-company users to /select-company instead of /login", async () => {
+    mocks.getCurrentContext.mockResolvedValue(null);
+    mocks.auth.mockResolvedValue({
+      user: {
+        id: "user-1",
+        suspendedCompanyId: "company-suspended-1",
+        accessInvalidated: false,
+      },
+    });
+
+    await expect(requireCompanyPagePermission("crm:read")).rejects.toThrow(
+      "NEXT_REDIRECT:/select-company",
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/select-company");
   });
 
   it("calls forbidden() when a sales user accesses a backoffice permission", async () => {

@@ -16,6 +16,7 @@ import {
   reactivateCompanyMemberAction,
   suspendCompanyMemberAction,
 } from "@/actions/company-members";
+import { AccessAuditCard } from "@/components/team/access-audit-card";
 import { EditMemberAccessDialog } from "@/components/team/edit-member-access-dialog";
 import { InviteModal } from "@/components/team/invite-modal";
 import { PendingInvitesCard } from "@/components/team/pending-invites-card";
@@ -37,6 +38,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { companyRoleLabels } from "@/schemas/company-members";
+import type { CompanyAccessEventItem } from "@/server/dal/company-access-events";
 import type { CompanyInvitationListItem } from "@/server/dal/company-invitations";
 import type { CompanyMemberWithUser } from "@/server/dal/company-members";
 
@@ -54,6 +56,7 @@ type LoadedMembersState = {
   key: string | null;
   members: CompanyMemberWithUser[];
   invitations: CompanyInvitationListItem[];
+  auditEvents: CompanyAccessEventItem[];
 };
 
 export function CompanyMembersDialog({
@@ -67,6 +70,7 @@ export function CompanyMembersDialog({
     key: null,
     members: [],
     invitations: [],
+    auditEvents: [],
   });
   const [editingMember, setEditingMember] = useState<CompanyMemberWithUser | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -87,11 +91,12 @@ export function CompanyMembersDialog({
           key: requestKey,
           members: data.members,
           invitations: data.invitations,
+          auditEvents: data.auditEvents,
         });
       })
       .catch(() => {
         if (!cancelled) {
-          setLoaded({ key: requestKey, members: [], invitations: [] });
+          setLoaded({ key: requestKey, members: [], invitations: [], auditEvents: [] });
         }
       });
 
@@ -103,6 +108,7 @@ export function CompanyMembersDialog({
   const loading = Boolean(requestKey) && loaded.key !== requestKey;
   const members = loading ? [] : loaded.members;
   const invitations = loading ? [] : loaded.invitations;
+  const auditEvents = loading ? [] : loaded.auditEvents;
 
   function triggerReload() {
     setReloadTick((tick) => tick + 1);
@@ -298,6 +304,8 @@ export function CompanyMembersDialog({
                   onChanged?.();
                 }}
               />
+
+              <AccessAuditCard events={auditEvents} />
             </div>
           )}
         </DialogContent>

@@ -25,12 +25,20 @@ export type AppShellUser = {
   image?: string | null;
 };
 
+export type AppShellCompanyOption = {
+  companyId: string;
+  companyName: string;
+  role: CompanyRole;
+};
+
 export type AppShellContext =
   | {
       kind: "company";
+      companyId?: string;
       label: string;
       isActingAs: boolean;
       role?: CompanyRole | "super_admin";
+      availableCompanies?: AppShellCompanyOption[];
     }
   | {
       kind: "platform";

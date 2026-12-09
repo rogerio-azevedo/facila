@@ -32,5 +32,7 @@ export const config = {
     "/crm/:path*",
     "/service-orders/:path*",
     "/field/:path*",
+    "/account/:path*",
+    "/select-company/:path*",
   ],
 };

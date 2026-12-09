@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import { InviteModal } from "@/components/team/invite-modal";
-import { MembersTable } from "@/components/team/members-table";
-import { PendingInvitesCard } from "@/components/team/pending-invites-card";
+import { UsersWorkspace } from "@/components/team/users-workspace";
+import { listCompanyAccessEvents } from "@/server/dal/company-access-events";
 import { listInvitationSummariesByCompanyId } from "@/server/dal/company-invitations";
 import { listMembersWithUsers } from "@/server/dal/company-members";
 import { can } from "@/server/policies";
@@ -12,9 +12,10 @@ export default async function UsersPage() {
   const canManageMembers = can(ctx, "company-members:manage");
   const canManageInvitations = can(ctx, "company-invitations:manage");
 
-  const [members, invitations] = await Promise.all([
+  const [members, invitations, auditEvents] = await Promise.all([
     listMembersWithUsers(ctx.companyId),
     canManageInvitations ? listInvitationSummariesByCompanyId(ctx.companyId) : Promise.resolve([]),
+    canManageMembers ? listCompanyAccessEvents(ctx.companyId, 60) : Promise.resolve([]),
   ]);
 
   return (
@@ -23,21 +24,20 @@ export default async function UsersPage() {
         title="Usuários"
         description={
           canManageMembers
-            ? "Gerencie os acessos da equipe, convites, suspensões e auditoria desta empresa."
-            : "Visualização da equipe vinculada à empresa."
+            ? "Gerencie perfis, convites, suspensões e auditoria de acessos desta empresa."
+            : "Visualização mínima da equipe vinculada à empresa."
         }
         actions={canManageInvitations ? <InviteModal /> : null}
       />
 
-      <div className="space-y-6">
-        <MembersTable
-          members={members}
-          currentUserId={ctx.userId}
-          canManage={canManageMembers}
-        />
-
-        {canManageInvitations ? <PendingInvitesCard invitations={invitations} /> : null}
-      </div>
+      <UsersWorkspace
+        members={members}
+        invitations={invitations}
+        auditEvents={auditEvents}
+        currentUserId={ctx.userId}
+        canManageMembers={canManageMembers}
+        canManageInvitations={canManageInvitations}
+      />
     </div>
   );
 }

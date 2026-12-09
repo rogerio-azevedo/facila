@@ -119,7 +119,10 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 |----------|---------|-----|-----|---------|
 | `user` / `account` | `db/schema/auth.ts` | `schemas/users.ts` | `dal/users.ts` | `actions/auth.ts` |
 | `companies` | `db/schema/companies.ts` | `schemas/companies.ts` | `dal/companies.ts` | `actions/companies.ts` |
-| `company_members` | `db/schema/company-members.ts` | `schemas/company-members.ts` | `dal/company-members.ts` | (orquestrado por auth/companies) |
+| `company_members` | `db/schema/company-members.ts` | `schemas/company-members.ts` | `dal/company-members.ts` | `actions/company-members.ts` |
+| `company_invitations` | `db/schema/company-invitations.ts` | `schemas/company-invitations.ts` | `dal/company-invitations.ts` | `actions/company-invitations.ts` |
+| `company_access_events` | `db/schema/company-access-events.ts` | `schemas/company-access-events.ts` | `dal/company-access-events.ts` | (gravado via `server/users/*`) |
+| `password_reset_tokens` | `db/schema/password-reset-tokens.ts` | `schemas/password-reset-tokens.ts` | `dal/password-reset-tokens.ts` | `actions/users.ts` |
 | `clients` | `db/schema/clients.ts` | `schemas/clients.ts` | `dal/clients.ts` | `actions/clients.ts` |
 | `addresses` | `db/schema/addresses.ts` | `schemas/addresses.ts` | `dal/addresses.ts` | `actions/addresses.ts` |
 | `contracts` | `db/schema/contracts.ts` | `schemas/contracts.ts` | `dal/contracts.ts` | `actions/contracts.ts` |
