@@ -13,7 +13,7 @@ import { getCompanyById } from "@/server/dal/companies";
 import { recordCompanyAccessEventInternal } from "@/server/dal/company-access-events";
 import {
   getMemberById,
-  listActiveMembershipsByUserId,
+  listMembershipsByUserId,
 } from "@/server/dal/company-members";
 import { ForbiddenError, type AppContext } from "@/server/dal/context";
 import { revokeAllMobileSessionsForUser } from "@/server/dal/mobile-sessions";
@@ -86,7 +86,7 @@ export async function changeOwnPasswordService(
     await revokeActivePasswordResetTokensForUserInternal(user.id, tx);
     await revokeAllMobileSessionsForUser(user.id, tx);
 
-    const memberships = await listActiveMembershipsByUserId(user.id, tx);
+    const memberships = await listMembershipsByUserId(user.id, tx);
     for (const membership of memberships) {
       await recordCompanyAccessEventInternal(
         {
@@ -288,7 +288,7 @@ export async function resetPasswordWithTokenService(
     await revokeActivePasswordResetTokensForUserInternal(consumed.userId, tx);
     await revokeAllMobileSessionsForUser(consumed.userId, tx);
 
-    const memberships = await listActiveMembershipsByUserId(consumed.userId, tx);
+    const memberships = await listMembershipsByUserId(consumed.userId, tx);
     for (const membership of memberships) {
       await recordCompanyAccessEventInternal(
         {
