@@ -158,6 +158,7 @@ export function InviteModal({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="member">Membro (Acesso operacional padrão)</SelectItem>
+                  <SelectItem value="sales">Vendedor (CRM, propostas e carteira comercial)</SelectItem>
                   <SelectItem value="technician">Técnico (Somente atendimento em campo)</SelectItem>
                   <SelectItem value="admin">Administrador (Gestão total da empresa)</SelectItem>
                 </SelectContent>
@@ -186,7 +187,13 @@ export function InviteModal({
               <p className="font-medium text-foreground">Link de acesso pronto!</p>
               <p className="text-xs text-muted-foreground mt-0.5">
                 O convite foi gerado para <strong>{email}</strong> (
-                {role === "admin" ? "Admin" : role === "technician" ? "Técnico" : "Membro"}) e é válido por 7 dias.
+                {role === "admin"
+                  ? "Admin"
+                  : role === "sales"
+                    ? "Vendedor"
+                    : role === "technician"
+                      ? "Técnico"
+                      : "Membro"}) e é válido por 7 dias.
               </p>
             </div>
 

@@ -12,7 +12,7 @@ import {
 import { users } from "./auth";
 import { companies } from "./companies";
 
-export const companyRoleEnum = pgEnum("company_role", ["admin", "member", "technician"]);
+export const companyRoleEnum = pgEnum("company_role", ["admin", "member", "sales", "technician"]);
 
 export const companyMembers = pgTable(
   "company_members",

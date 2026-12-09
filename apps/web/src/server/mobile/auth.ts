@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { MobileCompanyOption } from "@facila/shared";
+import type { CompanyRole, MobileCompanyOption } from "@facila/shared";
 
 import { getCompanyById } from "@/server/dal/companies";
 import { getMembership, listMembershipsByUserId } from "@/server/dal/company-members";
@@ -20,7 +20,7 @@ export class MobileAuthError extends Error {
 export type AuthenticatedMobileContext = {
   userId: string;
   companyId: string;
-  role: "admin" | "member" | "technician";
+  role: CompanyRole;
   sessionId: string;
 };
 

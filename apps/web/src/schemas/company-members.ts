@@ -6,6 +6,7 @@ export const companyMemberRoleSchema = companyRoleSchema;
 export const companyRoleLabels: Record<CompanyRole, string> = {
   admin: "Administrador",
   member: "Membro",
+  sales: "Vendedor",
   technician: "Técnico",
 };
 

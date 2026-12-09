@@ -3,6 +3,7 @@
 import {
   BarChart3Icon,
   BoxesIcon,
+  BriefcaseBusinessIcon,
   Building2Icon,
   ChevronUpIcon,
   ClipboardListIcon,
@@ -73,6 +74,11 @@ const companyNavigationGroups = [
   {
     label: "Comercial",
     items: [
+      {
+        href: "/crm",
+        label: "CRM",
+        icon: BriefcaseBusinessIcon,
+      },
       {
         href: "/clients",
         label: "Clientes",
@@ -192,6 +198,39 @@ const companyNavigationGroups = [
   },
 ] as const;
 
+const salesNavigationGroups = [
+  {
+    label: "Comercial",
+    items: [
+      {
+        href: "/crm",
+        label: "CRM",
+        icon: BriefcaseBusinessIcon,
+      },
+      {
+        href: "/clients",
+        label: "Clientes",
+        icon: UsersIcon,
+      },
+    ],
+  },
+  {
+    label: "Catálogo",
+    items: [
+      {
+        href: "/products",
+        label: "Produtos",
+        icon: PackageIcon,
+      },
+      {
+        href: "/services",
+        label: "Serviços",
+        icon: WrenchIcon,
+      },
+    ],
+  },
+] as const;
+
 const technicianNavigationGroups = [
   {
     label: "Operação em Campo",
@@ -226,6 +265,7 @@ const platformNavigationGroups = [
 const navigation = {
   company: [
     ...companyNavigationGroups.flatMap((group) => [...group.items]),
+    ...salesNavigationGroups.flatMap((group) => [...group.items]),
     ...technicianNavigationGroups.flatMap((group) => [...group.items]),
   ],
   platform: platformNavigationGroups.flatMap((group) => [...group.items]),
@@ -262,7 +302,9 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
       ? platformNavigationGroups
       : context.role === "technician"
         ? technicianNavigationGroups
-        : companyNavigationGroups;
+        : context.role === "sales"
+          ? salesNavigationGroups
+          : companyNavigationGroups;
   const homeHref = groups[0].items[0].href;
   const isActingAs = context.kind === "company" && context.isActingAs;
 

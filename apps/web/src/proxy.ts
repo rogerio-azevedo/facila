@@ -29,6 +29,7 @@ export const config = {
     "/inventory/:path*",
     "/assets/:path*",
     "/sales/:path*",
+    "/crm/:path*",
     "/service-orders/:path*",
     "/field/:path*",
   ],

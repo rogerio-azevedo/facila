@@ -54,6 +54,9 @@ export default async function DashboardPage() {
   if (ctx.role === "technician") {
     redirect("/field");
   }
+  if (ctx.role === "sales") {
+    redirect("/crm");
+  }
   const [company, data] = await Promise.all([
     getCompanyById(ctx.companyId),
     getExecutiveDashboard(),

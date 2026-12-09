@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { CompanyRole } from "@facila/shared";
+
 import crypto from "node:crypto";
 import type { ServiceOrderPriority, ServiceOrderStatus } from "@facila/shared";
 import { and, count, desc, eq, gte, ilike, isNull, or } from "drizzle-orm";
@@ -196,7 +198,7 @@ export async function updateServiceOrderRecord(
 export type ServiceOrderActorScope = {
   companyId: string;
   userId: string;
-  role: "admin" | "member" | "technician" | "super_admin";
+  role: CompanyRole | "super_admin";
 };
 
 export async function getServiceOrderForActorInternal(
@@ -204,6 +206,7 @@ export async function getServiceOrderForActorInternal(
   actor: ServiceOrderActorScope,
   tx?: DbTransaction,
 ): Promise<ServiceOrderRecord | undefined> {
+  if (actor.role === "sales") return undefined;
   const row = await dbOrTx(tx).query.serviceOrders.findFirst({
     where: and(
       eq(serviceOrders.id, id),
@@ -224,6 +227,7 @@ export async function listServiceOrdersForMobileSyncInternal(
   since?: Date | null,
   tx?: DbTransaction,
 ): Promise<ServiceOrderRecord[]> {
+  if (actor.role === "sales") return [];
   const conditions = [
     eq(serviceOrders.companyId, actor.companyId),
     isNull(serviceOrders.archivedAt),

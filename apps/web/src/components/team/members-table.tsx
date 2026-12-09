@@ -3,6 +3,7 @@
 import type { CompanyRole } from "@facila/shared";
 import { useState } from "react";
 import {
+  BriefcaseBusinessIcon,
   MoreHorizontalIcon,
   ShieldCheckIcon,
   UserIcon,
@@ -139,6 +140,11 @@ export function MembersTable({ members, currentUserId, canManage }: MembersTable
                         <ShieldCheckIcon className="h-3 w-3" />
                         Administrador
                       </span>
+                    ) : member.role === "sales" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium text-primary">
+                        <BriefcaseBusinessIcon className="h-3 w-3" />
+                        Vendedor
+                      </span>
                     ) : member.role === "technician" ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-sky/50 px-2.5 py-0.5 text-xs font-medium text-navy">
                         <WrenchIcon className="h-3 w-3" />
@@ -201,6 +207,14 @@ export function MembersTable({ members, currentUserId, canManage }: MembersTable
                             >
                               <UserIcon className="mr-2 h-4 w-4" />
                               Definir como Membro
+                            </DropdownMenuItem>
+                          ) : null}
+                          {member.role !== "sales" ? (
+                            <DropdownMenuItem
+                              onClick={() => handleRoleChange(member.id, "sales")}
+                            >
+                              <BriefcaseBusinessIcon className="mr-2 h-4 w-4" />
+                              Definir como Vendedor (CRM)
                             </DropdownMenuItem>
                           ) : null}
                           {member.role !== "technician" ? (

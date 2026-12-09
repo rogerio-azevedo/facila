@@ -37,7 +37,13 @@ export function InviteAcceptanceForm({
   const [pending, setPending] = useState(false);
 
   const roleLabel =
-    role === "admin" ? "Administrador" : role === "technician" ? "Técnico" : "Membro";
+    role === "admin"
+      ? "Administrador"
+      : role === "sales"
+        ? "Vendedor"
+        : role === "technician"
+          ? "Técnico"
+          : "Membro";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

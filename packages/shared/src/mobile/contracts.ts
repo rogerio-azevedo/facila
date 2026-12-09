@@ -1,3 +1,4 @@
+import type { CompanyRole } from "../enums/company-roles";
 import type {
   ServiceOrderBillingMode,
   ServiceOrderItemApprovalStatus,
@@ -17,7 +18,7 @@ export type MobileCompanyOption = {
   id: string;
   name: string;
   slug: string;
-  role: "admin" | "member" | "technician";
+  role: CompanyRole;
 };
 
 export type MobileAuthResponse = {

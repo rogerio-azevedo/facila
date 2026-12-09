@@ -28,6 +28,14 @@ describe("policies RBAC matrix", () => {
     isActingAs: false,
   };
 
+  const salesCtx: AppContext = {
+    kind: "company",
+    userId: "user-sales",
+    companyId: "company-1",
+    role: "sales",
+    isActingAs: false,
+  };
+
   const technicianCtx: AppContext = {
     kind: "company",
     userId: "user-tech",
@@ -46,6 +54,7 @@ describe("policies RBAC matrix", () => {
     expect(can(adminCtx, "issuers:credentials")).toBe(true);
     expect(can(superAdminCompanyCtx, "issuers:credentials")).toBe(true);
     expect(can(memberCtx, "issuers:credentials")).toBe(false);
+    expect(can(salesCtx, "issuers:credentials")).toBe(false);
     expect(can(technicianCtx, "issuers:credentials")).toBe(false);
     expect(can(platformCtx, "issuers:credentials")).toBe(false);
   });
@@ -97,6 +106,13 @@ describe("policies RBAC matrix", () => {
       "ai-settings:manage",
       "product-invoices:read",
       "product-invoices:manage",
+      "crm:read",
+      "crm:manage-own",
+      "crm:manage-team",
+      "crm:win-opportunity",
+      "crm:proposals:manage",
+      "crm:analytics:read",
+      "crm:settings:manage",
     ];
 
     for (const action of blockedForTechnician) {
@@ -104,7 +120,7 @@ describe("policies RBAC matrix", () => {
     }
   });
 
-  it("grants technician only field-scoped actions", () => {
+  it("grants technician only field-scoped actions and lead referral", () => {
     const allowedForTechnician: PolicyAction[] = [
       "service-orders:field",
       "products:read",
@@ -112,10 +128,65 @@ describe("policies RBAC matrix", () => {
       "stock-locations:read",
       "asset-units:read",
       "ai-voice:use",
+      "crm:refer-lead",
     ];
 
     for (const action of allowedForTechnician) {
       expect(can(technicianCtx, action), `technician must be allowed ${action}`).toBe(true);
+    }
+  });
+
+  it("grants sales commercial/CRM actions while isolating financial, fiscal, and admin actions", () => {
+    const allowedForSales: PolicyAction[] = [
+      "crm:read",
+      "crm:manage-own",
+      "crm:win-opportunity",
+      "crm:proposals:manage",
+      "crm:handoff:service-order",
+      "crm:handoff:sales-order",
+      "crm:analytics:read",
+      "crm:refer-lead",
+      "clients:read",
+      "products:read",
+      "service-catalog:read",
+      "company-members:read",
+      "ai-voice:use",
+    ];
+
+    for (const action of allowedForSales) {
+      expect(can(salesCtx, action), `sales must be allowed ${action}`).toBe(true);
+    }
+
+    const blockedForSales: PolicyAction[] = [
+      "crm:manage-team",
+      "crm:settings:manage",
+      "clients:manage",
+      "companies:manage",
+      "company-members:manage",
+      "company-invitations:manage",
+      "accounts-payable:read",
+      "accounts-payable:manage",
+      "accounts-receivable:read",
+      "accounts-receivable:manage",
+      "billing-runs:read",
+      "billing-runs:manage",
+      "bank-accounts:read",
+      "bank-transactions:read",
+      "finance:read",
+      "finance:manage",
+      "finance:credentials",
+      "issuers:read",
+      "issuers:manage",
+      "issuers:credentials",
+      "reports:read",
+      "suppliers:read",
+      "product-invoices:read",
+      "product-invoices:manage",
+      "ai-settings:manage",
+    ];
+
+    for (const action of blockedForSales) {
+      expect(can(salesCtx, action), `sales must be denied ${action}`).toBe(false);
     }
   });
 });

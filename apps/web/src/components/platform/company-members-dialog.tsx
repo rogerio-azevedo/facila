@@ -212,6 +212,14 @@ export function CompanyMembersDialog({
                                   <ShieldCheckIcon className="h-3 w-3" />
                                   Admin
                                 </span>
+                              ) : member.role === "sales" ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-primary">
+                                  Vendedor
+                                </span>
+                              ) : member.role === "technician" ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-sky/50 px-2 py-0.5 text-xs font-medium text-navy">
+                                  Técnico
+                                </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                                   <UserIcon className="h-3 w-3" />
@@ -269,7 +277,13 @@ export function CompanyMembersDialog({
                           <TableRow key={inv.id}>
                             <TableCell className="text-sm font-medium">{inv.email}</TableCell>
                             <TableCell className="text-xs text-muted-foreground">
-                              {inv.role === "admin" ? "Admin" : "Membro"}
+                              {inv.role === "admin"
+                                ? "Admin"
+                                : inv.role === "sales"
+                                  ? "Vendedor"
+                                  : inv.role === "technician"
+                                    ? "Técnico"
+                                    : "Membro"}
                             </TableCell>
                             <TableCell className="text-right">
                               <div className="inline-flex items-center gap-1.5">
