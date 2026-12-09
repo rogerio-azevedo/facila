@@ -5,12 +5,14 @@ import { listEnabledIssuerNfeSettings } from "@/server/dal/issuer-nfe-settings";
 import { listIssuerOptions } from "@/server/dal/issuers";
 import { listProductInvoiceInutilizations } from "@/server/dal/product-invoice-inutilizations";
 import { listProductInvoicesForGapDetection } from "@/server/dal/product-invoices";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type NumberGapsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function NfeNumberGapsPage({ searchParams }: NumberGapsPageProps) {
+  await requireCompanyPagePermission("product-invoices:read");
   const params = await searchParams;
   const [enabledSettings, issuers, inutilizations] = await Promise.all([
     listEnabledIssuerNfeSettings(),

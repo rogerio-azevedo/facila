@@ -1,15 +1,9 @@
-import { redirect } from "next/navigation";
-
 import { CrmSettingsClient } from "@/components/crm/crm-settings-client";
 import { ensureCrmInitializedForCompany } from "@/server/crm/bootstrap";
-import { requireCompanyContext } from "@/server/dal/context";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function CrmSettingsPage() {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "crm:settings:manage")) {
-    redirect("/crm");
-  }
+  const ctx = await requireCompanyPagePermission("crm:settings:manage");
 
   const bundle = await ensureCrmInitializedForCompany(ctx.companyId);
 

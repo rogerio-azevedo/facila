@@ -1,22 +1,16 @@
-import { redirect } from "next/navigation";
-
 import { ProductsWorkspace } from "@/components/products/products-workspace";
 import { parseProductListQuery } from "@/schemas/products";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listProducts } from "@/server/dal/products";
 import { listStockBalances } from "@/server/dal/stock-balances";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ProductsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function ProductsPage({ searchParams }: ProductsPageProps) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "products:manage")) {
-    redirect("/field");
-  }
+  await requireCompanyPagePermission("products:manage");
 
   const query = parseProductListQuery(await searchParams);
 

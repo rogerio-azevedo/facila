@@ -4,11 +4,11 @@ import { MembersTable } from "@/components/team/members-table";
 import { PendingInvitesCard } from "@/components/team/pending-invites-card";
 import { listInvitationsByCompanyId } from "@/server/dal/company-invitations";
 import { listMembersWithUsers } from "@/server/dal/company-members";
-import { requireCompanyContext } from "@/server/dal/context";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function UsersPage() {
-  const ctx = await requireCompanyContext();
+  const ctx = await requireCompanyPagePermission("company-members:read");
   const canManage = can(ctx, "company-members:manage");
 
   const [members, invitations] = await Promise.all([

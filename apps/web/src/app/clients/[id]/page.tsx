@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 
 import { ClientAccountsReceivableSection } from "@/components/accounts-receivable/client-accounts-receivable-section";
 import { ClientAssetsSection } from "@/components/assets/client-assets-section";
@@ -13,12 +13,12 @@ import { listAccountsReceivableByClientId } from "@/server/dal/accounts-receivab
 import { listAssetUnitsByClientId } from "@/server/dal/asset-units";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { getClientById } from "@/server/dal/clients";
-import { requireCompanyContext } from "@/server/dal/context";
 import { countContractReadjustmentsByContractIds } from "@/server/dal/contract-readjustments";
 import { listContractsByClientId, listContractSummariesByIds } from "@/server/dal/contracts";
 import { findCrmAccountByClientIdInternal } from "@/server/dal/crm-accounts";
 import { listIssuerOptions } from "@/server/dal/issuers";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type EditClientPageProps = {
   params: Promise<{ id: string }>;
@@ -26,13 +26,17 @@ type EditClientPageProps = {
 };
 
 export default async function EditClientPage({ params, searchParams }: EditClientPageProps) {
-  const [ctx, { id }, query] = await Promise.all([requireCompanyContext(), params, searchParams]);
+  const [ctx, { id }, query] = await Promise.all([
+    requireCompanyPagePermission("clients:read"),
+    params,
+    searchParams,
+  ]);
   const linkedCrmAccount = await findCrmAccountByClientIdInternal(ctx.companyId, id);
   if (!can(ctx, "clients:manage")) {
-    if (linkedCrmAccount) {
+    if (ctx.role === "sales" && linkedCrmAccount) {
       redirect(`/crm/accounts/${linkedCrmAccount.id}`);
     }
-    redirect(ctx.role === "sales" ? "/crm" : "/field");
+    forbidden();
   }
   const backHref = resolveReturnTo(query.returnTo, "/clients");
   const [client, address, contracts, receivables, assets, issuers, bankAccounts] =

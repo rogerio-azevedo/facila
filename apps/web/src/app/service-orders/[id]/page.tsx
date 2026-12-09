@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { notFound } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import QRCode from "qrcode";
 
 import { ServiceOrderDetailWorkspace } from "@/components/service-orders/service-order-detail-workspace";
@@ -7,7 +7,7 @@ import { getAddressByIdInternal } from "@/server/dal/addresses";
 import { getClientContactInfoInternal } from "@/server/dal/clients";
 import { getCompanyById } from "@/server/dal/companies";
 import { listCompanyTechnicianOptions } from "@/server/dal/company-members";
-import { requireCompanyContext } from "@/server/dal/context";
+import { ForbiddenError, getCurrentContext } from "@/server/dal/context";
 import { getContractById } from "@/server/dal/contracts";
 import { listEnabledIssuerNfeSettings } from "@/server/dal/issuer-nfe-settings";
 import { listProductInvoicesByServiceOrderId } from "@/server/dal/product-invoices";
@@ -33,11 +33,30 @@ type ServiceOrderDetailPageProps = {
 export default async function ServiceOrderDetailPage({
   params,
 }: ServiceOrderDetailPageProps) {
+  const ctx = await getCurrentContext();
+  if (!ctx) {
+    redirect("/login");
+  }
+  if (ctx.kind !== "company" || (!can(ctx, "service-orders:read") && ctx.role !== "technician")) {
+    forbidden();
+  }
   const { id } = await params;
-  const ctx = await requireCompanyContext();
   const canManage = can(ctx, "service-orders:manage");
 
-  const order = await getServiceOrderById(id);
+  let order: Awaited<ReturnType<typeof getServiceOrderById>>;
+  let orderForbidden = false;
+  try {
+    order = await getServiceOrderById(id);
+  } catch (err) {
+    if (err instanceof ForbiddenError) {
+      orderForbidden = true;
+    } else {
+      throw err;
+    }
+  }
+  if (orderForbidden) {
+    forbidden();
+  }
   if (!order) {
     notFound();
   }

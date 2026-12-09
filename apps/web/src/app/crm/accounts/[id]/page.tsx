@@ -1,24 +1,21 @@
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 
 import { AccountDetailClient } from "@/components/crm/account-detail-client";
 import { ensureCrmInitializedForCompany } from "@/server/crm/bootstrap";
 import { getClient360SummaryInternal } from "@/server/crm/erp-handoff-service";
-import { requireCompanyContext } from "@/server/dal/context";
+import { ForbiddenError } from "@/server/dal/context";
 import { getCrmAccountById } from "@/server/dal/crm-accounts";
 import { listCrmContactsByAccountId } from "@/server/dal/crm-contacts";
 import { listCrmLocationsByAccountId } from "@/server/dal/crm-locations";
 import { listCrmOpportunities } from "@/server/dal/crm-opportunities";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type AccountPageProps = {
   params: Promise<{ id: string }>;
 };
 
 export default async function CrmAccountDetailPage({ params }: AccountPageProps) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "crm:read")) {
-    redirect(ctx.role === "technician" ? "/field" : "/dashboard");
-  }
+  const ctx = await requireCompanyPagePermission("crm:read");
 
   const [{ id }, bundle] = await Promise.all([
     params,
@@ -29,7 +26,18 @@ export default async function CrmAccountDetailPage({ params }: AccountPageProps)
     redirect("/crm");
   }
 
-  const account = await getCrmAccountById(id);
+  let account: Awaited<ReturnType<typeof getCrmAccountById>> = null;
+  let scopeForbidden = false;
+  try {
+    account = await getCrmAccountById(id);
+  } catch (err) {
+    if (err instanceof ForbiddenError) {
+      scopeForbidden = true;
+    } else {
+      throw err;
+    }
+  }
+  if (scopeForbidden) forbidden();
   if (!account) notFound();
 
   const [contacts, locations, opportunities, client360] = await Promise.all([

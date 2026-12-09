@@ -15,7 +15,7 @@ import {
   WalletIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,8 @@ import { formatCurrency, formatDate } from "@/lib/format-currency";
 import { formatMonthShortPt, type AgingBucketKey } from "@/lib/reports-math";
 import { appendReturnTo } from "@/lib/return-to";
 import { getCompanyById } from "@/server/dal/companies";
-import { requireCompanyContext } from "@/server/dal/context";
+import { getCurrentContext } from "@/server/dal/context";
+import { can } from "@/server/policies";
 import { getExecutiveDashboard } from "@/server/reports/dashboard";
 
 const AGING_LABELS: Array<{ key: AgingBucketKey; label: string }> = [
@@ -50,12 +51,21 @@ const MONTH_NAMES = [
 ];
 
 export default async function DashboardPage() {
-  const ctx = await requireCompanyContext();
+  const ctx = await getCurrentContext();
+  if (!ctx) {
+    redirect("/login");
+  }
+  if (ctx.kind === "platform") {
+    redirect("/platform/companies");
+  }
   if (ctx.role === "technician") {
     redirect("/field");
   }
   if (ctx.role === "sales") {
     redirect("/crm");
+  }
+  if (!can(ctx, "reports:read")) {
+    forbidden();
   }
   const [company, data] = await Promise.all([
     getCompanyById(ctx.companyId),

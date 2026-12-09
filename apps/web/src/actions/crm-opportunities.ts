@@ -11,8 +11,10 @@ import {
 } from "@/schemas/crm-opportunities";
 import { auth } from "@/server/auth";
 import { assertCrmEnabledForCompany } from "@/server/crm/bootstrap";
+import { canActorAccessCrmOwner } from "@/server/crm/opportunity-scope";
 import { winOpportunityService } from "@/server/crm/win-opportunity-service";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import { getCrmAccountByIdInternal } from "@/server/dal/crm-accounts";
 import { appendCrmEventInternal } from "@/server/dal/crm-events";
 import { listCrmLossReasonsInternal } from "@/server/dal/crm-loss-reasons";
 import {
@@ -64,12 +66,23 @@ export async function createCrmOpportunityForAccountAction(
     : ctx.userId;
 
   const created = await db.transaction(async (tx) => {
+    const account = await getCrmAccountByIdInternal(ctx.companyId, parsed.data.accountId, tx);
+    if (!account) {
+      return { success: false as const, error: "Ficha comercial não encontrada." };
+    }
+    if (!canActorAccessCrmOwner(ctx, account.ownerUserId)) {
+      return {
+        success: false as const,
+        error: "Sem permissão para criar negociação nesta ficha comercial.",
+      };
+    }
+
     const opp = await createCrmOpportunityInternal(
       ctx.companyId,
       {
         pipelineId,
         stageId,
-        accountId: parsed.data.accountId,
+        accountId: account.id,
         ownerUserId,
         title: parsed.data.title,
         saleType: parsed.data.saleType,
@@ -106,12 +119,16 @@ export async function createCrmOpportunityForAccountAction(
       tx,
     );
 
-    return opp;
+    return { success: true as const, opportunityId: opp.id };
   });
+
+  if (!created.success) {
+    return created;
+  }
 
   revalidatePath("/crm");
   revalidatePath(`/crm/accounts/${parsed.data.accountId}`);
-  return { success: true, opportunityId: created.id };
+  return { success: true, opportunityId: created.opportunityId };
 }
 
 export async function moveOpportunityStageAction(
@@ -134,7 +151,7 @@ export async function moveOpportunityStageAction(
   const res = await db.transaction(async (tx) => {
     const opp = await getCrmOpportunityByIdInternal(ctx.companyId, parsed.data.opportunityId, tx);
     if (!opp) return { success: false as const, error: "Negociação não encontrada." };
-    if (!can(ctx, "crm:manage-team") && opp.ownerUserId && opp.ownerUserId !== ctx.userId) {
+    if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
       return { success: false as const, error: "Sem permissão para mover esta negociação." };
     }
     if (opp.status !== "open") {
@@ -259,7 +276,7 @@ export async function loseOpportunityAction(
   const res = await db.transaction(async (tx) => {
     const opp = await getCrmOpportunityByIdInternal(ctx.companyId, parsed.data.opportunityId, tx);
     if (!opp) return { success: false as const, error: "Negociação não encontrada." };
-    if (!can(ctx, "crm:manage-team") && opp.ownerUserId && opp.ownerUserId !== ctx.userId) {
+    if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
       return { success: false as const, error: "Sem permissão para encerrar esta negociação." };
     }
     if (opp.status === "won") {
@@ -354,6 +371,9 @@ export async function reopenLostOpportunityAction(
   const res = await db.transaction(async (tx) => {
     const opp = await getCrmOpportunityByIdInternal(ctx.companyId, parsed.data.opportunityId, tx);
     if (!opp) return { success: false as const, error: "Negociação não encontrada." };
+    if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
+      return { success: false as const, error: "Sem permissão para reabrir esta negociação." };
+    }
     if (opp.status !== "lost") {
       return {
         success: false as const,
@@ -439,7 +459,7 @@ export async function updateOpportunityDetailsAction(
 
   const opp = await getCrmOpportunityByIdInternal(ctx.companyId, opportunityId);
   if (!opp) return { success: false, error: "Negociação não encontrada." };
-  if (!can(ctx, "crm:manage-team") && opp.ownerUserId && opp.ownerUserId !== ctx.userId) {
+  if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
     return { success: false, error: "Sem permissão para editar esta negociação." };
   }
 

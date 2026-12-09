@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db, type DbTransaction } from "@/server/db";
 import { crmOpportunities } from "@/server/db/schema";
+import { canActorAccessCrmOwner } from "@/server/crm/opportunity-scope";
 import { ForbiddenError, requireCompanyContext, type CompanyContext } from "@/server/dal/context";
 import { can } from "@/server/policies";
 
@@ -103,7 +104,7 @@ export async function getCrmOpportunityById(
   });
 
   if (!row) return null;
-  if (!can(ctx, "crm:manage-team") && row.ownerUserId && row.ownerUserId !== ctx.userId) {
+  if (!canActorAccessCrmOwner(ctx, row.ownerUserId)) {
     throw new ForbiddenError();
   }
   return row;

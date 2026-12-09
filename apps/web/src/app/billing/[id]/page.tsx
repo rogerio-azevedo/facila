@@ -13,12 +13,14 @@ import { listBillingRunItemsByRunId } from "@/server/dal/billing-run-items";
 import { getBillingRunById } from "@/server/dal/billing-runs";
 import { listClientsByIds } from "@/server/dal/clients";
 import { listContractSummariesByIds } from "@/server/dal/contracts";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type BillingRunDetailPageProps = {
   params: Promise<{ id: string }>;
 };
 
 export default async function BillingRunDetailPage({ params }: BillingRunDetailPageProps) {
+  await requireCompanyPagePermission("billing-runs:read");
   const { id } = await params;
   const billingRun = await getBillingRunById(id);
 

@@ -2,16 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 
-import { crmOpportunityLinkSchema } from "@/schemas/crm-opportunity-links";
+import {
+  crmCreateDraftSalesOrderFromCrmSchema,
+  crmCreateServiceOrderFromCrmSchema,
+  crmOpportunityLinkSchema,
+} from "@/schemas/crm-opportunity-links";
 import { auth } from "@/server/auth";
-import { assertCrmEnabledForCompany } from "@/server/crm/bootstrap";
 import {
   createDraftSalesOrderFromCrmService,
   createServiceOrderFromCrmService,
+  linkErpDocumentToOpportunityService,
 } from "@/server/crm/erp-handoff-service";
-import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
-import { createCrmOpportunityLinkInternal } from "@/server/dal/crm-opportunity-links";
-import { can } from "@/server/policies";
+import { requireCompanyContext } from "@/server/dal/context";
 
 export async function createServiceOrderFromCrmAction(input: {
   opportunityId: string;
@@ -21,14 +23,21 @@ export async function createServiceOrderFromCrmAction(input: {
   priority?: "low" | "normal" | "high" | "urgent";
 }) {
   const ctx = await requireCompanyContext();
+  const parsed = crmCreateServiceOrderFromCrmSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false as const,
+      error: parsed.error.issues[0]?.message ?? "Dados inválidos para abertura de OS.",
+    };
+  }
   const session = await auth();
   const res = await createServiceOrderFromCrmService(
     ctx,
-    input,
+    parsed.data,
     session?.user?.name ?? session?.user?.email ?? null,
   );
   if (res.success) {
-    revalidatePath(`/crm/opportunities/${input.opportunityId}`);
+    revalidatePath(`/crm/opportunities/${parsed.data.opportunityId}`);
     revalidatePath("/service-orders");
   }
   return res;
@@ -39,14 +48,21 @@ export async function createDraftSalesOrderFromCrmAction(input: {
   proposalId: string;
 }) {
   const ctx = await requireCompanyContext();
+  const parsed = crmCreateDraftSalesOrderFromCrmSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false as const,
+      error: parsed.error.issues[0]?.message ?? "Dados inválidos para geração do pedido.",
+    };
+  }
   const session = await auth();
   const res = await createDraftSalesOrderFromCrmService(
     ctx,
-    input,
+    parsed.data,
     session?.user?.name ?? session?.user?.email ?? null,
   );
   if (res.success) {
-    revalidatePath(`/crm/opportunities/${input.opportunityId}`);
+    revalidatePath(`/crm/opportunities/${parsed.data.opportunityId}`);
     revalidatePath("/sales");
   }
   return res;
@@ -56,24 +72,15 @@ export async function linkErpDocumentToOpportunityAction(
   input: unknown,
 ): Promise<{ success: true } | { success: false; error: string }> {
   const ctx = await requireCompanyContext();
-  if (!can(ctx, "crm:manage-own")) {
-    throw new ForbiddenError();
-  }
-  await assertCrmEnabledForCompany(ctx.companyId);
 
   const parsed = crmOpportunityLinkSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, error: "Dados inválidos para vincular documento." };
   }
 
-  await createCrmOpportunityLinkInternal(ctx.companyId, {
-    opportunityId: parsed.data.opportunityId,
-    targetType: parsed.data.targetType,
-    targetId: parsed.data.targetId,
-    proposalId: parsed.data.proposalId ?? null,
-    createdByUserId: ctx.userId,
-  });
-
-  revalidatePath(`/crm/opportunities/${parsed.data.opportunityId}`);
-  return { success: true };
+  const res = await linkErpDocumentToOpportunityService(ctx, parsed.data);
+  if (res.success) {
+    revalidatePath(`/crm/opportunities/${parsed.data.opportunityId}`);
+  }
+  return res;
 }

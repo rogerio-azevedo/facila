@@ -1,5 +1,3 @@
-import { redirect } from "next/navigation";
-
 import { ServiceOrdersAiSettingsWorkspace } from "@/components/service-orders/service-orders-ai-settings-workspace";
 import {
   getMonthlyAiUsageSummaryInternal,
@@ -10,16 +8,12 @@ import {
   DEFAULT_MONTHLY_AI_QUOTA,
   getCompanyAiSettingsInternal,
 } from "@/server/dal/company-ai-settings";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listMobileSessionsForCompany } from "@/server/dal/mobile-sessions";
 import { getUserById } from "@/server/dal/users";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function ServiceOrdersAiSettingsPage() {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "ai-settings:manage")) {
-    redirect("/service-orders/settings");
-  }
+  const ctx = await requireCompanyPagePermission("ai-settings:manage");
 
   const [settings, monthlyUsage, recentLogs, mobileSessions] = await Promise.all([
     getCompanyAiSettingsInternal(ctx.companyId),

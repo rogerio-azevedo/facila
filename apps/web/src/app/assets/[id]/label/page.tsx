@@ -1,23 +1,19 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 
 import { AssetQrLabelPrint } from "@/components/assets/asset-qr-label-print";
 import { getAssetUnitById } from "@/server/dal/asset-units";
 import { getClientContactInfoInternal } from "@/server/dal/clients";
 import { getCompanyById } from "@/server/dal/companies";
-import { requireCompanyContext } from "@/server/dal/context";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type Props = {
   params: Promise<{ id: string }>;
 };
 
 export default async function AssetQrLabelPage({ params }: Props) {
+  const ctx = await requireCompanyPagePermission("asset-units:read");
   const { id } = await params;
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "asset-units:read")) {
-    redirect("/dashboard");
-  }
 
   const asset = await getAssetUnitById(id);
   if (!asset) {

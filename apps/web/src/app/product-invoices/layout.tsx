@@ -6,7 +6,6 @@ import { getSidebarDefaultOpen, SIDEBAR_COOKIE_NAME } from "@/lib/sidebar-prefer
 import { auth } from "@/server/auth";
 import { getCompanyById } from "@/server/dal/companies";
 import { getCurrentContext } from "@/server/dal/context";
-import { can } from "@/server/policies";
 
 export default async function ProductInvoicesLayout({
   children,
@@ -25,10 +24,6 @@ export default async function ProductInvoicesLayout({
 
   if (!ctx || ctx.kind !== "company") {
     redirect("/login");
-  }
-
-  if (!can(ctx, "product-invoices:read")) {
-    redirect("/field");
   }
 
   const company = await getCompanyById(ctx.companyId);

@@ -3,6 +3,7 @@ import "server-only";
 import { digitsOnly, isValidCnpj, isValidCpf } from "@/lib/validate-document";
 import type { CrmWinOpportunityInput } from "@/schemas/crm-opportunities";
 import { assertCrmEnabledForCompany } from "@/server/crm/bootstrap";
+import { canActorAccessCrmOwner } from "@/server/crm/opportunity-scope";
 import {
   createClientFromCrmInternal,
   findClientByDocumentInternal,
@@ -135,7 +136,7 @@ export async function winOpportunityService(
       return { success: false, error: "Negociação não encontrada.", code: "not_found" };
     }
 
-    if (!can(ctx, "crm:manage-team") && opp.ownerUserId && opp.ownerUserId !== ctx.userId) {
+    if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
       return {
         success: false,
         error: "Você não tem permissão para fechar negociações de outro responsável.",
@@ -412,7 +413,7 @@ export async function resolvePendingClientRegistrationService(
     if (!account) {
       return { success: false, error: "Ficha comercial não encontrada." };
     }
-    if (!can(ctx, "crm:manage-team") && account.ownerUserId && account.ownerUserId !== ctx.userId) {
+    if (!canActorAccessCrmOwner(ctx, account.ownerUserId)) {
       return { success: false, error: "Sem permissão para alterar esta ficha." };
     }
 

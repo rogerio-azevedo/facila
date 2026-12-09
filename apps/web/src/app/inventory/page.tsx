@@ -1,3 +1,5 @@
+import { forbidden } from "next/navigation";
+
 import { InventoryWorkspace } from "@/components/inventory/inventory-workspace";
 import { listCompanyTechnicianOptions } from "@/server/dal/company-members";
 import { requireCompanyContext } from "@/server/dal/context";
@@ -12,6 +14,9 @@ import { can } from "@/server/policies";
 
 export default async function InventoryPage() {
   const ctx = await requireCompanyContext();
+  if (!can(ctx, "stock-movements:read") && ctx.role !== "technician") {
+    forbidden();
+  }
   const canManage = can(ctx, "stock-movements:manage");
 
   if (canManage) {

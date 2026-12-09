@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ArrowLeftIcon, ClockIcon, TargetIcon, TrendingUpIcon, TrophyIcon } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
@@ -8,18 +7,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { CRM_ORIGIN_OPTIONS } from "@/lib/crm-helpers";
 import { formatCurrency } from "@/lib/format-currency";
 import { loadCrmAnalytics } from "@/server/crm/map-and-analytics";
-import { requireCompanyContext } from "@/server/dal/context";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type AnalyticsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function CrmAnalyticsPage({ searchParams }: AnalyticsPageProps) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "crm:analytics:read")) {
-    redirect(ctx.role === "technician" ? "/field" : "/crm");
-  }
+  const ctx = await requireCompanyPagePermission("crm:analytics:read");
 
   const params = await searchParams;
   const rawDays = Number(params.days ?? 90);

@@ -1,22 +1,16 @@
-import { redirect } from "next/navigation";
-
 import { ServicesWorkspace } from "@/components/services/services-workspace";
 import { parseServiceCatalogListQuery } from "@/schemas/service-catalog";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listCompanyIssuerServiceProfileOptions } from "@/server/dal/issuer-service-profiles";
 import { listServiceCatalog } from "@/server/dal/service-catalog";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ServicesPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function ServicesPage({ searchParams }: ServicesPageProps) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "service-catalog:manage")) {
-    redirect("/field");
-  }
+  await requireCompanyPagePermission("service-catalog:manage");
 
   const query = parseServiceCatalogListQuery(await searchParams);
 

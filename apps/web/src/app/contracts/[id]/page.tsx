@@ -17,6 +17,7 @@ import { listCostCenterOptions } from "@/server/dal/cost-centers";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listCompanyIssuerServiceProfileOptions } from "@/server/dal/issuer-service-profiles";
 import { listIssuerOptions } from "@/server/dal/issuers";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type EditContractPageProps = {
   params: Promise<{ id: string }>;
@@ -27,6 +28,7 @@ export default async function EditContractPage({
   params,
   searchParams,
 }: EditContractPageProps) {
+  await requireCompanyPagePermission("contracts:read");
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const uploadError =
     typeof query.uploadError === "string" ? query.uploadError : undefined;

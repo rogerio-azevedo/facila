@@ -1,27 +1,21 @@
-import { redirect } from "next/navigation";
-
 import { ServiceOrdersWorkspace } from "@/components/service-orders/service-orders-workspace";
 import { parseServiceOrderListQuery } from "@/schemas/service-orders";
 import { listAddressesByIds } from "@/server/dal/addresses";
 import { listAssetUnits } from "@/server/dal/asset-units";
 import { listClientOptions } from "@/server/dal/clients";
 import { listCompanyTechnicianOptions } from "@/server/dal/company-members";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listContracts } from "@/server/dal/contracts";
 import { listCompanyServiceOrderItemsByOrderIds } from "@/server/dal/service-order-items";
 import { listServiceOrderTypes } from "@/server/dal/service-order-types";
 import { listServiceOrders } from "@/server/dal/service-orders";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ServiceOrdersPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function ServiceOrdersPage({ searchParams }: ServiceOrdersPageProps) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "service-orders:read")) {
-    redirect("/field");
-  }
+  await requireCompanyPagePermission("service-orders:read");
 
   const query = parseServiceOrderListQuery(await searchParams);
 

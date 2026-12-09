@@ -5,14 +5,19 @@ import { revalidatePath } from "next/cache";
 import { crmActivitySchema, crmCompleteActivitySchema } from "@/schemas/crm-activities";
 import { auth } from "@/server/auth";
 import { assertCrmEnabledForCompany } from "@/server/crm/bootstrap";
+import { canActorAccessCrmOwner } from "@/server/crm/opportunity-scope";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import { getCrmAccountByIdInternal } from "@/server/dal/crm-accounts";
 import {
   createCrmActivityInternal,
   getCrmActivityByIdInternal,
   updateCrmActivityInternal,
 } from "@/server/dal/crm-activities";
 import { appendCrmEventInternal } from "@/server/dal/crm-events";
-import { touchFirstContactIfMissingInternal } from "@/server/dal/crm-opportunities";
+import {
+  getCrmOpportunityByIdInternal,
+  touchFirstContactIfMissingInternal,
+} from "@/server/dal/crm-opportunities";
 import { db } from "@/server/db";
 import { can } from "@/server/policies";
 
@@ -31,6 +36,24 @@ export async function createCrmActivityAction(
       success: false,
       error: parsed.error.issues[0]?.message ?? "Dados da atividade inválidos.",
     };
+  }
+
+  const account = await getCrmAccountByIdInternal(ctx.companyId, parsed.data.accountId);
+  if (!account) {
+    return { success: false, error: "Ficha comercial não encontrada." };
+  }
+  if (!canActorAccessCrmOwner(ctx, account.ownerUserId)) {
+    return { success: false, error: "Sem permissão para registrar atividade nesta ficha." };
+  }
+
+  if (parsed.data.opportunityId) {
+    const opp = await getCrmOpportunityByIdInternal(ctx.companyId, parsed.data.opportunityId);
+    if (!opp || opp.accountId !== account.id) {
+      return { success: false, error: "Negociação não encontrada para esta ficha." };
+    }
+    if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
+      return { success: false, error: "Sem permissão para registrar atividade nesta negociação." };
+    }
   }
 
   const session = await auth();
@@ -206,6 +229,9 @@ export async function cancelCrmActivityAction(
 
   const existing = await getCrmActivityByIdInternal(ctx.companyId, activityId);
   if (!existing) return { success: false, error: "Atividade não encontrada." };
+  if (!canActorAccessCrmOwner(ctx, existing.ownerUserId)) {
+    return { success: false, error: "Sem permissão para cancelar atividade de outro usuário." };
+  }
 
   await updateCrmActivityInternal(ctx.companyId, activityId, { status: "canceled" });
   revalidatePath("/crm");

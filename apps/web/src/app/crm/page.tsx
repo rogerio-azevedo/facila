@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 
 import {
   CrmWorkspace,
@@ -13,7 +12,6 @@ import { ensureCrmInitializedForCompany } from "@/server/crm/bootstrap";
 import { loadCrmMapData } from "@/server/crm/map-and-analytics";
 import { listClientOptions } from "@/server/dal/clients";
 import { listMembersWithUsers } from "@/server/dal/company-members";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listCrmAccountsByIds } from "@/server/dal/crm-accounts";
 import {
   listCrmActivities,
@@ -22,16 +20,14 @@ import {
 import { listCrmOpportunities } from "@/server/dal/crm-opportunities";
 import { listLatestCrmProposalsByOpportunityIds } from "@/server/dal/crm-proposals";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type CrmPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function CrmPage({ searchParams }: CrmPageProps) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "crm:read")) {
-    redirect(ctx.role === "technician" ? "/field" : "/dashboard");
-  }
+  const ctx = await requireCompanyPagePermission("crm:read");
 
   const [params, bundle] = await Promise.all([
     searchParams,

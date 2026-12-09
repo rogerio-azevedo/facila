@@ -12,13 +12,13 @@ import {
 } from "@/lib/service-orders-helpers";
 import { listAddressesByIds } from "@/server/dal/addresses";
 import { listClientNamesByIdsInternal } from "@/server/dal/clients";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listServiceOrders } from "@/server/dal/service-orders";
 import { listStockBalances } from "@/server/dal/stock-balances";
 import { listStockLocations } from "@/server/dal/stock-locations";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function FieldHomePage() {
-  const ctx = await requireCompanyContext();
+  const ctx = await requireCompanyPagePermission("service-orders:field");
   const [locations, ordersResult] = await Promise.all([
     listStockLocations(),
     listServiceOrders({

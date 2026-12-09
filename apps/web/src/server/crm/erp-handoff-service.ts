@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 
 import { computeSalesOrderTotals } from "@/lib/inventory-math";
 import { assertCrmEnabledForCompany } from "@/server/crm/bootstrap";
+import { canActorAccessCrmOwner } from "@/server/crm/opportunity-scope";
 import { ForbiddenError, type CompanyContext } from "@/server/dal/context";
 import { getCrmAccountByIdInternal } from "@/server/dal/crm-accounts";
 import { appendCrmEventInternal } from "@/server/dal/crm-events";
@@ -21,6 +22,7 @@ import {
   allocateNextSalesOrderNumber,
   createDraftSalesOrderInternal,
 } from "@/server/dal/sales-orders";
+import { allocateNextServiceOrderNumber } from "@/server/dal/service-order-sequences";
 import { ensureDefaultStockLocationForCompany } from "@/server/dal/stock-locations";
 import { db } from "@/server/db";
 import {
@@ -33,7 +35,6 @@ import {
   serviceOrderEvents,
   serviceOrderItems,
   serviceOrders,
-  serviceOrderSequences,
 } from "@/server/db/schema";
 import { can } from "@/server/policies";
 
@@ -413,7 +414,10 @@ export async function createServiceOrderFromCrmService(
     priority?: "low" | "normal" | "high" | "urgent";
   },
   actorLabel?: string | null,
-): Promise<{ success: true; serviceOrderId: string; code: string } | { success: false; error: string }> {
+): Promise<
+  | { success: true; serviceOrderId: string; code: string; orderNumber: number }
+  | { success: false; error: string; code?: "forbidden" | "not_found" | "invalid_state" }
+> {
   if (!can(ctx, "crm:handoff:service-order") && !can(ctx, "service-orders:manage")) {
     throw new ForbiddenError();
   }
@@ -422,43 +426,55 @@ export async function createServiceOrderFromCrmService(
 
   return db.transaction(async (tx) => {
     const opp = await getCrmOpportunityByIdInternal(ctx.companyId, input.opportunityId, tx);
-    if (!opp) return { success: false, error: "Negociação não encontrada." };
+    if (!opp) return { success: false, code: "not_found", error: "Negociação não encontrada." };
+    if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
+      return {
+        success: false,
+        code: "forbidden",
+        error: "Você não tem permissão para abrir OS em negociação de outro responsável.",
+      };
+    }
     if (opp.status !== "won") {
-      return { success: false, error: "A negociação precisa estar marcada como ganha." };
+      return {
+        success: false,
+        code: "invalid_state",
+        error: "A negociação precisa estar marcada como ganha.",
+      };
     }
 
     const account = await getCrmAccountByIdInternal(ctx.companyId, opp.accountId, tx);
     if (!account?.clientId) {
       return {
         success: false,
+        code: "invalid_state",
         error: "Vincule ou conclua o cadastro do cliente no ERP antes de abrir a OS.",
       };
     }
 
     const client = await getClientByIdInternal(ctx.companyId, account.clientId, tx);
     if (!client || client.archivedAt) {
-      return { success: false, error: "Cliente vinculado não está ativo no ERP." };
+      return {
+        success: false,
+        code: "invalid_state",
+        error: "Cliente vinculado não está ativo no ERP.",
+      };
     }
 
-    // Alocar próximo número sequencial da OS (mesmo padrão da DAL de OS)
-    const [existingSeq] = await tx
-      .select()
-      .from(serviceOrderSequences)
-      .where(eq(serviceOrderSequences.companyId, ctx.companyId));
-
-    let nextNumber = 1;
-    if (existingSeq) {
-      nextNumber = existingSeq.currentNumber + 1;
-      await tx
-        .update(serviceOrderSequences)
-        .set({ currentNumber: nextNumber, updatedAt: new Date() })
-        .where(eq(serviceOrderSequences.companyId, ctx.companyId));
-    } else {
-      await tx.insert(serviceOrderSequences).values({
-        companyId: ctx.companyId,
-        currentNumber: 1,
-      });
+    let validatedProposalId: string | null = null;
+    if (input.proposalId) {
+      const proposal = await getCrmProposalByIdInternal(ctx.companyId, input.proposalId, tx);
+      if (!proposal || proposal.opportunityId !== opp.id) {
+        return {
+          success: false,
+          code: "invalid_state",
+          error: "Proposta informada não pertence a esta negociação.",
+        };
+      }
+      validatedProposalId = proposal.id;
     }
+
+    // Alocação atômica via DAL (`INSERT ... ON CONFLICT DO UPDATE ... RETURNING`) na mesma transação
+    const nextNumber = await allocateNextServiceOrderNumber(ctx.companyId, tx);
 
     const year = new Date().getFullYear();
     const code = `OS-${year}-${String(nextNumber).padStart(4, "0")}`;
@@ -484,33 +500,30 @@ export async function createServiceOrderFromCrmService(
       .returning();
 
     // Se houver proposta selecionada, copia itens de serviço/produto avulsos para a OS
-    if (input.proposalId) {
-      const proposal = await getCrmProposalByIdInternal(ctx.companyId, input.proposalId, tx);
-      if (proposal && proposal.opportunityId === opp.id) {
-        const items = await listCrmProposalItemsInternal(ctx.companyId, proposal.id, tx);
-        const copyable = items.filter(
-          (item) =>
-            item.billingKind === "one_time" &&
-            (item.itemKind === "service" || item.itemKind === "product"),
+    if (validatedProposalId) {
+      const items = await listCrmProposalItemsInternal(ctx.companyId, validatedProposalId, tx);
+      const copyable = items.filter(
+        (item) =>
+          item.billingKind === "one_time" &&
+          (item.itemKind === "service" || item.itemKind === "product"),
+      );
+      if (copyable.length > 0) {
+        await tx.insert(serviceOrderItems).values(
+          copyable.map((item) => ({
+            companyId: ctx.companyId,
+            serviceOrderId: createdOs.id,
+            itemKind: item.itemKind === "service" ? ("service" as const) : ("product" as const),
+            productId: item.productId ?? null,
+            serviceCatalogId: item.serviceCatalogId ?? null,
+            description: item.description,
+            unit: item.unit,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            totalPrice: item.totalPrice,
+            billingMode: "billable_now" as const,
+            approvalStatus: "approved" as const,
+          })),
         );
-        if (copyable.length > 0) {
-          await tx.insert(serviceOrderItems).values(
-            copyable.map((item) => ({
-              companyId: ctx.companyId,
-              serviceOrderId: createdOs.id,
-              itemKind: item.itemKind === "service" ? ("service" as const) : ("product" as const),
-              productId: item.productId ?? null,
-              serviceCatalogId: item.serviceCatalogId ?? null,
-              description: item.description,
-              unit: item.unit,
-              quantity: item.quantity,
-              unitPrice: item.unitPrice,
-              totalPrice: item.totalPrice,
-              billingMode: "billable_now" as const,
-              approvalStatus: "approved" as const,
-            })),
-          );
-        }
       }
     }
 
@@ -530,7 +543,7 @@ export async function createServiceOrderFromCrmService(
         opportunityId: opp.id,
         targetType: "service_order",
         targetId: createdOs.id,
-        proposalId: input.proposalId ?? null,
+        proposalId: validatedProposalId,
         createdByUserId: ctx.userId,
       },
       tx,
@@ -550,7 +563,7 @@ export async function createServiceOrderFromCrmService(
       tx,
     );
 
-    return { success: true, serviceOrderId: createdOs.id, code };
+    return { success: true, serviceOrderId: createdOs.id, code, orderNumber: nextNumber };
   });
 }
 
@@ -566,7 +579,8 @@ export async function createDraftSalesOrderFromCrmService(
   },
   actorLabel?: string | null,
 ): Promise<
-  { success: true; salesOrderId: string; orderNumber: number } | { success: false; error: string }
+  | { success: true; salesOrderId: string; orderNumber: number }
+  | { success: false; error: string; code?: "forbidden" | "not_found" | "invalid_state" }
 > {
   if (!can(ctx, "crm:handoff:sales-order") && !can(ctx, "sales-orders:manage")) {
     throw new ForbiddenError();
@@ -576,16 +590,37 @@ export async function createDraftSalesOrderFromCrmService(
 
   return db.transaction(async (tx) => {
     const opp = await getCrmOpportunityByIdInternal(ctx.companyId, input.opportunityId, tx);
-    if (!opp) return { success: false, error: "Negociação não encontrada." };
+    if (!opp) return { success: false, code: "not_found", error: "Negociação não encontrada." };
+    if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
+      return {
+        success: false,
+        code: "forbidden",
+        error: "Você não tem permissão para gerar pedido em negociação de outro responsável.",
+      };
+    }
     if (opp.status !== "won") {
-      return { success: false, error: "A negociação precisa estar marcada como ganha." };
+      return {
+        success: false,
+        code: "invalid_state",
+        error: "A negociação precisa estar marcada como ganha.",
+      };
     }
 
     const account = await getCrmAccountByIdInternal(ctx.companyId, opp.accountId, tx);
     if (!account?.clientId) {
       return {
         success: false,
+        code: "invalid_state",
         error: "Vincule ou conclua o cadastro do cliente no ERP antes de gerar o pedido.",
+      };
+    }
+
+    const client = await getClientByIdInternal(ctx.companyId, account.clientId, tx);
+    if (!client || client.archivedAt) {
+      return {
+        success: false,
+        code: "invalid_state",
+        error: "Cliente vinculado não está ativo no ERP.",
       };
     }
 
@@ -714,5 +749,157 @@ export async function createDraftSalesOrderFromCrmService(
     );
 
     return { success: true, salesOrderId: createdOrder.id, orderNumber };
+  });
+}
+
+/**
+ * Vincula um documento operacional do ERP (Pedido, Contrato ou OS) a uma oportunidade ganha do CRM,
+ * validando permissão por destino, escopo da negociação, pertencimento ao tenant e ao cliente vinculado.
+ */
+export async function linkErpDocumentToOpportunityService(
+  ctx: CompanyContext,
+  input: {
+    opportunityId: string;
+    targetType: "sales_order" | "contract" | "service_order";
+    targetId: string;
+    proposalId?: string | null;
+  },
+): Promise<
+  | { success: true }
+  | { success: false; error: string; code?: "forbidden" | "not_found" | "invalid_state" }
+> {
+  if (input.targetType === "contract" && !can(ctx, "contracts:manage")) {
+    throw new ForbiddenError();
+  }
+  if (
+    input.targetType === "sales_order" &&
+    !can(ctx, "crm:handoff:sales-order") &&
+    !can(ctx, "sales-orders:manage")
+  ) {
+    throw new ForbiddenError();
+  }
+  if (
+    input.targetType === "service_order" &&
+    !can(ctx, "crm:handoff:service-order") &&
+    !can(ctx, "service-orders:manage")
+  ) {
+    throw new ForbiddenError();
+  }
+
+  await assertCrmEnabledForCompany(ctx.companyId);
+
+  return db.transaction(async (tx) => {
+    const opp = await getCrmOpportunityByIdInternal(ctx.companyId, input.opportunityId, tx);
+    if (!opp) {
+      return { success: false, code: "not_found", error: "Negociação não encontrada." };
+    }
+    if (!canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
+      return {
+        success: false,
+        code: "forbidden",
+        error: "Você não tem permissão para vincular documentos em negociação de outro responsável.",
+      };
+    }
+    if (opp.status !== "won") {
+      return {
+        success: false,
+        code: "invalid_state",
+        error: "Apenas negociações ganhas podem ser vinculadas a documentos do ERP.",
+      };
+    }
+
+    const account = await getCrmAccountByIdInternal(ctx.companyId, opp.accountId, tx);
+    if (!account?.clientId) {
+      return {
+        success: false,
+        code: "invalid_state",
+        error: "A negociação precisa estar vinculada a um cliente ativo no ERP.",
+      };
+    }
+
+    if (input.proposalId) {
+      const proposal = await getCrmProposalByIdInternal(ctx.companyId, input.proposalId, tx);
+      if (!proposal || proposal.opportunityId !== opp.id) {
+        return {
+          success: false,
+          code: "invalid_state",
+          error: "Proposta informada não pertence a esta negociação.",
+        };
+      }
+    }
+
+    // Valida existência, tenant e mesmo cliente do documento destino
+    if (input.targetType === "contract") {
+      const [contract] = await tx
+        .select({ id: contracts.id, clientId: contracts.clientId })
+        .from(contracts)
+        .where(
+          and(
+            eq(contracts.id, input.targetId),
+            eq(contracts.companyId, ctx.companyId),
+            isNull(contracts.archivedAt),
+          ),
+        )
+        .limit(1);
+      if (!contract || contract.clientId !== account.clientId) {
+        return {
+          success: false,
+          code: "not_found",
+          error: "Contrato não encontrado para o cliente desta negociação.",
+        };
+      }
+    } else if (input.targetType === "sales_order") {
+      const [order] = await tx
+        .select({ id: salesOrders.id, clientId: salesOrders.clientId })
+        .from(salesOrders)
+        .where(
+          and(
+            eq(salesOrders.id, input.targetId),
+            eq(salesOrders.companyId, ctx.companyId),
+            isNull(salesOrders.archivedAt),
+          ),
+        )
+        .limit(1);
+      if (!order || order.clientId !== account.clientId) {
+        return {
+          success: false,
+          code: "not_found",
+          error: "Pedido de venda não encontrado para o cliente desta negociação.",
+        };
+      }
+    } else if (input.targetType === "service_order") {
+      const [os] = await tx
+        .select({ id: serviceOrders.id, clientId: serviceOrders.clientId })
+        .from(serviceOrders)
+        .where(
+          and(
+            eq(serviceOrders.id, input.targetId),
+            eq(serviceOrders.companyId, ctx.companyId),
+            isNull(serviceOrders.archivedAt),
+          ),
+        )
+        .limit(1);
+      if (!os || os.clientId !== account.clientId) {
+        return {
+          success: false,
+          code: "not_found",
+          error: "Ordem de serviço não encontrada para o cliente desta negociação.",
+        };
+      }
+    }
+
+    await createCrmOpportunityLinkInternal(
+      ctx.companyId,
+      {
+        opportunityId: opp.id,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        proposalId: input.proposalId ?? null,
+        createdByUserId: ctx.userId,
+      },
+      tx,
+    );
+
+    return { success: true };
   });
 }

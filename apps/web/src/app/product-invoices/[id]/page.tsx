@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 
 import { ProductInvoiceDetailWorkspace } from "@/components/product-invoices/product-invoice-detail-workspace";
-import { requireCompanyContext } from "@/server/dal/context";
 import { getIssuerById } from "@/server/dal/issuers";
 import { listProductInvoiceEvents } from "@/server/dal/product-invoice-events";
 import { listProductInvoiceItems } from "@/server/dal/product-invoice-items";
 import { getProductInvoiceById } from "@/server/dal/product-invoices";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ProductInvoiceDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -14,8 +14,8 @@ type ProductInvoiceDetailPageProps = {
 export default async function ProductInvoiceDetailPage({
   params,
 }: ProductInvoiceDetailPageProps) {
+  const ctx = await requireCompanyPagePermission("product-invoices:read");
   const { id } = await params;
-  const ctx = await requireCompanyContext();
   const invoice = await getProductInvoiceById(id);
   if (!invoice) {
     notFound();

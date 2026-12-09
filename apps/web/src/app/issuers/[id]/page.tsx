@@ -19,7 +19,6 @@ import {
 } from "@/lib/issuer-proxy";
 import { getPrimaryAddressForIssuer } from "@/server/dal/addresses";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
-import { requireCompanyContext } from "@/server/dal/context";
 import { getFiscalNumberSequence } from "@/server/dal/fiscal-number-sequences";
 import { getIssuerNfeSettings } from "@/server/dal/issuer-nfe-settings";
 import { listIssuerServiceProfiles } from "@/server/dal/issuer-service-profiles";
@@ -36,6 +35,7 @@ import {
 } from "@/server/dal/proxy-certificates";
 import { getIssuerAnnualAuthorizedRevenue } from "@/server/dal/service-invoices";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type IssuerDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -48,8 +48,9 @@ function getDefaultProxyExpirationDateInput(): string {
 }
 
 export default async function IssuerDetailPage({ params }: IssuerDetailPageProps) {
+  const ctx = await requireCompanyPagePermission("issuers:read");
   const { id } = await params;
-  const [ctx, issuer] = await Promise.all([requireCompanyContext(), getIssuerById(id)]);
+  const issuer = await getIssuerById(id);
 
   if (!issuer) {
     notFound();

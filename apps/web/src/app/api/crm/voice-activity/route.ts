@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { assertCrmEnabledForCompany } from "@/server/crm/bootstrap";
+import { canActorAccessCrmOwner } from "@/server/crm/opportunity-scope";
 import { runCrmVoiceNoteAi } from "@/server/crm/voice-activity-service";
 import { getCurrentContext } from "@/server/dal/context";
 import { getCrmAccountByIdInternal } from "@/server/dal/crm-accounts";
@@ -33,10 +34,19 @@ export async function POST(request: Request) {
     if (!account) {
       return NextResponse.json({ error: "Ficha comercial não encontrada." }, { status: 404 });
     }
+    if (!canActorAccessCrmOwner(ctx, account.ownerUserId)) {
+      return NextResponse.json({ error: "Não autorizado." }, { status: 403 });
+    }
 
     const opp = opportunityId
       ? await getCrmOpportunityByIdInternal(ctx.companyId, opportunityId)
       : null;
+    if (opportunityId && !opp) {
+      return NextResponse.json({ error: "Negociação não encontrada." }, { status: 404 });
+    }
+    if (opp && !canActorAccessCrmOwner(ctx, opp.ownerUserId)) {
+      return NextResponse.json({ error: "Não autorizado." }, { status: 403 });
+    }
 
     const buffer = Buffer.from(await audioFile.arrayBuffer());
     const result = await runCrmVoiceNoteAi({

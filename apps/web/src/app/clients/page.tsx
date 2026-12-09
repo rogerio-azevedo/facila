@@ -10,16 +10,19 @@ import { appendReturnTo } from "@/lib/return-to";
 import { parseClientListQuery } from "@/schemas/clients";
 import { listPrimaryAddressesByClientIds } from "@/server/dal/addresses";
 import { listClients } from "@/server/dal/clients";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listActiveContractStatsByClientIds } from "@/server/dal/contracts";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ClientsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function ClientsPage({ searchParams }: ClientsPageProps) {
-  const [ctx, params] = await Promise.all([requireCompanyContext(), searchParams]);
+  const [ctx, params] = await Promise.all([
+    requireCompanyPagePermission("clients:read"),
+    searchParams,
+  ]);
   const query = parseClientListQuery(params);
   const { items, total } = await listClients(query);
   const clientIds = items.map((item) => item.id);

@@ -1,24 +1,19 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 
 import { ClientForm } from "@/components/clients/client-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { resolveReturnTo } from "@/lib/return-to";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listIssuerOptions } from "@/server/dal/issuers";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type NewClientPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function NewClientPage({ searchParams }: NewClientPageProps) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "clients:manage")) {
-    redirect(ctx.role === "sales" ? "/crm" : "/field");
-  }
+  await requireCompanyPagePermission("clients:manage");
   const [params, issuers, bankAccounts] = await Promise.all([
     searchParams,
     listIssuerOptions(),

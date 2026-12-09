@@ -7,6 +7,7 @@ import { crmLocationSchema } from "@/schemas/crm-locations";
 import { crmOpportunitySchema } from "@/schemas/crm-opportunities";
 import { auth } from "@/server/auth";
 import { assertCrmEnabledForCompany } from "@/server/crm/bootstrap";
+import { canActorAccessCrmOwner } from "@/server/crm/opportunity-scope";
 import { resolvePendingClientRegistrationService } from "@/server/crm/win-opportunity-service";
 import { getClientByIdInternal } from "@/server/dal/clients";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
@@ -103,6 +104,9 @@ export async function createLeadWithOpportunityAction(input: {
 
     // Se veio de um cliente ERP existente, reaproveita ou cria a ficha vinculada 1:1
     if (input.existingClientId) {
+      if (!can(ctx, "clients:read")) {
+        throw new ForbiddenError();
+      }
       const client = await getClientByIdInternal(ctx.companyId, input.existingClientId, tx);
       if (!client) {
         throw new Error("Cliente informado não encontrado.");
@@ -316,7 +320,7 @@ export async function updateCrmAccountAction(
   const existing = await getCrmAccountByIdInternal(ctx.companyId, accountId);
   if (!existing) return { success: false, error: "Ficha comercial não encontrada." };
 
-  if (!can(ctx, "crm:manage-team") && existing.ownerUserId && existing.ownerUserId !== ctx.userId) {
+  if (!canActorAccessCrmOwner(ctx, existing.ownerUserId)) {
     return { success: false, error: "Você não tem permissão para editar esta ficha." };
   }
 

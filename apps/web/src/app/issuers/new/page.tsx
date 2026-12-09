@@ -8,8 +8,10 @@ import { encodeProxyTargetValue, type ProxyTargetOption } from "@/lib/issuer-pro
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { hasDefaultIssuer, listProxyEligibleIssuers } from "@/server/dal/issuers";
 import { listActiveProxyCertificateOptions } from "@/server/dal/proxy-certificates";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function NewIssuerPage() {
+  await requireCompanyPagePermission("issuers:manage");
   const [hasDefault, bankAccounts, proxyEligibleIssuers, proxyCertificateOptions] =
     await Promise.all([
       hasDefaultIssuer(),

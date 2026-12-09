@@ -1,11 +1,11 @@
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 
 import { OpportunityDetailClient } from "@/components/crm/opportunity-detail-client";
 import { auth } from "@/server/auth";
 import { ensureCrmInitializedForCompany } from "@/server/crm/bootstrap";
 import { getOpportunityErpProgress } from "@/server/crm/erp-handoff-service";
 import { getCompanyById } from "@/server/dal/companies";
-import { requireCompanyContext } from "@/server/dal/context";
+import { ForbiddenError } from "@/server/dal/context";
 import { getCrmAccountById } from "@/server/dal/crm-accounts";
 import { listCrmActivities } from "@/server/dal/crm-activities";
 import { listCrmEvents } from "@/server/dal/crm-events";
@@ -15,16 +15,14 @@ import { listCrmProposalsByOpportunityId } from "@/server/dal/crm-proposals";
 import { listProductOptions } from "@/server/dal/products";
 import { listServiceCatalog } from "@/server/dal/service-catalog";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type OpportunityPageProps = {
   params: Promise<{ id: string }>;
 };
 
 export default async function OpportunityDetailPage({ params }: OpportunityPageProps) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "crm:read")) {
-    redirect(ctx.role === "technician" ? "/field" : "/dashboard");
-  }
+  const ctx = await requireCompanyPagePermission("crm:read");
 
   const [{ id }, bundle, session, company] = await Promise.all([
     params,
@@ -37,12 +35,36 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
     redirect("/crm");
   }
 
-  const opp = await getCrmOpportunityById(id);
+  let opp: Awaited<ReturnType<typeof getCrmOpportunityById>> = null;
+  let scopeForbidden = false;
+  try {
+    opp = await getCrmOpportunityById(id);
+  } catch (err) {
+    if (err instanceof ForbiddenError) {
+      scopeForbidden = true;
+    } else {
+      throw err;
+    }
+  }
+  if (scopeForbidden) forbidden();
   if (!opp) notFound();
 
-  const [account, proposals, activities, events, erpProgress, productOpts, serviceRes] =
+  let account: Awaited<ReturnType<typeof getCrmAccountById>> = null;
+  let accountForbidden = false;
+  try {
+    account = await getCrmAccountById(opp.accountId);
+  } catch (err) {
+    if (err instanceof ForbiddenError) {
+      accountForbidden = true;
+    } else {
+      throw err;
+    }
+  }
+  if (accountForbidden) forbidden();
+  if (!account) notFound();
+
+  const [proposals, activities, events, erpProgress, productOpts, serviceRes] =
     await Promise.all([
-      getCrmAccountById(opp.accountId),
       listCrmProposalsByOpportunityId(opp.id),
       listCrmActivities({ opportunityId: opp.id, limit: 100 }),
       listCrmEvents({ opportunityId: opp.id, limit: 100 }),
@@ -50,8 +72,6 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
       listProductOptions(),
       listServiceCatalog({ q: "", status: "active" }),
     ]);
-
-  if (!account) notFound();
 
   const proposalItems = await listCrmProposalItemsByProposalIds(proposals.map((p) => p.id));
   const proposalHasProducts = new Set(

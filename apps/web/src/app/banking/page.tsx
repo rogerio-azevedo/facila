@@ -8,11 +8,11 @@ import { getBankStatementWorkspaceData } from "@/server/banking/reconciliation";
 import { listBankAccounts } from "@/server/dal/bank-accounts";
 import { listBankReconciliationRules } from "@/server/dal/bank-reconciliation-rules";
 import { getBankAccountStatsMap } from "@/server/dal/bank-transactions";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listCostCenterOptions } from "@/server/dal/cost-centers";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listSupplierOptions } from "@/server/dal/suppliers";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type BankingPageProps = {
   searchParams: Promise<{
@@ -36,6 +36,7 @@ function parseStatus(raw?: string): "all" | BankTransactionStatus {
 }
 
 export default async function BankingPage({ searchParams }: BankingPageProps) {
+  const ctx = await requireCompanyPagePermission("bank-accounts:read");
   const query = await searchParams;
   const activeTab = parseTab(query.tab);
   const statusFilter = parseStatus(query.status);
@@ -43,9 +44,8 @@ export default async function BankingPage({ searchParams }: BankingPageProps) {
   const toYmd = query.to?.trim() ?? "";
   const searchText = query.q?.trim() ?? "";
 
-  const [ctx, accounts, statsMap, categories, costCenters, suppliers, rules] =
+  const [accounts, statsMap, categories, costCenters, suppliers, rules] =
     await Promise.all([
-      requireCompanyContext(),
       listBankAccounts(),
       getBankAccountStatsMap(),
       listFinancialCategoryOptions(),

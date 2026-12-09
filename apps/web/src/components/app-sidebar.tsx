@@ -214,21 +214,6 @@ const salesNavigationGroups = [
       },
     ],
   },
-  {
-    label: "Catálogo",
-    items: [
-      {
-        href: "/products",
-        label: "Produtos",
-        icon: PackageIcon,
-      },
-      {
-        href: "/services",
-        label: "Serviços",
-        icon: WrenchIcon,
-      },
-    ],
-  },
 ] as const;
 
 const technicianNavigationGroups = [
