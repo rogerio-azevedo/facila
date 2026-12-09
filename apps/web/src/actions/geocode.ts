@@ -2,7 +2,7 @@
 
 import { geocodeAddressInputSchema, type AddressFormState } from "@/schemas/addresses";
 import { can } from "@/server/policies";
-import { requireCompanyContext, ForbiddenError } from "@/server/dal/context";
+import { AuthError, ForbiddenError, requireCompanyContext } from "@/server/dal/context";
 
 type HereDiscoverItem = {
   position?: { lat: number; lng: number };
@@ -13,9 +13,19 @@ type HereDiscoverResponse = {
 };
 
 export async function geocodeAddressAction(input: unknown): Promise<AddressFormState> {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "clients:read")) {
-    throw new ForbiddenError();
+  try {
+    const ctx = await requireCompanyContext();
+    if (!can(ctx, "clients:read")) {
+      throw new ForbiddenError();
+    }
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return { error: "Sua sessão expirou. Faça login novamente." };
+    }
+    if (error instanceof ForbiddenError) {
+      return { error: "Você não tem permissão para consultar endereços no mapa." };
+    }
+    throw error;
   }
 
   const parsed = geocodeAddressInputSchema.safeParse(input);
@@ -40,16 +50,23 @@ export async function geocodeAddressAction(input: unknown): Promise<AddressFormS
   url.searchParams.set("limit", "1");
   url.searchParams.set("apiKey", apiKey);
 
-  const response = await fetch(url.toString());
-  if (!response.ok) {
-    return { error: "Não foi possível localizar o endereço no mapa" };
-  }
+  try {
+    const response = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      return { error: "Não foi possível localizar o endereço no mapa" };
+    }
 
-  const data = (await response.json()) as HereDiscoverResponse;
-  const pos = data.items?.[0]?.position;
-  if (!pos) {
-    return { error: "Endereço não encontrado. Ajuste os campos ou clique no mapa." };
-  }
+    const data = (await response.json()) as HereDiscoverResponse;
+    const pos = data.items?.[0]?.position;
+    if (!pos) {
+      return { error: "Endereço não encontrado. Ajuste os campos ou clique no mapa." };
+    }
 
-  return { lat: pos.lat, lng: pos.lng };
+    return { lat: pos.lat, lng: pos.lng };
+  } catch {
+    return { error: "Não foi possível consultar o mapa agora. Tente novamente ou clique no mapa." };
+  }
 }

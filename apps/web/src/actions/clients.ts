@@ -11,10 +11,72 @@ import {
   isDuplicateClientDocumentError,
   updateClient,
 } from "@/server/dal/clients";
+import { AuthError, ForbiddenError } from "@/server/dal/context";
 import { db } from "@/server/db";
+import { extractPgError, isPgForeignKeyViolation } from "@/server/db/pg-errors";
+
+function mapClientMutationError(
+  error: unknown,
+  mode: "create" | "update",
+): ClientFormState {
+  if (error instanceof AuthError) {
+    return {
+      errors: {
+        form: ["Sua sessão expirou. Faça login novamente e tente salvar de novo."],
+      },
+    };
+  }
+
+  if (error instanceof ForbiddenError) {
+    return {
+      errors: {
+        form: ["Você não tem permissão para cadastrar ou editar clientes."],
+      },
+    };
+  }
+
+  if (isDuplicateClientDocumentError(error)) {
+    return {
+      errors: {
+        client: {
+          document: [
+            "Já existe um cliente cadastrado com este CPF/CNPJ nesta empresa (verifique também clientes sem contrato ativo ou arquivados).",
+          ],
+        },
+        form: ["Documento já cadastrado para esta empresa."],
+      },
+    };
+  }
+
+  if (isPgForeignKeyViolation(error)) {
+    return {
+      errors: {
+        form: [
+          "O emissor ou a conta bancária selecionada não está mais disponível. Atualize a página e tente novamente.",
+        ],
+      },
+    };
+  }
+
+  console.error(`[clients] ${mode}ClientWithAddressAction failed:`, error);
+  const pgCode = extractPgError(error)?.code;
+  const codeHint = pgCode ? ` (código PG ${pgCode})` : "";
+  return {
+    errors: {
+      form: [
+        mode === "create"
+          ? `Não foi possível cadastrar o cliente devido a um erro interno${codeHint}. Tente novamente ou atualize a página.`
+          : `Não foi possível atualizar o cliente devido a um erro interno${codeHint}. Tente novamente ou atualize a página.`,
+      ],
+    },
+  };
+}
 
 export async function createClientWithAddressAction(input: unknown): Promise<ClientFormState> {
-  const payload = input as { client?: unknown; address?: unknown };
+  const payload = (input && typeof input === "object" ? input : {}) as {
+    client?: unknown;
+    address?: unknown;
+  };
   const clientParsed = clientSchema.safeParse(payload.client);
   const addressParsed = addressSchema.safeParse(payload.address);
 
@@ -36,14 +98,7 @@ export async function createClientWithAddressAction(input: unknown): Promise<Cli
       );
     });
   } catch (error) {
-    if (isDuplicateClientDocumentError(error)) {
-      return {
-        errors: {
-          client: { document: ["Documento já cadastrado para esta empresa"] },
-        },
-      };
-    }
-    throw error;
+    return mapClientMutationError(error, "create");
   }
 
   revalidatePath("/clients");
@@ -54,7 +109,10 @@ export async function updateClientWithAddressAction(
   clientId: string,
   input: unknown,
 ): Promise<ClientFormState> {
-  const payload = input as { client?: unknown; address?: unknown };
+  const payload = (input && typeof input === "object" ? input : {}) as {
+    client?: unknown;
+    address?: unknown;
+  };
   const clientParsed = clientSchema.safeParse(payload.client);
   const addressParsed = addressSchema.safeParse(payload.address);
 
@@ -79,14 +137,7 @@ export async function updateClientWithAddressAction(
     if (error instanceof Error && error.message === "not-found") {
       return { errors: { form: ["Cliente não encontrado"] } };
     }
-    if (isDuplicateClientDocumentError(error)) {
-      return {
-        errors: {
-          client: { document: ["Documento já cadastrado para esta empresa"] },
-        },
-      };
-    }
-    throw error;
+    return mapClientMutationError(error, "update");
   }
 
   revalidatePath("/clients");

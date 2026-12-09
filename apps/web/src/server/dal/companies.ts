@@ -10,6 +10,7 @@ import type {
 } from "@/schemas/companies";
 import { slugify } from "@/lib/slugify";
 import { db, type DbTransaction } from "@/server/db";
+import { isPgUniqueViolation } from "@/server/db/pg-errors";
 import { companies } from "@/server/db/schema";
 import {
   ForbiddenError,
@@ -149,16 +150,5 @@ export async function deleteCompanyByPlatform(companyId: string, tx?: DbTransact
 }
 
 export function isDuplicateCompanySlugError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-
-  const directCode = "code" in error ? (error as { code?: unknown }).code : undefined;
-  const cause = "cause" in error ? (error as { cause?: unknown }).cause : undefined;
-  const causeCode =
-    typeof cause === "object" && cause !== null && "code" in cause
-      ? (cause as { code?: unknown }).code
-      : undefined;
-
-  return directCode === "23505" || causeCode === "23505";
+  return isPgUniqueViolation(error);
 }
