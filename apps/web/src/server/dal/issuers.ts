@@ -10,6 +10,7 @@ import type {
 } from "@/schemas/issuers";
 import type { IssuerCertificateMode, IssuerProxyStatus } from "@/lib/issuer-proxy";
 import { db, type DbTransaction } from "@/server/db";
+import { isPgUniqueViolation } from "@/server/db/pg-errors";
 import { cnaeCodes, issuerCnaes, issuers, municipalities } from "@/server/db/schema";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
 import { can } from "@/server/policies";
@@ -151,12 +152,7 @@ function buildListWhere(companyId: string, query: IssuerListQuery) {
 }
 
 export function isDuplicateIssuerCnpjError(error: unknown) {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    (error as { code?: string }).code === "23505" &&
-    error.message.includes("issuers_company_cnpj_idx")
-  );
+  return isPgUniqueViolation(error, "issuers_company_cnpj_idx");
 }
 
 export async function listIssuers(query: IssuerListQuery): Promise<IssuerListResult> {

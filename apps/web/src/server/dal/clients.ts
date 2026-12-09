@@ -4,6 +4,7 @@ import { and, count, desc, eq, exists, ilike, inArray, or } from "drizzle-orm";
 
 import type { ClientInput, ClientListQuery } from "@/schemas/clients";
 import { db, type DbTransaction } from "@/server/db";
+import { extractPgError } from "@/server/db/pg-errors";
 import { clients, contracts } from "@/server/db/schema";
 import {
   ForbiddenError,
@@ -322,13 +323,24 @@ export class DuplicateClientDocumentError extends Error {
 }
 
 export function isDuplicateClientDocumentError(error: unknown): boolean {
-  return (
-    error instanceof DuplicateClientDocumentError ||
-    (typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      (error as { code: string }).code === "23505")
-  );
+  if (error instanceof DuplicateClientDocumentError) {
+    return true;
+  }
+
+  const pg = extractPgError(error);
+  if (pg?.code !== "23505") {
+    return false;
+  }
+
+  if (pg.constraintName) {
+    return pg.constraintName === "clients_company_document_idx";
+  }
+
+  if (pg.message) {
+    return pg.message.includes("clients_company_document_idx");
+  }
+
+  return true;
 }
 
 export async function countClientsByCompany(): Promise<Map<string, number>> {

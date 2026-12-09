@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, lte } from "drizzle-orm";
 
 import type { ProxyCertificateUpdateInput } from "@/schemas/proxy-certificates";
 import { db } from "@/server/db";
+import { isPgUniqueViolation } from "@/server/db/pg-errors";
 import { proxyCertificates } from "@/server/db/schema";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
 import { can } from "@/server/policies";
@@ -35,12 +36,7 @@ export type ProxyCertificateOption = {
 };
 
 export function isDuplicateProxyCertificateDocumentError(error: unknown) {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    (error as { code?: string }).code === "23505" &&
-    error.message.includes("proxy_certificates_company_doc_idx")
-  );
+  return isPgUniqueViolation(error, "proxy_certificates_company_doc_idx");
 }
 
 export async function listProxyCertificates(): Promise<ProxyCertificateListItem[]> {

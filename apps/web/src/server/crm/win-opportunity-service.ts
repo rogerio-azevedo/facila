@@ -235,24 +235,26 @@ export async function winOpportunityService(
               "Seu perfil não cria clientes diretamente no ERP. O backoffice/financeiro pode concluir o cadastro em 1 clique.";
           } else {
             try {
-              const createdClient = await createClientFromCrmInternal(
-                ctx.companyId,
-                {
-                  name: input.tradeName?.trim() || account.tradeName || account.name,
-                  personType: effectivePersonType,
-                  document: effectiveDocument,
-                  legalName:
-                    effectivePersonType === "organization"
-                      ? input.legalName?.trim() || account.name
-                      : null,
-                  tradeName:
-                    effectivePersonType === "organization"
-                      ? input.tradeName?.trim() || account.tradeName || account.name
-                      : null,
-                  email: input.email?.trim() || account.email || null,
-                  phone: input.phone?.trim() || account.phone || null,
-                },
-                tx,
+              const createdClient = await tx.transaction((sp) =>
+                createClientFromCrmInternal(
+                  ctx.companyId,
+                  {
+                    name: input.tradeName?.trim() || account.tradeName || account.name,
+                    personType: effectivePersonType,
+                    document: effectiveDocument,
+                    legalName:
+                      effectivePersonType === "organization"
+                        ? input.legalName?.trim() || account.name
+                        : null,
+                    tradeName:
+                      effectivePersonType === "organization"
+                        ? input.tradeName?.trim() || account.tradeName || account.name
+                        : null,
+                    email: input.email?.trim() || account.email || null,
+                    phone: input.phone?.trim() || account.phone || null,
+                  },
+                  sp,
+                ),
               );
               linkedClientId = createdClient.id;
               clientCreated = true;

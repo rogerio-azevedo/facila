@@ -135,6 +135,16 @@ const defaultAddress: AddressFields = {
 
 const BRAZIL_CENTER = { lat: -15.78, lng: -47.92 };
 
+function isNextControlFlowError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    typeof (error as { digest?: unknown }).digest === "string" &&
+    (error as { digest: string }).digest.startsWith("NEXT_")
+  );
+}
+
 function formatClientDocument(
   raw: string | undefined,
   personType: ClientFields["personType"],
@@ -240,54 +250,62 @@ export function ClientForm({
     setCnpjLookupFeedback(null);
 
     startCnpjLookup(async () => {
-      const result = await lookupCnpjAction(digits);
+      try {
+        const result = await lookupCnpjAction(digits);
 
-      if (!result.success) {
-        setCnpjLookupFeedback({ tone: "error", text: result.message });
-        return;
+        if (!result.success) {
+          setCnpjLookupFeedback({ tone: "error", text: result.message });
+          return;
+        }
+
+        const data = result.data;
+        const suggestedDisplayName = data.tradeName || data.legalName;
+        const suggestedTaxRegime: ClientTaxRegime =
+          data.opSimpNac === "2"
+            ? "mei"
+            : data.opSimpNac === "3"
+              ? "simples_nacional"
+              : "lucro_presumido";
+
+        setClient((prev) => ({
+          ...prev,
+          document: formatCnpj(data.cnpj),
+          legalName: data.legalName || prev.legalName,
+          tradeName: data.tradeName || prev.tradeName,
+          name: prev.name || suggestedDisplayName,
+          taxRegime: prev.taxRegime || suggestedTaxRegime,
+          email: prev.email || data.email,
+          phone: prev.phone || (data.phone ? formatPhone(data.phone) : ""),
+        }));
+
+        setAddress((prev) => ({
+          ...prev,
+          postalCode: data.address.postalCode ? formatCep(data.address.postalCode) : prev.postalCode,
+          street: data.address.street || prev.street,
+          number: data.address.number || prev.number,
+          complement: data.address.complement || prev.complement,
+          neighborhood: data.address.neighborhood || prev.neighborhood,
+          city: data.address.city || prev.city,
+          state: data.address.state || prev.state,
+          codMunicipioIbge: data.address.codMunicipioIbge || prev.codMunicipioIbge,
+        }));
+
+        if (data.address.codMunicipioIbge) {
+          setEditingMunicipality(false);
+        }
+
+        const municipalityPart = data.municipalityLabel ? ` · ${data.municipalityLabel}` : "";
+        setCnpjLookupFeedback({
+          tone: "success",
+          text: `Dados carregados da Receita Federal — ${data.legalName} (${data.statusText}${municipalityPart}).`,
+        });
+      } catch (error) {
+        if (isNextControlFlowError(error)) throw error;
+        setCnpjLookupFeedback({
+          tone: "error",
+          text: "Não foi possível consultar o CNPJ agora. Tente novamente ou preencha manualmente.",
+        });
       }
-
-      const data = result.data;
-      const suggestedDisplayName = data.tradeName || data.legalName;
-      const suggestedTaxRegime: ClientTaxRegime =
-        data.opSimpNac === "2"
-          ? "mei"
-          : data.opSimpNac === "3"
-            ? "simples_nacional"
-            : "lucro_presumido";
-
-      setClient((prev) => ({
-        ...prev,
-        document: formatCnpj(data.cnpj),
-        legalName: data.legalName || prev.legalName,
-        tradeName: data.tradeName || prev.tradeName,
-        name: prev.name || suggestedDisplayName,
-        taxRegime: prev.taxRegime || suggestedTaxRegime,
-        email: prev.email || data.email,
-        phone: prev.phone || (data.phone ? formatPhone(data.phone) : ""),
-      }));
-
-      setAddress((prev) => ({
-        ...prev,
-        postalCode: data.address.postalCode ? formatCep(data.address.postalCode) : prev.postalCode,
-        street: data.address.street || prev.street,
-        number: data.address.number || prev.number,
-        complement: data.address.complement || prev.complement,
-        neighborhood: data.address.neighborhood || prev.neighborhood,
-        city: data.address.city || prev.city,
-        state: data.address.state || prev.state,
-        codMunicipioIbge: data.address.codMunicipioIbge || prev.codMunicipioIbge,
-      }));
-
-      if (data.address.codMunicipioIbge) {
-        setEditingMunicipality(false);
-      }
-
-      const municipalityPart = data.municipalityLabel ? ` · ${data.municipalityLabel}` : "";
-      setCnpjLookupFeedback({
-        tone: "success",
-        text: `Dados carregados da Receita Federal — ${data.legalName} (${data.statusText}${municipalityPart}).`,
-      });
     });
   }
 
@@ -348,21 +366,26 @@ export function ClientForm({
   function handleGeocode() {
     startGeocode(async () => {
       setGeocodeError(null);
-      const result = await geocodeAddressAction({
-        street: address.street,
-        number: address.number,
-        neighborhood: address.neighborhood,
-        city: address.city,
-        state: address.state,
-        postalCode: address.postalCode,
-      });
-      if (result.error) {
-        setGeocodeError(result.error);
-        return;
-      }
-      if (result.lat !== undefined && result.lng !== undefined) {
-        setCoords({ lat: result.lat, lng: result.lng });
-        setFlyTarget({ lat: result.lat, lng: result.lng });
+      try {
+        const result = await geocodeAddressAction({
+          street: address.street,
+          number: address.number,
+          neighborhood: address.neighborhood,
+          city: address.city,
+          state: address.state,
+          postalCode: address.postalCode,
+        });
+        if (result.error) {
+          setGeocodeError(result.error);
+          return;
+        }
+        if (result.lat !== undefined && result.lng !== undefined) {
+          setCoords({ lat: result.lat, lng: result.lng });
+          setFlyTarget({ lat: result.lat, lng: result.lng });
+        }
+      } catch (error) {
+        if (isNextControlFlowError(error)) throw error;
+        setGeocodeError("Não foi possível consultar o mapa agora. Tente novamente.");
       }
     });
   }
@@ -370,6 +393,8 @@ export function ClientForm({
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     startTransition(async () => {
+      setFormState({});
+
       const effectiveDisplayName =
         client.name.trim() ||
         (isOrganization ? client.tradeName.trim() : "") ||
@@ -402,18 +427,33 @@ export function ClientForm({
         },
       };
 
-      if (mode === "create") {
-        const result = await createClientWithAddressAction(payload);
-        if (result.errors) setFormState(result);
-      } else if (clientId) {
-        const result = await updateClientWithAddressAction(clientId, payload);
-        setFormState(result);
+      try {
+        if (mode === "create") {
+          const result = await createClientWithAddressAction(payload);
+          if (result?.errors) setFormState(result);
+        } else if (clientId) {
+          const result = await updateClientWithAddressAction(clientId, payload);
+          if (result) setFormState(result);
+        }
+      } catch (error) {
+        if (isNextControlFlowError(error)) throw error;
+        setFormState({
+          errors: {
+            form: [
+              "Não foi possível salvar o cliente agora. Atualize a página e tente novamente.",
+            ],
+          },
+        });
       }
     });
   }
 
   const clientErrors = formState.errors?.client;
   const addressErrors = formState.errors?.address;
+  const hasFieldErrors = Boolean(
+    (clientErrors && Object.values(clientErrors).some((list) => (list?.length ?? 0) > 0)) ||
+      (addressErrors && Object.values(addressErrors).some((list) => (list?.length ?? 0) > 0)),
+  );
   const municipalityLabel =
     address.city && address.state ? `${address.city}/${address.state}` : "";
 
@@ -974,6 +1014,11 @@ export function ClientForm({
           {err}
         </p>
       ))}
+      {hasFieldErrors && !formState.errors?.form?.length ? (
+        <p className="text-sm text-destructive">
+          Revise os campos destacados acima antes de continuar.
+        </p>
+      ) : null}
       {formState.success && (
         <p className="text-sm text-success">Cliente atualizado com sucesso.</p>
       )}
