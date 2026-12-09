@@ -156,3 +156,21 @@ export async function updateStockLocation(
 
   return updated;
 }
+
+export async function listTechnicianStockLocationsInternal(
+  companyId: string,
+  userId: string,
+  tx?: DbTransaction,
+): Promise<StockLocationRecord[]> {
+  return dbOrTx(tx)
+    .select()
+    .from(stockLocations)
+    .where(
+      and(
+        eq(stockLocations.companyId, companyId),
+        eq(stockLocations.technicianUserId, userId),
+        eq(stockLocations.active, true),
+      ),
+    )
+    .orderBy(asc(stockLocations.name));
+}

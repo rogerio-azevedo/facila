@@ -316,3 +316,41 @@ export async function archiveProduct(
 
   return archived;
 }
+
+export async function listActiveProductsPublicForCompanyInternal(
+  companyId: string,
+  tx?: DbTransaction,
+) {
+  return dbOrTx(tx)
+    .select({
+      id: products.id,
+      sku: products.sku,
+      name: products.name,
+      unit: products.unit,
+      unitPrice: products.unitPrice,
+      tracksSerialNumber: products.tracksSerialNumber,
+    })
+    .from(products)
+    .where(
+      and(
+        eq(products.companyId, companyId),
+        eq(products.status, "active"),
+        isNull(products.archivedAt),
+      ),
+    )
+    .orderBy(asc(products.name));
+}
+
+export async function getProductByIdForCompanyInternal(
+  productId: string,
+  companyId: string,
+  tx?: DbTransaction,
+): Promise<ProductRecord | undefined> {
+  return dbOrTx(tx).query.products.findFirst({
+    where: and(
+      eq(products.id, productId),
+      eq(products.companyId, companyId),
+      isNull(products.archivedAt),
+    ),
+  });
+}

@@ -46,3 +46,7 @@ export * from "./service-order-items";
 export * from "./service-order-checklists";
 export * from "./service-order-events";
 export * from "./service-order-attachments";
+export * from "./mobile-sessions";
+export * from "./mobile-sync-mutations";
+export * from "./company-ai-settings";
+export * from "./ai-usage-logs";

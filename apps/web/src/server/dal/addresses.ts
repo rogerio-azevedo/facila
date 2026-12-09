@@ -302,3 +302,15 @@ export async function upsertPrimaryAddressForIssuer(
 
   return createIssuerAddress({ ...input, issuerOwnerId: issuerId }, tx);
 }
+
+export async function listAddressesByIdsInternal(
+  addressIds: string[],
+  companyId: string,
+  tx?: DbTransaction,
+): Promise<AddressRecord[]> {
+  if (addressIds.length === 0) return [];
+  return dbOrTx(tx)
+    .select()
+    .from(addresses)
+    .where(and(eq(addresses.companyId, companyId), inArray(addresses.id, addressIds)));
+}

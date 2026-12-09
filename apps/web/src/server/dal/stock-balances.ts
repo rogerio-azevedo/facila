@@ -95,3 +95,20 @@ export async function applyBalanceDeltaAtomic(
 
   return { balance: created!, balanceAfter: nextQty };
 }
+
+export async function listStockBalancesForCompanyInternal(
+  companyId: string,
+  locationIds: string[],
+  tx?: DbTransaction,
+): Promise<StockBalanceRecord[]> {
+  if (locationIds.length === 0) return [];
+  return dbOrTx(tx)
+    .select()
+    .from(stockBalances)
+    .where(
+      and(
+        eq(stockBalances.companyId, companyId),
+        inArray(stockBalances.locationId, locationIds),
+      ),
+    );
+}

@@ -4,6 +4,7 @@ import type {
   ServiceOrderBillingMode,
   ServiceOrderPriority,
   ServiceOrderStatus,
+  VoiceCloseAiResult,
 } from "@facila/shared";
 import {
   AlertTriangleIcon,
@@ -48,6 +49,7 @@ import {
   updateServiceOrderScheduleAction,
 } from "@/actions/service-orders";
 import { PageHeader } from "@/components/page-header";
+import { VoiceClosePanel } from "@/components/service-orders/voice-close-panel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -1065,7 +1067,64 @@ export function ServiceOrderDetailWorkspace({
                 Laudo Técnico &amp; Assinatura Digital
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              {order.status !== "invoiced" && order.status !== "canceled" ? (
+                <VoiceClosePanel
+                  serviceOrderId={order.id}
+                  onApplyResult={async (aiResult: VoiceCloseAiResult, selectedIdx, addFollowUps) => {
+                    setTechnicalReport(aiResult.technicalReport);
+                    setCustomerSummary(aiResult.customerSummary);
+                    if (aiResult.suggestedLaborMinutes) {
+                      setLaborMinutes(String(aiResult.suggestedLaborMinutes));
+                    }
+
+                    await saveServiceOrderReportAction({
+                      serviceOrderId: order.id,
+                      technicalReport: aiResult.technicalReport,
+                      customerSummary: aiResult.customerSummary,
+                      laborMinutes: aiResult.suggestedLaborMinutes ?? (laborMinutes ? Number(laborMinutes) : null),
+                    });
+
+                    for (const idx of selectedIdx) {
+                      const item = aiResult.detectedItems[idx];
+                      if (!item) continue;
+                      await addServiceOrderItemAction({
+                        serviceOrderId: order.id,
+                        itemKind: item.itemKind,
+                        productId: item.itemKind === "product" ? item.matchedCatalogId : null,
+                        serviceCatalogId: item.itemKind === "service" ? item.matchedCatalogId : null,
+                        stockLocationId: item.itemKind === "product" ? (locations[0]?.id ?? null) : null,
+                        description: item.description,
+                        unit: item.unit,
+                        quantity: item.quantity,
+                        unitPrice: item.unitPrice,
+                        discount: 0,
+                        serialNumbers: item.serialNumbers,
+                        billingMode: item.billingMode,
+                        requestCustomerApproval: false,
+                      });
+                    }
+
+                    if (addFollowUps && aiResult.followUpOpportunities.length > 0) {
+                      const summaryText = aiResult.followUpOpportunities
+                        .map((o) => `• ${o.title}${o.notes ? `: ${o.notes}` : ""}`)
+                        .join("\n");
+                      await postServiceOrderCommentAction({
+                        serviceOrderId: order.id,
+                        visibility: "internal",
+                        message: `Oportunidades comerciais captadas por voz (IA):\n${summaryText}`,
+                      });
+                    }
+
+                    setFeedback({
+                      kind: "success",
+                      text: "Fechamento por voz aplicado na OS com sucesso!",
+                    });
+                    router.refresh();
+                  }}
+                />
+              ) : null}
+
               <form onSubmit={handleSaveReport} className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="techRep">Relato Técnico Detalhado</Label>

@@ -101,3 +101,70 @@ export async function deleteServiceOrderAttachmentObject(fileKey: string): Promi
     // Best-effort cleanup
   }
 }
+
+export async function createServiceOrderPresignedUploadUrl(params: {
+  companyId: string;
+  serviceOrderId: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  expiresIn?: number;
+}): Promise<{ uploadUrl: string; fileKey: string; expiresInSeconds: number }> {
+  if (!isR2Configured()) {
+    throw new Error("Storage Cloudflare R2 não está configurado neste ambiente.");
+  }
+  if (params.fileSize <= 0 || params.fileSize > MAX_ATTACHMENT_BYTES) {
+    throw new Error("Arquivo inválido ou excede o limite de 15 MB.");
+  }
+  if (!ALLOWED_MIME_PREFIXES.some((prefix) => params.mimeType.startsWith(prefix))) {
+    throw new Error("Formato de arquivo não permitido.");
+  }
+
+  const fileKey = buildServiceOrderAttachmentKey(
+    params.companyId,
+    params.serviceOrderId,
+    params.fileName,
+  );
+  const expiresInSeconds = params.expiresIn ?? 300;
+  const uploadUrl = await getSignedUrl(
+    getR2Client(),
+    new PutObjectCommand({
+      Bucket: getR2Bucket(),
+      Key: fileKey,
+      ContentType: params.mimeType,
+    }),
+    { expiresIn: expiresInSeconds },
+  );
+
+  return { uploadUrl, fileKey, expiresInSeconds };
+}
+
+export async function downloadServiceOrderAttachmentBuffer(
+  fileKey: string,
+  expectedCompanyId: string,
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  if (!isR2Configured()) {
+    throw new Error("Storage Cloudflare R2 não está configurado neste ambiente.");
+  }
+  const expectedPrefix = `${R2_PREFIX.serviceOrders}/${expectedCompanyId}/`;
+  if (!fileKey.startsWith(expectedPrefix)) {
+    throw new Error("Chave de arquivo não pertence à empresa autenticada.");
+  }
+
+  const res = await getR2Client().send(
+    new GetObjectCommand({
+      Bucket: getR2Bucket(),
+      Key: fileKey,
+    }),
+  );
+
+  if (!res.Body) {
+    throw new Error("Arquivo de áudio não encontrado no storage.");
+  }
+
+  const bytes = await res.Body.transformToByteArray();
+  return {
+    buffer: Buffer.from(bytes),
+    mimeType: res.ContentType || "audio/mp4",
+  };
+}

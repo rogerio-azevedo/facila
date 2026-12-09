@@ -192,3 +192,55 @@ export async function updateServiceOrderRecord(
 
   return updated;
 }
+
+export type ServiceOrderActorScope = {
+  companyId: string;
+  userId: string;
+  role: "admin" | "member" | "technician" | "super_admin";
+};
+
+export async function getServiceOrderForActorInternal(
+  id: string,
+  actor: ServiceOrderActorScope,
+  tx?: DbTransaction,
+): Promise<ServiceOrderRecord | undefined> {
+  const row = await dbOrTx(tx).query.serviceOrders.findFirst({
+    where: and(
+      eq(serviceOrders.id, id),
+      eq(serviceOrders.companyId, actor.companyId),
+      isNull(serviceOrders.archivedAt),
+    ),
+  });
+
+  if (!row) return undefined;
+  if (actor.role === "technician" && row.assignedTechnicianId !== actor.userId) {
+    return undefined;
+  }
+  return row;
+}
+
+export async function listServiceOrdersForMobileSyncInternal(
+  actor: ServiceOrderActorScope,
+  since?: Date | null,
+  tx?: DbTransaction,
+): Promise<ServiceOrderRecord[]> {
+  const conditions = [
+    eq(serviceOrders.companyId, actor.companyId),
+    isNull(serviceOrders.archivedAt),
+  ];
+
+  if (actor.role === "technician") {
+    conditions.push(eq(serviceOrders.assignedTechnicianId, actor.userId));
+  }
+
+  if (since && !Number.isNaN(since.getTime())) {
+    conditions.push(gte(serviceOrders.updatedAt, since));
+  }
+
+  return dbOrTx(tx)
+    .select()
+    .from(serviceOrders)
+    .where(and(...conditions))
+    .orderBy(desc(serviceOrders.updatedAt))
+    .limit(100);
+}

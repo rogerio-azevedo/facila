@@ -172,3 +172,40 @@ export async function archiveServiceCatalogItem(
 
   return archived;
 }
+
+export async function listActiveServicesPublicForCompanyInternal(
+  companyId: string,
+  tx?: DbTransaction,
+) {
+  return dbOrTx(tx)
+    .select({
+      id: serviceCatalog.id,
+      code: serviceCatalog.code,
+      name: serviceCatalog.name,
+      unit: serviceCatalog.unit,
+      unitPrice: serviceCatalog.unitPrice,
+    })
+    .from(serviceCatalog)
+    .where(
+      and(
+        eq(serviceCatalog.companyId, companyId),
+        eq(serviceCatalog.status, "active"),
+        isNull(serviceCatalog.archivedAt),
+      ),
+    )
+    .orderBy(asc(serviceCatalog.name));
+}
+
+export async function getServiceCatalogByIdForCompanyInternal(
+  serviceId: string,
+  companyId: string,
+  tx?: DbTransaction,
+): Promise<ServiceCatalogRecord | undefined> {
+  return dbOrTx(tx).query.serviceCatalog.findFirst({
+    where: and(
+      eq(serviceCatalog.id, serviceId),
+      eq(serviceCatalog.companyId, companyId),
+      isNull(serviceCatalog.archivedAt),
+    ),
+  });
+}

@@ -59,7 +59,10 @@ export type PolicyAction =
   // Fase 2+ — Ordens de Serviço
   | "service-orders:read"
   | "service-orders:manage"
-  | "service-orders:field";
+  | "service-orders:field"
+  // Fase 3 — IA por Voz & Sessões Mobile
+  | "ai-settings:manage"
+  | "ai-voice:use";
 
 export function isCompanyAdmin(ctx: CompanyContext) {
   return ctx.role === "admin" || ctx.role === "super_admin";
@@ -90,6 +93,7 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "companies:manage":
     case "finance:credentials":
     case "issuers:credentials":
+    case "ai-settings:manage":
       if (ctx.kind === "platform") {
         return false;
       }
@@ -101,6 +105,7 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "stock-locations:read":
     case "asset-units:read":
     case "service-orders:field":
+    case "ai-voice:use":
       return ctx.kind === "company";
 
     // Todo backoffice (financeiro, fiscal, CRM, estoque geral, pedidos, despacho OS)

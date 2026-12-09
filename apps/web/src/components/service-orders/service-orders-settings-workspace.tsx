@@ -138,12 +138,20 @@ export function ServiceOrdersSettingsWorkspace({ types, checklists }: Props) {
         title="Tipos de OS, Checklists & Packs"
         description="Adapte o módulo de Ordem de Serviço para monitoramento, climatização, solar, TI ou operação sob medida."
         actions={
-          <Button variant="outline" size="sm" asChild className="gap-1.5">
-            <Link href="/service-orders">
-              <ArrowLeftIcon className="h-4 w-4" />
-              Voltar para OS
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild className="gap-1.5">
+              <Link href="/service-orders/settings/ai">
+                <SparklesIcon className="h-4 w-4 text-primary" />
+                IA por Voz &amp; Mobile
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild className="gap-1.5">
+              <Link href="/service-orders">
+                <ArrowLeftIcon className="h-4 w-4" />
+                Voltar para OS
+              </Link>
+            </Button>
+          </div>
         }
       />
 

@@ -94,6 +94,7 @@ describe("policies RBAC matrix", () => {
       "sales-orders:read",
       "sales-orders:manage",
       "service-orders:manage",
+      "ai-settings:manage",
     ];
 
     for (const action of blockedForTechnician) {
@@ -108,6 +109,7 @@ describe("policies RBAC matrix", () => {
       "service-catalog:read",
       "stock-locations:read",
       "asset-units:read",
+      "ai-voice:use",
     ];
 
     for (const action of allowedForTechnician) {

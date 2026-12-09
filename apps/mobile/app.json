@@ -1,0 +1,90 @@
+{
+  "expo": {
+    "name": "Facila Campo",
+    "slug": "facila-campo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "facilacampo",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "br.com.facila.campo",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocationWhenInUseUsageDescription": "O Facila Campo usa sua localização para registrar o check-in da Ordem de Serviço e traçar rotas até o cliente.",
+        "NSCameraUsageDescription": "O Facila Campo usa a câmera para fotografar evidências da OS e ler QR Code ou código de barras de equipamentos.",
+        "NSMicrophoneUsageDescription": "O Facila Campo usa o microfone para gravar o relato técnico por voz e preencher a OS automaticamente com IA.",
+        "NSFaceIDUsageDescription": "Use o Face ID para desbloquear rapidamente o Facila Campo."
+      }
+    },
+    "android": {
+      "package": "br.com.facila.campo",
+      "adaptiveIcon": {
+        "backgroundColor": "#003366",
+        "foregroundImage": "./assets/images/adaptive-icon.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "web": {
+      "output": "static",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#003366",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 220
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "O Facila Campo usa a câmera para registrar fotos antes e depois do atendimento técnico.",
+          "photosPermission": "O Facila Campo acessa sua galeria para anexar fotos às Ordens de Serviço."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "O Facila Campo usa a câmera para ler códigos de barras e QR Codes de seriais de equipamentos."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "O Facila Campo usa sua localização para check-in de atendimento e navegação até o cliente."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "O Facila Campo usa o microfone para fechamento inteligente da Ordem de Serviço por voz."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Use biometria para desbloquear o Facila Campo com segurança."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

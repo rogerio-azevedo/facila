@@ -153,6 +153,10 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `service_order_checklists` | `db/schema/service-order-checklists.ts` | `schemas/service-order-checklists.ts` | `dal/service-order-checklists.ts` | `actions/service-order-checklists.ts` |
 | `service_order_events` | `db/schema/service-order-events.ts` | `schemas/service-order-events.ts` | `dal/service-order-events.ts` | `actions/service-order-events.ts` |
 | `service_order_attachments` | `db/schema/service-order-attachments.ts` | `schemas/service-order-attachments.ts` | `dal/service-order-attachments.ts` | `actions/service-order-attachments.ts` |
+| `mobile_sessions` | `db/schema/mobile-sessions.ts` | `schemas/mobile-sessions.ts` | `dal/mobile-sessions.ts` | `actions/mobile-sessions.ts` |
+| `mobile_sync_mutations` | `db/schema/mobile-sync-mutations.ts` | `schemas/mobile-sync-mutations.ts` | `dal/mobile-sync-mutations.ts` | `actions/mobile-sync-mutations.ts` |
+| `company_ai_settings` | `db/schema/company-ai-settings.ts` | `schemas/company-ai-settings.ts` | `dal/company-ai-settings.ts` | `actions/company-ai-settings.ts` |
+| `ai_usage_logs` | `db/schema/ai-usage-logs.ts` | `schemas/ai-usage-logs.ts` | `dal/ai-usage-logs.ts` | `actions/ai-usage-logs.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`
 
