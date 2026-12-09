@@ -688,10 +688,10 @@ export function IssuerForm({
 
       if (isCreateMode) {
         const result = await createIssuerWithAddressAction(payload);
-        setFormState(result);
+        if (result) setFormState(result);
       } else if (issuerId) {
         const result = await updateIssuerWithAddressAction(issuerId, payload);
-        setFormState(result);
+        if (result) setFormState(result);
       }
     });
   }
@@ -803,6 +803,24 @@ export function IssuerForm({
               value={issuer.municipalRegistration}
               onChange={(e) => updateIssuerField("municipalRegistration", e.target.value)}
             />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="stateRegistration">Inscrição estadual (IE)</Label>
+            <Input
+              id="stateRegistration"
+              value={issuer.stateRegistration}
+              onChange={(e) => updateIssuerField("stateRegistration", e.target.value)}
+              placeholder="Somente números"
+              maxLength={20}
+            />
+            <p className="text-xs text-muted-foreground">
+              Necessária para habilitar e emitir NF-e de mercadorias (Modelo 55).
+            </p>
+            {issuerErrors?.stateRegistration?.map((err) => (
+              <p key={err} className="text-sm text-destructive">
+                {err}
+              </p>
+            ))}
           </div>
           <div className="space-y-2">
             <Label htmlFor="email">E-mail</Label>
