@@ -51,6 +51,7 @@ export async function recordStockMovement(
     unitCost?: number | null;
     serialNumbers?: string[];
     salesOrderId?: string | null;
+    serviceOrderId?: string | null;
     notes?: string | null;
     createdByUserId?: string | null;
   },
@@ -72,6 +73,7 @@ export async function recordStockMovement(
           : null,
       serialNumbers: input.serialNumbers ?? [],
       salesOrderId: input.salesOrderId ?? null,
+      serviceOrderId: input.serviceOrderId ?? null,
       notes: input.notes ?? null,
       createdByUserId: input.createdByUserId ?? null,
     })

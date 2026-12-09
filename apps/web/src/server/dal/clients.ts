@@ -356,3 +356,54 @@ export async function countClientsForCompanyInternal(companyId: string): Promise
 
   return Number(row?.total ?? 0);
 }
+
+export type ClientContactInfo = {
+  id: string;
+  name: string;
+  document: string;
+  phone: string | null;
+  email: string | null;
+  financialEmail: string | null;
+};
+
+/**
+ * Busca restrita de identificação/contato do cliente já escopada por (clientId, companyId).
+ * Usar APENAS em rotas públicas após validar token (ex.: /os/[token]) ou em telas/actions
+ * de campo após verificar permissão da OS atribuída ao técnico.
+ */
+export async function getClientContactInfoInternal(
+  clientId: string,
+  companyId: string,
+): Promise<ClientContactInfo | null> {
+  const [row] = await db
+    .select({
+      id: clients.id,
+      name: clients.name,
+      document: clients.document,
+      phone: clients.phone,
+      email: clients.email,
+      financialEmail: clients.financialEmail,
+    })
+    .from(clients)
+    .where(and(eq(clients.id, clientId), eq(clients.companyId, companyId)))
+    .limit(1);
+
+  return row ?? null;
+}
+
+export async function listClientNamesByIdsInternal(
+  clientIds: string[],
+  companyId: string,
+): Promise<ClientSummary[]> {
+  if (clientIds.length === 0) {
+    return [];
+  }
+
+  return db
+    .select({
+      id: clients.id,
+      name: clients.name,
+    })
+    .from(clients)
+    .where(and(eq(clients.companyId, companyId), inArray(clients.id, clientIds)));
+}

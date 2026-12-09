@@ -16,6 +16,7 @@ export const R2_PREFIX = {
   boletos: "boletos",
   payablesAttachments: "payables_attachments",
   interCertificates: "inter_certificates",
+  serviceOrders: "service_orders",
 } as const;
 
 function getR2Endpoint(): string {

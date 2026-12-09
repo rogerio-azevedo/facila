@@ -96,6 +96,7 @@ export type CreateAccountReceivableInput = {
   clientId: string;
   contractId?: string | null;
   salesOrderId?: string | null;
+  serviceOrderId?: string | null;
   billingRunId?: string | null;
   origin?: "batch_billing" | "manual" | "sales_order" | "service_order";
   installmentNumber?: number | null;
@@ -501,6 +502,7 @@ export async function createAccountReceivable(
       clientId: input.clientId,
       contractId: input.contractId ?? null,
       salesOrderId: input.salesOrderId ?? null,
+      serviceOrderId: input.serviceOrderId ?? null,
       billingRunId: input.billingRunId ?? null,
       origin: input.origin ?? "manual",
       installmentNumber: input.installmentNumber ?? null,
@@ -723,4 +725,49 @@ export async function deleteAllAccountsReceivableForCompanyInternal(
   tx: DbTransaction,
 ): Promise<void> {
   await tx.delete(accountsReceivable).where(eq(accountsReceivable.companyId, companyId));
+}
+
+export type PublicServiceOrderPaymentLink = {
+  id: string;
+  publicPaymentToken: string;
+  amount: string;
+  status: "pending" | "partially_paid" | "paid" | "canceled";
+  dueDate: Date;
+};
+
+export async function findPublicPaymentByServiceOrderIdInternal(
+  serviceOrderId: string,
+  companyId: string,
+): Promise<PublicServiceOrderPaymentLink | null> {
+  const [row] = await db
+    .select({
+      id: accountsReceivable.id,
+      publicPaymentToken: accountsReceivable.publicPaymentToken,
+      amount: accountsReceivable.amount,
+      status: accountsReceivable.status,
+      dueDate: accountsReceivable.dueDate,
+    })
+    .from(accountsReceivable)
+    .where(
+      and(
+        eq(accountsReceivable.companyId, companyId),
+        eq(accountsReceivable.serviceOrderId, serviceOrderId),
+        ne(accountsReceivable.status, "canceled"),
+        isNull(accountsReceivable.archivedAt),
+      ),
+    )
+    .orderBy(desc(accountsReceivable.createdAt))
+    .limit(1);
+
+  if (!row || !row.publicPaymentToken) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    publicPaymentToken: row.publicPaymentToken,
+    amount: row.amount,
+    status: row.status,
+    dueDate: row.dueDate,
+  };
 }

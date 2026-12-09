@@ -37,7 +37,7 @@ Ao criar, alterar ou revisar páginas, componentes, Server Actions ou data fetch
 - **Plataforma Facila** + `super_admin` (você)
 - **`companies`** = empresas que contratam o ERP (tenant)
 - **`clients`** = clientes finais da company (CRM — contratos, NF)
-- Papéis por company: `admin` | `member`
+- Papéis por company: `admin` | `member` | `technician` (técnico de campo isolado do financeiro/fiscal)
 - `activeCompanyId` vem **só da sessão JWT**, nunca do cliente (FormData, query, etc.)
 
 ## Rotas (`src/app`)
@@ -145,6 +145,14 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `asset_units` | `db/schema/asset-units.ts` | `schemas/asset-units.ts` | `dal/asset-units.ts` | `actions/asset-units.ts` |
 | `sales_orders` | `db/schema/sales-orders.ts` | `schemas/sales-orders.ts` | `dal/sales-orders.ts` | `actions/sales-orders.ts` |
 | `sales_order_items` | `db/schema/sales-order-items.ts` | `schemas/sales-order-items.ts` | `dal/sales-order-items.ts` | `actions/sales-order-items.ts` |
+| `service_order_sequences` | `db/schema/service-order-sequences.ts` | `schemas/service-order-sequences.ts` | `dal/service-order-sequences.ts` | `actions/service-order-sequences.ts` |
+| `checklist_templates` | `db/schema/checklist-templates.ts` | `schemas/checklist-templates.ts` | `dal/checklist-templates.ts` | `actions/checklist-templates.ts` |
+| `service_order_types` | `db/schema/service-order-types.ts` | `schemas/service-order-types.ts` | `dal/service-order-types.ts` | `actions/service-order-types.ts` |
+| `service_orders` | `db/schema/service-orders.ts` | `schemas/service-orders.ts` | `dal/service-orders.ts` | `actions/service-orders.ts` |
+| `service_order_items` | `db/schema/service-order-items.ts` | `schemas/service-order-items.ts` | `dal/service-order-items.ts` | `actions/service-order-items.ts` |
+| `service_order_checklists` | `db/schema/service-order-checklists.ts` | `schemas/service-order-checklists.ts` | `dal/service-order-checklists.ts` | `actions/service-order-checklists.ts` |
+| `service_order_events` | `db/schema/service-order-events.ts` | `schemas/service-order-events.ts` | `dal/service-order-events.ts` | `actions/service-order-events.ts` |
+| `service_order_attachments` | `db/schema/service-order-attachments.ts` | `schemas/service-order-attachments.ts` | `dal/service-order-attachments.ts` | `actions/service-order-attachments.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`
 

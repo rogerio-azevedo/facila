@@ -20,6 +20,7 @@ import { companies } from "./companies";
 import { costCenters } from "./cost-centers";
 import { financialCategories } from "./financial-categories";
 import { issuers } from "./issuers";
+import { serviceOrders } from "./service-orders";
 import { stockLocations } from "./stock-locations";
 
 export const salesOrderOperationTypeEnum = pgEnum("sales_order_operation_type", [
@@ -49,6 +50,9 @@ export const salesOrders = pgTable(
       .notNull()
       .references(() => clients.id, { onDelete: "restrict" }),
     issuerId: uuid("issuer_id").references(() => issuers.id, { onDelete: "set null" }),
+    serviceOrderId: uuid("service_order_id").references(() => serviceOrders.id, {
+      onDelete: "set null",
+    }),
     stockLocationId: uuid("stock_location_id").references(() => stockLocations.id, {
       onDelete: "set null",
     }),

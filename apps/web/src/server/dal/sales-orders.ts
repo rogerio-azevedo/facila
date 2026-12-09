@@ -101,6 +101,7 @@ export async function allocateNextSalesOrderNumber(
 export async function createSalesOrderRecord(
   input: SalesOrderInput & {
     orderNumber: number;
+    serviceOrderId?: string | null;
     totalProductsAmount: number;
     totalOrderAmount: number;
     status?: SalesOrderStatus;
@@ -123,6 +124,7 @@ export async function createSalesOrderRecord(
       orderNumber: input.orderNumber,
       clientId: input.clientId,
       issuerId: input.issuerId ?? null,
+      serviceOrderId: input.serviceOrderId ?? null,
       stockLocationId: input.stockLocationId ?? null,
       operationType: input.operationType,
       natOp,

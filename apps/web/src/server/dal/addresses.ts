@@ -64,6 +64,29 @@ export async function listPrimaryAddressesByClientIds(
   );
 }
 
+export async function listAddressesByIds(ids: string[]): Promise<AddressRecord[]> {
+  if (ids.length === 0) return [];
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "service-orders:field")) {
+    throw new ForbiddenError();
+  }
+
+  return db
+    .select()
+    .from(addresses)
+    .where(and(eq(addresses.companyId, ctx.companyId), inArray(addresses.id, ids)));
+}
+
+export async function getAddressByIdInternal(
+  id: string,
+  companyId: string,
+): Promise<AddressRecord | null> {
+  const row = await db.query.addresses.findFirst({
+    where: and(eq(addresses.id, id), eq(addresses.companyId, companyId)),
+  });
+  return row ?? null;
+}
+
 export async function getPrimaryAddressForClient(
   clientId: string,
 ): Promise<AddressRecord | null> {

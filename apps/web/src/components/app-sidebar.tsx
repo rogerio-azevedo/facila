@@ -5,6 +5,7 @@ import {
   BoxesIcon,
   Building2Icon,
   ChevronUpIcon,
+  ClipboardListIcon,
   CpuIcon,
   FactoryIcon,
   FileTextIcon,
@@ -96,6 +97,11 @@ const companyNavigationGroups = [
   {
     label: "Catálogo & Operação",
     items: [
+      {
+        href: "/service-orders",
+        label: "Ordens de Serviço",
+        icon: ClipboardListIcon,
+      },
       {
         href: "/products",
         label: "Produtos",

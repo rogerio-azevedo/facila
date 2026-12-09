@@ -13,6 +13,7 @@ import { users } from "./auth";
 import { companies } from "./companies";
 import { products } from "./products";
 import { salesOrders } from "./sales-orders";
+import { serviceOrders } from "./service-orders";
 import { stockLocations } from "./stock-locations";
 
 export const stockMovementTypeEnum = pgEnum("stock_movement_type", [
@@ -53,6 +54,9 @@ export const stockMovements = pgTable(
       .notNull()
       .default(sql`ARRAY[]::text[]`),
     salesOrderId: uuid("sales_order_id").references(() => salesOrders.id, {
+      onDelete: "set null",
+    }),
+    serviceOrderId: uuid("service_order_id").references(() => serviceOrders.id, {
       onDelete: "set null",
     }),
     notes: text("notes"),

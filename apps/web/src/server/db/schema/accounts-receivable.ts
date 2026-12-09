@@ -25,6 +25,7 @@ import { issuerServiceProfiles } from "./issuer-service-profiles";
 import { issuers } from "./issuers";
 import { salesOrders } from "./sales-orders";
 import { serviceInvoices } from "./service-invoices";
+import { serviceOrders } from "./service-orders";
 
 export const accountReceivableStatusEnum = pgEnum("account_receivable_status", [
   "pending",
@@ -66,6 +67,9 @@ export const accountsReceivable = pgTable(
       onDelete: "restrict",
     }),
     salesOrderId: uuid("sales_order_id").references(() => salesOrders.id, {
+      onDelete: "set null",
+    }),
+    serviceOrderId: uuid("service_order_id").references(() => serviceOrders.id, {
       onDelete: "set null",
     }),
     billingRunId: uuid("billing_run_id").references(() => billingRuns.id, {
