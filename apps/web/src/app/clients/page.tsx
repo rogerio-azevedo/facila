@@ -10,20 +10,24 @@ import { appendReturnTo } from "@/lib/return-to";
 import { parseClientListQuery } from "@/schemas/clients";
 import { listPrimaryAddressesByClientIds } from "@/server/dal/addresses";
 import { listClients } from "@/server/dal/clients";
+import { requireCompanyContext } from "@/server/dal/context";
 import { listActiveContractStatsByClientIds } from "@/server/dal/contracts";
+import { can } from "@/server/policies";
 
 type ClientsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function ClientsPage({ searchParams }: ClientsPageProps) {
-  const params = await searchParams;
+  const [ctx, params] = await Promise.all([requireCompanyContext(), searchParams]);
   const query = parseClientListQuery(params);
   const { items, total } = await listClients(query);
   const clientIds = items.map((item) => item.id);
+  const canReadContracts = can(ctx, "contracts:read");
+  const canManageClients = can(ctx, "clients:manage");
   const [addresses, contractStats] = await Promise.all([
     listPrimaryAddressesByClientIds(clientIds),
-    listActiveContractStatsByClientIds(clientIds),
+    canReadContracts ? listActiveContractStatsByClientIds(clientIds) : Promise.resolve([]),
   ]);
 
   const addressByClientId = new Map(
@@ -58,9 +62,15 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
         title="Clientes"
         description="Gerencie os dados contratuais dos seus clientes para faturamento."
         actions={
-          <Button asChild>
-            <Link href={newClientHref}>Novo cliente</Link>
-          </Button>
+          canManageClients ? (
+            <Button asChild>
+              <Link href={newClientHref}>Novo cliente</Link>
+            </Button>
+          ) : (
+            <Button variant="outline" asChild>
+              <Link href="/crm">Ir para o CRM</Link>
+            </Button>
+          )
         }
       />
 

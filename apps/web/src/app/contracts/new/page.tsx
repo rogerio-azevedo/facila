@@ -18,6 +18,11 @@ type NewContractPageProps = {
 export default async function NewContractPage({ searchParams }: NewContractPageProps) {
   const params = await searchParams;
   const clientId = typeof params.clientId === "string" ? params.clientId : undefined;
+  const crmOpportunityId =
+    typeof params.crmOpportunityId === "string" ? params.crmOpportunityId : undefined;
+  const initialName = typeof params.name === "string" ? params.name.slice(0, 140) : undefined;
+  const initialAmount =
+    typeof params.amount === "string" && Number(params.amount) > 0 ? params.amount : undefined;
   const returnTo = sanitizeReturnTo(params.returnTo);
   const backHref = returnTo ?? "/contracts";
   const [clients, issuers, serviceProfiles, bankAccounts, incomeCategories, costCenters] =
@@ -46,6 +51,7 @@ export default async function NewContractPage({ searchParams }: NewContractPageP
         mode="create"
         backHref={backHref}
         returnTo={returnTo}
+        crmOpportunityId={crmOpportunityId}
         clients={clients}
         issuers={issuers}
         serviceProfiles={serviceProfiles}
@@ -54,6 +60,8 @@ export default async function NewContractPage({ searchParams }: NewContractPageP
         costCenters={costCenters}
         initial={{
           clientId: clientId ?? "",
+          ...(initialName ? { name: initialName } : {}),
+          ...(initialAmount ? { originalAmount: initialAmount, amount: initialAmount } : {}),
         }}
       />
     </div>

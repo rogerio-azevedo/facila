@@ -9,6 +9,7 @@ import {
   deleteContractAction,
   updateContractAction,
 } from "@/actions/contracts";
+import { linkErpDocumentToOpportunityAction } from "@/actions/crm-opportunity-links";
 import { ContractFileField } from "@/components/contracts/contract-file-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -63,6 +64,7 @@ type ContractFormProps = {
   initialUploadError?: string;
   backHref?: string;
   returnTo?: string;
+  crmOpportunityId?: string;
 };
 
 const RETENTION_OVERRIDE_OPTIONS: ReadonlyArray<{ value: TriStateOverride; label: string }> = [
@@ -117,6 +119,7 @@ export function ContractForm({
   initialUploadError,
   backHref = "/contracts",
   returnTo,
+  crmOpportunityId,
 }: ContractFormProps) {
   const router = useRouter();
   const [values, setValues] = useState<ContractFormValues>({
@@ -203,6 +206,18 @@ export function ContractForm({
         if (!result.success || !result.contractId) {
           setState(result);
           return;
+        }
+
+        if (crmOpportunityId) {
+          try {
+            await linkErpDocumentToOpportunityAction({
+              opportunityId: crmOpportunityId,
+              targetType: "contract",
+              targetId: result.contractId,
+            });
+          } catch {
+            // Vínculo CRM é best-effort; contrato já foi criado com segurança
+          }
         }
 
         const nextHref = appendReturnTo(`/contracts/${result.contractId}`, returnTo);

@@ -20,7 +20,7 @@ type SalesPageProps = {
 export default async function SalesPage({ searchParams }: SalesPageProps) {
   const ctx = await requireCompanyContext();
   if (!can(ctx, "sales-orders:read")) {
-    redirect("/field");
+    redirect(ctx.role === "sales" ? "/crm" : "/field");
   }
 
   const query = parseSalesOrderListQuery(await searchParams);
