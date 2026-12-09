@@ -3,7 +3,7 @@ import "server-only";
 import type { CompanyRole, MobileCompanyOption } from "@facila/shared";
 
 import { getCompanyById } from "@/server/dal/companies";
-import { getMembership, listMembershipsByUserId } from "@/server/dal/company-members";
+import { getMembership, listActiveMembershipsByUserId } from "@/server/dal/company-members";
 import { findActiveMobileSessionById } from "@/server/dal/mobile-sessions";
 import { verifyMobileAccessToken } from "@/server/mobile/jwt";
 
@@ -51,6 +51,10 @@ export async function authenticateMobileRequest(
     throw new MobileAuthError("Usuário não pertence mais a esta empresa.", 403);
   }
 
+  if (membership.status !== "active") {
+    throw new MobileAuthError("Seu acesso a esta empresa está suspenso.", 403);
+  }
+
   return {
     userId: payload.sub,
     companyId: payload.cid,
@@ -62,7 +66,7 @@ export async function authenticateMobileRequest(
 export async function loadUserMobileCompanies(
   userId: string,
 ): Promise<MobileCompanyOption[]> {
-  const memberships = await listMembershipsByUserId(userId);
+  const memberships = await listActiveMembershipsByUserId(userId);
   const companies = await Promise.all(
     memberships.map(async (m) => {
       const company = await getCompanyById(m.companyId);

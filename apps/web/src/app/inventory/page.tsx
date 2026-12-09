@@ -30,7 +30,7 @@ export default async function InventoryPage() {
     listProductOptions(),
     locationIds.length > 0 ? listStockBalances({ locationIds }) : Promise.resolve([]),
     can(ctx, "stock-movements:read") ? listStockMovements({ limit: 60 }) : Promise.resolve([]),
-    can(ctx, "company-members:read") ? listCompanyTechnicianOptions() : Promise.resolve([]),
+    can(ctx, "company-members:directory") ? listCompanyTechnicianOptions() : Promise.resolve([]),
   ]);
 
   return (

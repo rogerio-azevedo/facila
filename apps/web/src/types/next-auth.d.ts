@@ -7,6 +7,8 @@ declare module "next-auth" {
     activeCompanyId?: string | null;
     companyRole?: CompanyRole | null;
     isActingAs?: boolean;
+    tokenVersion?: number;
+    suspendedCompanyId?: string | null;
   }
 
   interface Session {
@@ -19,6 +21,8 @@ declare module "next-auth" {
       activeCompanyId: string | null;
       companyRole: CompanyRole | null;
       isActingAs: boolean;
+      suspendedCompanyId?: string | null;
+      accessInvalidated?: boolean;
     };
   }
 }
@@ -30,6 +34,9 @@ declare module "next-auth/jwt" {
     activeCompanyId?: string | null;
     companyRole?: CompanyRole | null;
     isActingAs?: boolean;
+    tokenVersion?: number;
+    suspendedCompanyId?: string | null;
+    accessInvalidated?: boolean;
   }
 }
 

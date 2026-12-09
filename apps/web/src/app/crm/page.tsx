@@ -11,7 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ensureCrmInitializedForCompany } from "@/server/crm/bootstrap";
 import { loadCrmMapData } from "@/server/crm/map-and-analytics";
 import { listClientOptions } from "@/server/dal/clients";
-import { listMembersWithUsers } from "@/server/dal/company-members";
+import { listCompanyDirectoryOptions } from "@/server/dal/company-members";
 import { listCrmAccountsByIds } from "@/server/dal/crm-accounts";
 import {
   listCrmActivities,
@@ -65,7 +65,7 @@ export default async function CrmPage({ searchParams }: CrmPageProps) {
   const [opportunities, pendingActs, members, existingClients, mapData] = await Promise.all([
     listCrmOpportunities({ limit: 300 }),
     listCrmActivities({ status: "pending", limit: 150 }),
-    listMembersWithUsers(ctx.companyId),
+    listCompanyDirectoryOptions(ctx.companyId, { includeSuspended: true }),
     listClientOptions(),
     loadCrmMapData(ctx),
   ]);
@@ -86,7 +86,10 @@ export default async function CrmPage({ searchParams }: CrmPageProps) {
 
   const accountById = new Map(accounts.map((a) => [a.id, a] as const));
   const memberNameById = new Map(
-    members.map((m) => [m.userId, m.userName || m.userEmail] as const),
+    members.map((m) => [
+      m.userId,
+      m.status === "suspended" ? `${m.name} (suspenso)` : m.name,
+    ] as const),
   );
   const oppById = new Map(opportunities.map((o) => [o.id, o] as const));
 
@@ -172,8 +175,8 @@ export default async function CrmPage({ searchParams }: CrmPageProps) {
   });
 
   const owners = members
-    .filter((m) => m.role !== "technician")
-    .map((m) => ({ userId: m.userId, name: m.userName || m.userEmail }));
+    .filter((m) => m.status === "active" && m.role !== "technician")
+    .map((m) => ({ userId: m.userId, name: m.name }));
 
   return (
     <CrmWorkspace

@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { getInvitationByToken } from "@/server/dal/company-invitations";
-import { getCompanyById } from "@/server/dal/companies";
-import { findUserByEmail } from "@/server/dal/users";
+
 import { InviteAcceptanceForm } from "@/components/auth/invite-acceptance-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { auth } from "@/server/auth";
+import { getCompanyById } from "@/server/dal/companies";
+import { getInvitationByRawToken } from "@/server/dal/company-invitations";
+import { findUserByEmail } from "@/server/dal/users";
 
 type InvitePageProps = {
   params: Promise<{
@@ -13,8 +15,8 @@ type InvitePageProps = {
 };
 
 export default async function InvitePage({ params }: InvitePageProps) {
-  const { token } = await params;
-  const invitation = await getInvitationByToken(token);
+  const [{ token }, session] = await Promise.all([params, auth()]);
+  const invitation = await getInvitationByRawToken(token);
 
   if (!invitation) {
     return (
@@ -58,7 +60,8 @@ export default async function InvitePage({ params }: InvitePageProps) {
         <CardHeader>
           <CardTitle className="text-destructive">Convite cancelado</CardTitle>
           <CardDescription>
-            Este convite foi cancelado pelo administrador da empresa. Solicite um novo link se necessário.
+            Este convite foi cancelado pelo administrador da empresa. Solicite um novo link se
+            necessário.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -76,7 +79,7 @@ export default async function InvitePage({ params }: InvitePageProps) {
         <CardHeader>
           <CardTitle className="text-destructive">Convite expirado</CardTitle>
           <CardDescription>
-            Este link de convite expirou (validade de 7 dias). Solicite um novo envio ao administrador.
+            Este link de convite expirou (validade de 7 dias). Solicite um reenvio ao administrador.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -88,17 +91,29 @@ export default async function InvitePage({ params }: InvitePageProps) {
     );
   }
 
-  const company = await getCompanyById(invitation.companyId);
-  const existingUser = await findUserByEmail(invitation.email);
+  const [company, existingUser] = await Promise.all([
+    getCompanyById(invitation.companyId),
+    findUserByEmail(invitation.email),
+  ]);
+
+  const signedInEmail = session?.user?.accessInvalidated ? null : (session?.user?.email ?? null);
+  const isSignedInAsInvitedUser = Boolean(
+    existingUser && session?.user?.id === existingUser.id && !session.user.accessInvalidated,
+  );
+  const isSignedInAsDifferentUser = Boolean(
+    signedInEmail && signedInEmail.toLowerCase() !== invitation.email.toLowerCase(),
+  );
 
   return (
     <InviteAcceptanceForm
-      token={invitation.token}
+      token={token}
       email={invitation.email}
       companyName={company?.name ?? "Facila ERP"}
       role={invitation.role}
       isExistingUser={Boolean(existingUser)}
+      hasPassword={Boolean(existingUser?.passwordHash)}
+      isSignedInAsInvitedUser={isSignedInAsInvitedUser}
+      signedInDifferentEmail={isSignedInAsDifferentUser ? signedInEmail : null}
     />
   );
 }
-

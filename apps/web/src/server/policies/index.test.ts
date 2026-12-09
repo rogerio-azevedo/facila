@@ -70,6 +70,7 @@ describe("policies RBAC matrix", () => {
   it("strictly blocks technician from all financial, fiscal, CRM, billing, and admin actions", () => {
     const blockedForTechnician: PolicyAction[] = [
       "companies:manage",
+      "company-members:directory",
       "company-members:read",
       "company-members:manage",
       "company-invitations:manage",
@@ -149,7 +150,7 @@ describe("policies RBAC matrix", () => {
       "clients:read",
       "products:read",
       "service-catalog:read",
-      "company-members:read",
+      "company-members:directory",
       "ai-voice:use",
     ];
 
@@ -162,6 +163,7 @@ describe("policies RBAC matrix", () => {
       "crm:settings:manage",
       "clients:manage",
       "companies:manage",
+      "company-members:read",
       "company-members:manage",
       "company-invitations:manage",
       "accounts-payable:read",

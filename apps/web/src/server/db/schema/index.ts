@@ -2,6 +2,8 @@ export * from "./auth";
 export * from "./companies";
 export * from "./company-members";
 export * from "./company-invitations";
+export * from "./company-access-events";
+export * from "./password-reset-tokens";
 export * from "./financial-categories";
 export * from "./cost-centers";
 export * from "./suppliers";

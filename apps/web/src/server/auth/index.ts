@@ -8,11 +8,11 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 
+import { loginSchema } from "@/schemas/auth";
+import { listActiveMembershipsByUserId } from "@/server/dal/company-members";
+import { resolveSessionCompanyContext } from "@/server/dal/session";
 import { db } from "@/server/db";
 import { accounts, users } from "@/server/db/schema";
-import { loginSchema } from "@/schemas/auth";
-import { listMembershipsByUserId } from "@/server/dal/company-members";
-import { resolveSessionCompanyContext } from "@/server/dal/session";
 
 import { authConfig } from "./auth.config";
 
@@ -64,6 +64,7 @@ export const {
           name: user.name,
           image: user.image,
           platformRole: user.platformRole,
+          tokenVersion: user.tokenVersion,
           ...companyContext,
         };
       },
@@ -76,17 +77,18 @@ export const {
         return false;
       }
 
+      const normalizedEmail = user.email.trim().toLowerCase();
       const superAdminEmail = process.env.SUPER_ADMIN_EMAIL?.toLowerCase();
-      if (superAdminEmail && user.email.toLowerCase() === superAdminEmail) {
+      if (superAdminEmail && normalizedEmail === superAdminEmail) {
         await db
           .update(users)
           .set({ platformRole: "super_admin" })
-          .where(eq(users.email, user.email));
+          .where(eq(users.email, normalizedEmail));
       }
 
       if (account?.provider === "google") {
         const existing = await db.query.users.findFirst({
-          where: eq(users.email, user.email),
+          where: eq(users.email, normalizedEmail),
         });
 
         if (!existing) {
@@ -94,10 +96,10 @@ export const {
         }
 
         if (existing.platformRole !== "super_admin") {
-          const memberships = await listMembershipsByUserId(existing.id);
+          const activeMemberships = await listActiveMembershipsByUserId(existing.id);
 
-          if (memberships.length === 0) {
-            return "/register?error=no-company";
+          if (activeMemberships.length === 0) {
+            return "/login?error=no-active-company";
           }
         }
       }
@@ -110,56 +112,101 @@ export const {
           where: eq(users.id, user.id),
         });
 
-        if (dbUser) {
-          const companyContext = await resolveSessionCompanyContext(dbUser, {
-            activeCompanyId: user.activeCompanyId,
-            isActingAs: user.isActingAs,
-          });
-
-          token.userId = dbUser.id;
-          token.platformRole = dbUser.platformRole;
-          token.activeCompanyId = companyContext.activeCompanyId;
-          token.companyRole = companyContext.companyRole;
-          token.isActingAs = companyContext.isActingAs;
+        if (!dbUser) {
+          token.accessInvalidated = true;
+          token.userId = undefined;
+          token.activeCompanyId = null;
+          token.companyRole = null;
+          token.isActingAs = false;
+          token.suspendedCompanyId = null;
+          return token;
         }
-      } else if (token.userId && trigger !== "update") {
-        const dbUser = await db.query.users.findFirst({
-          where: eq(users.id, token.userId as string),
+
+        const companyContext = await resolveSessionCompanyContext(dbUser, {
+          activeCompanyId: user.activeCompanyId,
+          isActingAs: user.isActingAs,
         });
 
-        if (dbUser) {
-          token.platformRole = dbUser.platformRole;
-          const companyContext = await resolveSessionCompanyContext(dbUser, {
-            activeCompanyId: token.activeCompanyId as string | null | undefined,
-            isActingAs: Boolean(token.isActingAs),
-          });
-          token.activeCompanyId = companyContext.activeCompanyId;
-          token.companyRole = companyContext.companyRole;
-          token.isActingAs = companyContext.isActingAs;
-        }
+        token.userId = dbUser.id;
+        token.name = dbUser.name;
+        token.email = dbUser.email;
+        token.platformRole = dbUser.platformRole;
+        token.tokenVersion = dbUser.tokenVersion;
+        token.activeCompanyId = companyContext.activeCompanyId;
+        token.companyRole = companyContext.companyRole;
+        token.isActingAs = companyContext.isActingAs;
+        token.suspendedCompanyId = companyContext.suspendedCompanyId;
+        token.accessInvalidated = false;
+        return token;
       }
+
+      if (!token.userId) {
+        return token;
+      }
+
+      const dbUser = await db.query.users.findFirst({
+        where: eq(users.id, token.userId as string),
+      });
+
+      if (
+        !dbUser ||
+        (typeof token.tokenVersion === "number" && token.tokenVersion !== dbUser.tokenVersion)
+      ) {
+        token.accessInvalidated = true;
+        token.userId = undefined;
+        token.activeCompanyId = null;
+        token.companyRole = null;
+        token.isActingAs = false;
+        token.suspendedCompanyId = null;
+        return token;
+      }
+
+      // Em trigger === "update", NUNCA confia em `companyRole` vindo do payload;
+      // aceita apenas intenção de empresa/act-as e rederiva tudo estritamente do PostgreSQL.
+      let requestedCompanyId = (token.activeCompanyId as string | null | undefined) ?? null;
+      let requestedActingAs = Boolean(token.isActingAs);
 
       if (trigger === "update" && session?.user) {
         if ("activeCompanyId" in session.user) {
-          token.activeCompanyId = session.user.activeCompanyId ?? null;
-        }
-        if ("companyRole" in session.user) {
-          token.companyRole = session.user.companyRole ?? null;
+          requestedCompanyId =
+            typeof session.user.activeCompanyId === "string"
+              ? session.user.activeCompanyId
+              : null;
         }
         if ("isActingAs" in session.user) {
-          token.isActingAs = session.user.isActingAs ?? false;
+          requestedActingAs =
+            dbUser.platformRole === "super_admin" && Boolean(session.user.isActingAs);
         }
       }
+
+      const companyContext = await resolveSessionCompanyContext(dbUser, {
+        activeCompanyId: requestedCompanyId,
+        isActingAs: dbUser.platformRole === "super_admin" ? requestedActingAs : false,
+      });
+
+      token.name = dbUser.name;
+      token.email = dbUser.email;
+      token.platformRole = dbUser.platformRole;
+      token.tokenVersion = dbUser.tokenVersion;
+      token.activeCompanyId = companyContext.activeCompanyId;
+      token.companyRole = companyContext.companyRole;
+      token.isActingAs = companyContext.isActingAs;
+      token.suspendedCompanyId = companyContext.suspendedCompanyId;
+      token.accessInvalidated = false;
 
       return token;
     },
     session({ session, token }) {
       if (session.user) {
-        session.user.id = token.userId as string;
+        session.user.id = (token.userId as string) ?? "";
+        session.user.name = (token.name as string | null | undefined) ?? session.user.name;
+        session.user.email = (token.email as string | null | undefined) ?? session.user.email;
         session.user.platformRole = (token.platformRole as "user" | "super_admin") ?? "user";
         session.user.activeCompanyId = (token.activeCompanyId as string | null) ?? null;
         session.user.companyRole = (token.companyRole as CompanyRole | null) ?? null;
         session.user.isActingAs = Boolean(token.isActingAs);
+        session.user.suspendedCompanyId = (token.suspendedCompanyId as string | null) ?? null;
+        session.user.accessInvalidated = Boolean(token.accessInvalidated);
       }
 
       return session;

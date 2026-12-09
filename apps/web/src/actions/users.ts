@@ -1,63 +1,91 @@
 "use server";
 
-import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 
-import { updateUserSchema } from "@/schemas/users";
-import { getMembership } from "@/server/dal/company-members";
-import { ForbiddenError, requireAuthContext } from "@/server/dal/context";
-import { getUserById, updateUser } from "@/server/dal/users";
+import { auth, signOut } from "@/server/auth";
+import { requireAuthContext } from "@/server/dal/context";
+import {
+  changeOwnPasswordService,
+  requestMemberPasswordResetService,
+  requestPasswordResetByEmailService,
+  resetPasswordWithTokenService,
+  updateOwnProfileService,
+} from "@/server/users/password-service";
 
 export type UserActionState = {
   success?: boolean;
   error?: string;
+  message?: string;
 };
 
-export async function updateUserAction(input: unknown): Promise<UserActionState> {
+/**
+ * Atualização do nome global — estritamente pelo próprio titular da conta.
+ */
+export async function updateOwnProfileAction(input: unknown): Promise<UserActionState> {
   const ctx = await requireAuthContext();
-
-  const parsed = updateUserSchema.safeParse(input);
-  if (!parsed.success) {
-    const errorMsg = parsed.error.issues[0]?.message ?? "Dados inválidos.";
-    return { error: errorMsg };
+  const res = await updateOwnProfileService(ctx, input);
+  if (!res.success) {
+    return { error: res.error };
   }
 
-  const targetUser = await getUserById(parsed.data.userId);
-  if (!targetUser) {
-    return { error: "Usuário não encontrado." };
-  }
-
-  // Verificação de permissões:
-  // 1. Super Admin pode alterar qualquer usuário
-  // 2. O próprio usuário pode alterar seus dados
-  // 3. Admin da empresa pode alterar membros da mesma empresa
-  const isSuperAdmin = ctx.role === "super_admin";
-  const isSelf = ctx.userId === targetUser.id;
-
-  if (!isSuperAdmin && !isSelf) {
-    if (ctx.kind === "company" && ctx.role === "admin") {
-      const membership = await getMembership(targetUser.id, ctx.companyId);
-      if (!membership) {
-        throw new ForbiddenError("Usuário não pertence a esta empresa.");
-      }
-    } else {
-      throw new ForbiddenError();
-    }
-  }
-
-  let passwordHash: string | undefined;
-  if (parsed.data.password && parsed.data.password.trim().length >= 6) {
-    passwordHash = await bcrypt.hash(parsed.data.password.trim(), 12);
-  }
-
-  await updateUser(targetUser.id, {
-    name: parsed.data.name,
-    passwordHash,
-  });
-
+  revalidatePath("/account");
   revalidatePath("/users");
-  revalidatePath("/platform/companies");
+  return { success: true, message: "Perfil atualizado com sucesso." };
+}
 
+/**
+ * Troca de senha da identidade global — estritamente pelo próprio titular.
+ * Incrementa `token_version`, revoga sessões mobile e encerra a sessão atual para reautenticação limpa.
+ */
+export async function changeOwnPasswordAction(input: unknown): Promise<UserActionState> {
+  const ctx = await requireAuthContext();
+  const res = await changeOwnPasswordService(ctx, input);
+  if (!res.success) {
+    return { error: res.error };
+  }
+
+  await signOut({ redirectTo: "/login?reason=password-changed" });
   return { success: true };
 }
 
+/**
+ * Fluxo público ("Esqueci minha senha"): envia link de recuperação para o e-mail verificado do titular.
+ */
+export async function requestPasswordResetAction(input: unknown): Promise<UserActionState> {
+  const res = await requestPasswordResetByEmailService(input);
+  if (!res.success) {
+    return { error: res.error };
+  }
+  return { success: true, message: res.message };
+}
+
+/**
+ * Disparo assistido pelo administrador (`company-members:manage`):
+ * envia o link de recuperação apenas ao e-mail verificado do titular, sem expor token nem alterar senha diretamente.
+ */
+export async function requestMemberPasswordResetAction(input: unknown): Promise<UserActionState> {
+  const [ctx, session] = await Promise.all([requireAuthContext(), auth()]);
+  const actorLabel = session?.user?.name ?? session?.user?.email ?? null;
+  const res = await requestMemberPasswordResetService(ctx, input, actorLabel);
+  if (!res.success) {
+    return { error: res.error };
+  }
+
+  revalidatePath("/users");
+  revalidatePath("/platform/companies");
+  return { success: true, message: res.message };
+}
+
+/**
+ * Redefinição pública pelo link de uso único enviado ao e-mail do titular.
+ */
+export async function resetPasswordWithTokenAction(input: unknown): Promise<UserActionState> {
+  const res = await resetPasswordWithTokenService(input);
+  if (!res.success) {
+    return { error: res.error };
+  }
+  return {
+    success: true,
+    message: "Senha redefinida com sucesso! Faça login com sua nova senha.",
+  };
+}

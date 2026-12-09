@@ -99,7 +99,7 @@ export default async function ServiceOrderDetailPage({
     listProductOptions(),
     listServiceCatalog({ q: "", status: "active" }),
     listStockLocations(),
-    can(ctx, "company-members:read") ? listCompanyTechnicianOptions() : Promise.resolve([]),
+    can(ctx, "company-members:directory") ? listCompanyTechnicianOptions() : Promise.resolve([]),
     can(ctx, "sales-orders:read")
       ? db
           .select()

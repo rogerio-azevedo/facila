@@ -21,6 +21,7 @@ export type PolicyAction =
   | "issuers:manage"
   | "issuers:read"
   | "issuers:credentials"
+  | "company-members:directory"
   | "company-members:read"
   | "company-members:manage"
   | "company-invitations:manage"
@@ -96,10 +97,15 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "platform:act-as":
       return ctx.kind === "platform" && ctx.role === "super_admin";
 
+    case "company-members:directory":
+      // Diretório leve (nome + papel de membros ativos) para seletores internos de CRM/OS
+      return isCompanyCommercial(ctx);
+
     case "company-members:read":
+      // Tela /users (leitura mínima para Membro legado; bloqueada para Vendedor e Técnico)
       return ctx.kind === "platform"
         ? ctx.role === "super_admin"
-        : ctx.role !== "technician";
+        : isCompanyBackoffice(ctx);
 
     case "company-members:manage":
     case "company-invitations:manage":

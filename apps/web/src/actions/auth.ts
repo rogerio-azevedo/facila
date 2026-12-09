@@ -15,6 +15,7 @@ import {
   getPostLoginRedirect,
   isSuperAdminEmail,
   registerSuperAdmin,
+  updateUserLastActiveCompanyInternal,
 } from "@/server/dal/users";
 import { db } from "@/server/db";
 import { seedChartOfAccountsForCompany } from "@/server/finance/seed-chart-of-accounts";
@@ -103,6 +104,7 @@ export async function registerAction(
           },
           tx,
         );
+        await updateUserLastActiveCompanyInternal(user.id, company.id, tx);
       });
     }
 
