@@ -20,7 +20,8 @@ export const productOriginLabels: Record<number, string> = {
 };
 
 const optionalNumeric = z
-  .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().min(0)])
+  .union([z.literal(""), z.null(), z.coerce.number().min(0)])
+  .optional()
   .transform((val) => (val === "" || val === null || val === undefined ? null : val));
 
 const optionalDigits = (len: number, label: string) =>
@@ -124,7 +125,8 @@ export const productSchema = z.object({
     .optional()
     .nullable(),
   defaultCategoryId: z
-    .union([z.literal(""), z.null(), z.undefined(), z.uuid()])
+    .union([z.literal(""), z.null(), z.uuid()])
+    .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   status: productStatusSchema.default("active"),
 });

@@ -8,15 +8,18 @@ import {
 import { z } from "zod";
 
 const optionalUuid = z
-  .union([z.literal(""), z.null(), z.undefined(), z.uuid()])
+  .union([z.literal(""), z.null(), z.uuid()])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 const optionalUserId = z
-  .union([z.literal(""), z.null(), z.undefined(), z.string().min(1)])
+  .union([z.literal(""), z.null(), z.string().min(1)])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 const optionalIsoDate = z
-  .union([z.literal(""), z.null(), z.undefined(), z.string().min(4)])
+  .union([z.literal(""), z.null(), z.string().min(4)])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 export const serviceOrderCreateSchema = z.object({
@@ -58,7 +61,8 @@ export const serviceOrderReportSchema = z.object({
   customerSummary: z.string().trim().max(4000).optional().nullable(),
   internalNotes: z.string().trim().max(4000).optional().nullable(),
   laborMinutes: z
-    .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().int().min(0).max(100000)])
+    .union([z.literal(""), z.null(), z.coerce.number().int().min(0).max(100000)])
+    .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   customerSignedByName: z.string().trim().max(140).optional().nullable(),
   customerSignatureDataUrl: z.string().max(500_000).optional().nullable(),

@@ -19,10 +19,12 @@ export const serviceCatalogSchema = z.object({
   estimatedCost: z.coerce.number().min(0, "Custo estimado inválido").default(0),
   estimatedDurationMinutes: z.coerce.number().int().min(5).max(14400).default(60),
   issuerServiceProfileId: z
-    .union([z.literal(""), z.null(), z.undefined(), z.uuid()])
+    .union([z.literal(""), z.null(), z.uuid()])
+    .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   defaultCategoryId: z
-    .union([z.literal(""), z.null(), z.undefined(), z.uuid()])
+    .union([z.literal(""), z.null(), z.uuid()])
+    .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   status: serviceCatalogStatusSchema.default("active"),
 });

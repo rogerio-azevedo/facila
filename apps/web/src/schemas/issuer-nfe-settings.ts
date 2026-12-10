@@ -10,7 +10,8 @@ export const issuerNfeSettingsSchema = z.object({
   nfeEnvironment: z.enum(["homologacao", "producao"]).default("homologacao"),
   defaultSeries: z.coerce.number().int().min(1).max(999).default(1),
   nextNumberOverride: z
-    .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().int().min(1).max(999_999_999)])
+    .union([z.literal(""), z.null(), z.coerce.number().int().min(1).max(999_999_999)])
+    .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   defaultNatOp: z.string().trim().min(2).max(60).default("Venda de mercadoria"),
   defaultCsosn: z.enum(nfeCsosnOptions).default("102"),

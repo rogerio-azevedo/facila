@@ -30,11 +30,13 @@ export const salesOrderStatusLabels: Record<SalesOrderStatus, string> = {
 };
 
 const optionalUuid = z
-  .union([z.literal(""), z.null(), z.undefined(), z.uuid()])
+  .union([z.literal(""), z.null(), z.uuid()])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 const optionalYmd = z
-  .union([z.literal(""), z.null(), z.undefined(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+  .union([z.literal(""), z.null(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 export const salesOrderPaymentMethodSchema = z.enum([
@@ -57,7 +59,8 @@ export const salesOrderSchema = z.object({
   carrierName: z.string().trim().max(120).optional().nullable(),
   carrierDocument: z.string().trim().max(20).optional().nullable(),
   volumesCount: z
-    .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().int().min(0)])
+    .union([z.literal(""), z.null(), z.coerce.number().int().min(0)])
+    .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   freightAmount: z.coerce.number().min(0).default(0),
   insuranceAmount: z.coerce.number().min(0).default(0),

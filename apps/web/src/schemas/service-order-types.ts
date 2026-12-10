@@ -14,7 +14,8 @@ export const serviceOrderTypeColorSchema = z.enum([
 ]);
 
 const optionalUuid = z
-  .union([z.literal(""), z.null(), z.undefined(), z.uuid()])
+  .union([z.literal(""), z.null(), z.uuid()])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 export const serviceOrderTypeSchema = z.object({

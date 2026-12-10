@@ -18,7 +18,8 @@ export const stockLocationSchema = z.object({
     .nullable(),
   type: stockLocationTypeSchema.default("warehouse"),
   technicianUserId: z
-    .union([z.literal(""), z.null(), z.undefined(), z.string().min(1)])
+    .union([z.literal(""), z.null(), z.string().min(1)])
+    .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   isDefault: z.boolean().default(false),
   active: z.boolean().default(true),

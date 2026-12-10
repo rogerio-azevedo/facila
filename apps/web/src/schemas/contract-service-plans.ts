@@ -1,11 +1,13 @@
 import { z } from "zod";
 
 const optionalUuid = z
-  .union([z.literal(""), z.null(), z.undefined(), z.uuid()])
+  .union([z.literal(""), z.null(), z.uuid()])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 const optionalTextId = z
-  .union([z.literal(""), z.null(), z.undefined(), z.string().trim().min(1)])
+  .union([z.literal(""), z.null(), z.string().trim().min(1)])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 export const preventiveFrequencySchema = z.enum([

@@ -32,7 +32,8 @@ export const stockMovementCreateSchema = z.object({
   quantity: z.coerce.number().positive("A quantidade deve ser maior que zero"),
   adjustmentDirection: z.enum(["in", "out"]).optional(),
   unitCost: z
-    .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().min(0)])
+    .union([z.literal(""), z.null(), z.coerce.number().min(0)])
+    .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   serialNumbers: serialNumbersSchema,
   notes: z.string().trim().max(1000).optional().nullable(),

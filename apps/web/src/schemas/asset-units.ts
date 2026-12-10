@@ -24,11 +24,13 @@ export const assetStatusLabels: Record<AssetStatus, string> = {
 };
 
 const optionalUuid = z
-  .union([z.literal(""), z.null(), z.undefined(), z.uuid()])
+  .union([z.literal(""), z.null(), z.uuid()])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 const optionalYmd = z
-  .union([z.literal(""), z.null(), z.undefined(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+  .union([z.literal(""), z.null(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+  .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v));
 
 export const assetUnitSchema = z.object({
