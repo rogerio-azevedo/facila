@@ -359,13 +359,33 @@ export function parseInutilizationResponse(
   };
 }
 
+export function wrapConsCadPayloadForAuthority(uf: string, consCadXml: string): string {
+  // SEFAZ-MT exige tag <nfeDadosMsg> interna extra envolvendo <ConsCad> em CadConsultaCadastro4
+  // (mesma peculiaridade tratada por ACBr e nfephp-org/sped-nfe).
+  if (uf.trim().toUpperCase() === "MT") {
+    return `<nfeDadosMsg>${consCadXml}</nfeDadosMsg>`;
+  }
+  return consCadXml;
+}
+
 export function parseCadastroResponse(
   responseXml: string,
   authority: SefazAuthority,
 ): SefazCadastroResult {
   const parsed = xmlParser.parse(responseXml);
   const infCons = findFirstObject(parsed, "infCons");
-  const infCad = findFirstObject(infCons, "infCad");
+  const rawInfCad = infCons?.infCad;
+  const infCadList: Record<string, unknown>[] = Array.isArray(rawInfCad)
+    ? rawInfCad.filter(
+        (item): item is Record<string, unknown> => Boolean(item && typeof item === "object"),
+      )
+    : rawInfCad && typeof rawInfCad === "object"
+      ? [rawInfCad as Record<string, unknown>]
+      : [];
+  const infCad =
+    infCadList.find((item) => asStr(item.cSit) === "1") ??
+    infCadList[0] ??
+    findFirstObject(infCons, "infCad");
   const cStat = asStr(infCons?.cStat);
   const xMotivo = asStr(infCons?.xMotivo) || "Sem retorno";
   const cSit = asStr(infCad?.cSit) || undefined;
@@ -559,14 +579,19 @@ export class SefazDirectGateway implements ProductInvoiceGateway {
       environment: "producao",
       service: "CadConsultaCadastro4",
     });
-    const payloadXml = buildConsCadXml({
+    const consCadXml = buildConsCadXml({
       uf: endpoint.uf,
       cnpj: params.cnpj,
     });
+    const payloadXml = wrapConsCadPayloadForAuthority(endpoint.uf, consCadXml);
     const { responseXml } = await sendSefazSoapRequest({
       url: endpoint.url,
       service: "CadConsultaCadastro4",
       payloadXml,
+      soapHeader: {
+        cUF: endpoint.cUF,
+        versaoDados: "2.00",
+      },
       certPem: params.cert.certPem,
       keyPem: params.cert.keyPem,
       timeoutMs: 20_000,
