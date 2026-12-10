@@ -10,6 +10,7 @@ import JSZip from "jszip";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUTPUT_PATH = path.resolve(__dirname, "../src/server/nfe/certs/icp-brasil-chain.pem");
+const OUTPUT_TS_PATH = path.resolve(__dirname, "../src/server/nfe/certs/icp-brasil-chain.ts");
 
 const ITI_URLS = [
   "https://acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/ACcompactado.zip",
@@ -65,10 +66,21 @@ async function main() {
     throw new Error("Nenhum certificado X.509 válido encontrado no pacote ITI.");
   }
 
+  const certs = [...pems.values()];
   await fs.mkdir(path.dirname(OUTPUT_PATH), { recursive: true });
-  const header = `# Cadeia oficial ICP-Brasil (ITI) — ${pems.size} certificados\n# Atualizado em ${new Date().toISOString()}\n`;
-  await fs.writeFile(OUTPUT_PATH, `${header}${[...pems.values()].join("\n")}\n`, "utf8");
-  console.log(`Gerado ${OUTPUT_PATH} com ${pems.size} certificados ICP-Brasil.`);
+  const header = `# Cadeia oficial ICP-Brasil (ITI) — ${certs.length} certificados\n# Atualizado em ${new Date().toISOString()}\n`;
+  await fs.writeFile(OUTPUT_PATH, `${header}${certs.join("\n")}\n`, "utf8");
+
+  const tsContent = [
+    'import "server-only";',
+    "",
+    `// Cadeia oficial ICP-Brasil (ITI) — ${certs.length} certificados embutidos para runtime serverless (Vercel/Lambda)`,
+    "// Gerado a partir de icp-brasil-chain.pem (atualizar via apps/web/scripts/update-icp-brasil-chain.mjs)",
+    `export const ICP_BRASIL_CA_CERTS: readonly string[] = ${JSON.stringify(certs, null, 2)};`,
+    "",
+  ].join("\n");
+  await fs.writeFile(OUTPUT_TS_PATH, tsContent, "utf8");
+  console.log(`Gerado ${OUTPUT_PATH} e ${OUTPUT_TS_PATH} com ${certs.length} certificados ICP-Brasil.`);
 }
 
 main().catch((err) => {
