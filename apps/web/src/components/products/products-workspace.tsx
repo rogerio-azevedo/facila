@@ -3,12 +3,14 @@
 import {
   AlertTriangleIcon,
   BarcodeIcon,
+  BoxesIcon,
   PackageIcon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
   Trash2Icon,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -76,6 +78,7 @@ type ProductFormValues = {
   tracksSerialNumber: boolean;
   warrantyMonths: string;
   minStockQty: string;
+  initialStockQty: string;
   ncm: string;
   cest: string;
   origin: string;
@@ -98,8 +101,9 @@ const EMPTY_FORM: ProductFormValues = {
   unitPrice: "0",
   costPrice: "0",
   tracksSerialNumber: false,
-  warrantyMonths: "12",
+  warrantyMonths: "0",
   minStockQty: "0",
+  initialStockQty: "",
   ncm: "",
   cest: "",
   origin: "0",
@@ -171,6 +175,7 @@ export function ProductsWorkspace({
       tracksSerialNumber: item.tracksSerialNumber,
       warrantyMonths: String(item.warrantyMonths),
       minStockQty: String(Number(item.minStockQty)),
+      initialStockQty: "",
       ncm: item.ncm ?? "",
       cest: item.cest ?? "",
       origin: String(item.origin),
@@ -195,6 +200,7 @@ export function ProductsWorkspace({
         costPrice: Number(values.costPrice || 0),
         warrantyMonths: Number(values.warrantyMonths || 0),
         minStockQty: Number(values.minStockQty || 0),
+        initialStockQty: editingId ? 0 : Number(values.initialStockQty || 0),
         origin: Number(values.origin || 0),
       };
 
@@ -233,13 +239,21 @@ export function ProductsWorkspace({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Produtos & Equipamentos"
-        description="Catálogo unificado com rastreio de número de série, garantia e perfil fiscal pronto para NF-e."
+        title="Produtos"
+        description="Cadastre os itens para venda com preço, estoque e perfil fiscal pronto para NF-e."
         actions={
-          <Button onClick={openCreate} className="gap-2">
-            <PlusIcon className="h-4 w-4" />
-            Novo produto
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" asChild className="gap-2">
+              <Link href="/inventory">
+                <BoxesIcon className="h-4 w-4" />
+                Ver estoque
+              </Link>
+            </Button>
+            <Button onClick={openCreate} className="gap-2">
+              <PlusIcon className="h-4 w-4" />
+              Novo produto
+            </Button>
+          </div>
         }
       />
 
@@ -359,7 +373,7 @@ export function ProductsWorkspace({
                 Nenhum produto cadastrado ainda
               </p>
               <p className="max-w-md text-xs text-muted-foreground">
-                Cadastre equipamentos, peças e insumos para controlar estoque, comodato, pedidos de venda e ordens de serviço.
+                Cadastre os produtos que você vende ou usa nos atendimentos para controlar o estoque, pedidos de venda e emitir NF-e.
               </p>
               <Button onClick={openCreate} size="sm" className="mt-2 gap-1.5">
                 <PlusIcon className="h-4 w-4" />
@@ -487,21 +501,21 @@ export function ProductsWorkspace({
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editingId ? "Editar produto" : "Novo produto / equipamento"}</DialogTitle>
+            <DialogTitle>{editingId ? "Editar produto" : "Novo produto"}</DialogTitle>
             <DialogDescription>
-              Cadastro comercial, controle de número de série/garantia e perfil fiscal compatível com NF-e (Modelo 55).
+              Dados comerciais, estoque e perfil fiscal compatível com NF-e (Modelo 55).
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <Label htmlFor="prodSku">SKU *</Label>
+                <Label htmlFor="prodSku">Código / SKU *</Label>
                 <Input
                   id="prodSku"
                   value={values.sku}
                   onChange={(e) => setValues((v) => ({ ...v, sku: e.target.value }))}
-                  placeholder="CAM-VIP-1230"
+                  placeholder="PROD-001"
                   required
                 />
               </div>
@@ -511,7 +525,7 @@ export function ProductsWorkspace({
                   id="prodName"
                   value={values.name}
                   onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))}
-                  placeholder="Câmera IP Intelbras VIP 1230 B G4"
+                  placeholder="Ex.: Shampoo Hidratante 300ml"
                   required
                 />
               </div>
@@ -524,16 +538,16 @@ export function ProductsWorkspace({
                   id="prodBrand"
                   value={values.brand}
                   onChange={(e) => setValues((v) => ({ ...v, brand: e.target.value }))}
-                  placeholder="Intelbras"
+                  placeholder="Opcional"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="prodModel">Modelo</Label>
+                <Label htmlFor="prodModel">Modelo / Linha</Label>
                 <Input
                   id="prodModel"
                   value={values.modelName}
                   onChange={(e) => setValues((v) => ({ ...v, modelName: e.target.value }))}
-                  placeholder="VIP 1230 B"
+                  placeholder="Opcional"
                 />
               </div>
               <div className="space-y-1.5">
@@ -558,7 +572,7 @@ export function ProductsWorkspace({
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className={`grid gap-4 ${editingId ? "sm:grid-cols-3" : "sm:grid-cols-4"}`}>
               <div className="space-y-1.5">
                 <Label htmlFor="prodPrice">Preço de venda (R$)</Label>
                 <Input
@@ -581,6 +595,22 @@ export function ProductsWorkspace({
                   onChange={(e) => setValues((v) => ({ ...v, costPrice: e.target.value }))}
                 />
               </div>
+              {!editingId ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="prodInitialStock">Estoque inicial</Label>
+                  <Input
+                    id="prodInitialStock"
+                    type="number"
+                    step="1"
+                    min={0}
+                    value={values.initialStockQty}
+                    onChange={(e) =>
+                      setValues((v) => ({ ...v, initialStockQty: e.target.value }))
+                    }
+                    placeholder="0"
+                  />
+                </div>
+              ) : null}
               <div className="space-y-1.5">
                 <Label htmlFor="prodMinStock">Estoque mínimo</Label>
                 <Input

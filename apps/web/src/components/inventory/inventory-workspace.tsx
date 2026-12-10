@@ -5,10 +5,12 @@ import {
   ArrowLeftRightIcon,
   ArrowUpDownIcon,
   BoxesIcon,
+  PackageIcon,
   PlusIcon,
   TruckIcon,
   WarehouseIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
@@ -101,7 +103,7 @@ export function InventoryWorkspace({
   const [locOpen, setLocOpen] = useState(false);
   const [locName, setLocName] = useState("");
   const [locCode, setLocCode] = useState("");
-  const [locType, setLocType] = useState<StockLocationType>("technician_van");
+  const [locType, setLocType] = useState<StockLocationType>("warehouse");
   const [locTechUserId, setLocTechUserId] = useState("");
   const [locError, setLocError] = useState<string | null>(null);
 
@@ -113,6 +115,20 @@ export function InventoryWorkspace({
     () => new Map(locations.map((l) => [l.id, l] as const)),
     [locations],
   );
+
+  const hasMultipleLocations = locations.length > 1;
+  const selectedMoveProduct = productById.get(moveProductId);
+  const selectedTransferProduct = productById.get(trProductId);
+
+  function openMovementModal(preset?: { productId?: string; locationId?: string }) {
+    setMoveError(null);
+    setMoveProductId(preset?.productId ?? (moveProductId || products[0]?.id || ""));
+    setMoveLocationId(
+      preset?.locationId ??
+        (selectedLocationId !== "all" ? selectedLocationId : locations[0]?.id ?? ""),
+    );
+    setMoveOpen(true);
+  }
 
   const filteredBalances = useMemo(() => {
     return balances
@@ -143,7 +159,7 @@ export function InventoryWorkspace({
       setMoveQty("1");
       setMoveSerials("");
       setMoveNotes("");
-      setFeedback({ kind: "success", text: "Movimentação registrada no ledger de estoque." });
+      setFeedback({ kind: "success", text: "Movimentação de estoque registrada com sucesso." });
       router.refresh();
     });
   }
@@ -195,7 +211,7 @@ export function InventoryWorkspace({
       setLocName("");
       setLocCode("");
       setLocTechUserId("");
-      setFeedback({ kind: "success", text: "Local / viatura criado com sucesso." });
+      setFeedback({ kind: "success", text: "Local de estoque criado com sucesso." });
       router.refresh();
     });
   }
@@ -203,18 +219,18 @@ export function InventoryWorkspace({
   return (
     <div className="space-y-6">
       <PageHeader
-        title={isTechnician ? "Minha Viatura" : "Estoque & Viaturas"}
+        title={isTechnician ? "Meu Estoque" : "Estoque"}
         description={
           isTechnician
-            ? "Peças e equipamentos disponíveis sob sua custódia para atendimento em campo."
-            : "Saldo por almoxarifado ou viatura técnica, transferências atômicas e ledger imutável."
+            ? "Produtos e peças disponíveis na sua viatura para atendimento."
+            : "Acompanhe o saldo dos seus produtos para venda, registre entradas e saídas ou transfira entre locais."
         }
         actions={
           canManage ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" onClick={() => setLocOpen(true)} className="gap-1.5">
                 <PlusIcon className="h-4 w-4" />
-                Novo local / viatura
+                Novo local
               </Button>
               {locations.length >= 2 && products.length > 0 ? (
                 <Button
@@ -228,11 +244,18 @@ export function InventoryWorkspace({
                 </Button>
               ) : null}
               {products.length > 0 ? (
-                <Button size="sm" onClick={() => setMoveOpen(true)} className="gap-1.5">
+                <Button size="sm" onClick={() => openMovementModal()} className="gap-1.5">
                   <ArrowUpDownIcon className="h-4 w-4" />
-                  Movimentar
+                  Movimentar estoque
                 </Button>
-              ) : null}
+              ) : (
+                <Button size="sm" asChild className="gap-1.5">
+                  <Link href="/products">
+                    <PackageIcon className="h-4 w-4" />
+                    Cadastrar produto
+                  </Link>
+                </Button>
+              )}
             </div>
           ) : null
         }
@@ -296,7 +319,7 @@ export function InventoryWorkspace({
                 </div>
                 <p className="mt-1.5 font-semibold text-foreground">{loc.name}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {locTotal.toLocaleString("pt-BR")} un. em saldo
+                  {locTotal.toLocaleString("pt-BR")} un. em estoque
                 </p>
               </button>
             );
@@ -307,36 +330,68 @@ export function InventoryWorkspace({
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">
-            Saldos atuais{" "}
+            Produtos em estoque
             {selectedLocationId !== "all"
-              ? `— ${locationById.get(selectedLocationId)?.name ?? ""}`
-              : "(todos os locais)"}
+              ? ` — ${locationById.get(selectedLocationId)?.name ?? ""}`
+              : hasMultipleLocations
+                ? " (todos os locais)"
+                : ""}
           </CardTitle>
           <CardDescription>
-            Saldos materializados atomicamente a partir das movimentações registradas no ledger.
+            Quantidade disponível para venda e atendimento.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {filteredBalances.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
               <BoxesIcon className="h-9 w-9 text-muted-foreground/50" />
-              <p className="text-sm font-medium text-foreground">
-                Nenhum saldo positivo neste local
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {canManage
-                  ? 'Clique em "Movimentar" para registrar uma entrada inicial de compra ou ajuste.'
-                  : "Quando o escritório transferir peças para sua viatura, elas aparecerão aqui."}
-              </p>
+              {products.length === 0 && canManage ? (
+                <>
+                  <p className="text-sm font-medium text-foreground">
+                    Nenhum produto cadastrado ainda
+                  </p>
+                  <p className="max-w-md text-xs text-muted-foreground">
+                    Cadastre os itens que você vende em Produtos (com preço, estoque inicial e NCM) para acompanhar o saldo aqui.
+                  </p>
+                  <Button size="sm" asChild className="mt-2 gap-1.5">
+                    <Link href="/products">
+                      <PackageIcon className="h-4 w-4" />
+                      Ir para Produtos
+                    </Link>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-foreground">
+                    Nenhum produto com estoque neste local
+                  </p>
+                  <p className="max-w-md text-xs text-muted-foreground">
+                    {canManage
+                      ? "Registre uma entrada de compra ou ajuste inicial para colocar unidades disponíveis."
+                      : "Quando o escritório transferir itens para o seu local, eles aparecerão aqui."}
+                  </p>
+                  {canManage && products.length > 0 ? (
+                    <Button
+                      size="sm"
+                      onClick={() => openMovementModal()}
+                      className="mt-2 gap-1.5"
+                    >
+                      <ArrowUpDownIcon className="h-4 w-4" />
+                      Registrar entrada de estoque
+                    </Button>
+                  ) : null}
+                </>
+              )}
             </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>SKU / Produto</TableHead>
-                  <TableHead>Local</TableHead>
-                  <TableHead className="text-right">Saldo Disponível</TableHead>
+                  <TableHead>Produto</TableHead>
+                  {hasMultipleLocations ? <TableHead>Local</TableHead> : null}
+                  <TableHead className="text-right">Em estoque</TableHead>
                   <TableHead className="text-right">Atualizado em</TableHead>
+                  {canManage ? <TableHead className="w-[120px] text-right">Ação</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -355,9 +410,11 @@ export function InventoryWorkspace({
                           </span>
                         </div>
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {loc?.name ?? "—"}
-                      </TableCell>
+                      {hasMultipleLocations ? (
+                        <TableCell className="text-sm text-muted-foreground">
+                          {loc?.name ?? "—"}
+                        </TableCell>
+                      ) : null}
                       <TableCell className="text-right font-semibold text-foreground">
                         {Number(bal.quantity).toLocaleString("pt-BR")} {prod?.unit ?? "UN"}
                       </TableCell>
@@ -367,6 +424,23 @@ export function InventoryWorkspace({
                           timeStyle: "short",
                         }).format(new Date(bal.updatedAt))}
                       </TableCell>
+                      {canManage ? (
+                        <TableCell className="text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={() =>
+                              openMovementModal({
+                                productId: bal.productId,
+                                locationId: bal.locationId,
+                              })
+                            }
+                          >
+                            Movimentar
+                          </Button>
+                        </TableCell>
+                      ) : null}
                     </TableRow>
                   );
                 })}
@@ -379,9 +453,9 @@ export function InventoryWorkspace({
       {canManage ? (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Ledger de Movimentações (últimas 60)</CardTitle>
+            <CardTitle className="text-base">Histórico de movimentações</CardTitle>
             <CardDescription>
-              Histórico imutável de entradas, saídas, transferências para viaturas e baixas de pedidos.
+              Últimas entradas de compra, saídas por venda, ajustes e transferências.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -394,11 +468,11 @@ export function InventoryWorkspace({
                 <TableHeader>
                   <TableRow>
                     <TableHead>Data</TableHead>
-                    <TableHead>Tipo</TableHead>
+                    <TableHead>Movimento</TableHead>
                     <TableHead>Produto</TableHead>
-                    <TableHead>Local</TableHead>
-                    <TableHead className="text-right">Delta</TableHead>
-                    <TableHead className="text-right">Saldo Pós</TableHead>
+                    {hasMultipleLocations ? <TableHead>Local</TableHead> : null}
+                    <TableHead className="text-right">Quantidade</TableHead>
+                    <TableHead className="text-right">Saldo após</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -426,9 +500,11 @@ export function InventoryWorkspace({
                             <p className="text-xs text-muted-foreground">{mov.notes}</p>
                           ) : null}
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {loc?.name ?? "—"}
-                        </TableCell>
+                        {hasMultipleLocations ? (
+                          <TableCell className="text-sm text-muted-foreground">
+                            {loc?.name ?? "—"}
+                          </TableCell>
+                        ) : null}
                         <TableCell
                           className={`text-right font-mono text-sm font-semibold ${
                             delta >= 0 ? "text-primary" : "text-destructive"
@@ -453,9 +529,9 @@ export function InventoryWorkspace({
       <Dialog open={moveOpen} onOpenChange={setMoveOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Registrar movimentação de estoque</DialogTitle>
+            <DialogTitle>Movimentar estoque</DialogTitle>
             <DialogDescription>
-              Toda movimentação grava uma entrada auditável no ledger e atualiza o saldo atomicamente.
+              Registre uma entrada de compra, devolução ou ajuste na quantidade em estoque.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleMovementSubmit} className="space-y-4">
@@ -540,15 +616,19 @@ export function InventoryWorkspace({
                 </div>
               ) : null}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="movSerials">Números de série (opcional, separados por vírgula)</Label>
-              <Input
-                id="movSerials"
-                value={moveSerials}
-                onChange={(e) => setMoveSerials(e.target.value)}
-                placeholder="SN001, SN002"
-              />
-            </div>
+            {selectedMoveProduct?.tracksSerialNumber ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="movSerials">
+                  Números de série (opcional, separados por vírgula)
+                </Label>
+                <Input
+                  id="movSerials"
+                  value={moveSerials}
+                  onChange={(e) => setMoveSerials(e.target.value)}
+                  placeholder="SN001, SN002"
+                />
+              </div>
+            ) : null}
             <div className="space-y-1.5">
               <Label htmlFor="movNotes">Observação</Label>
               <Input
@@ -575,9 +655,9 @@ export function InventoryWorkspace({
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Transferir estoque entre locais / viaturas</DialogTitle>
+            <DialogTitle>Transferir estoque entre locais</DialogTitle>
             <DialogDescription>
-              Debita a origem e credita o destino na mesma transação atômica.
+              Retira a quantidade da origem e adiciona no destino automaticamente.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleTransferSubmit} className="space-y-4">
@@ -628,7 +708,7 @@ export function InventoryWorkspace({
                 </Select>
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className={`grid gap-4 ${selectedTransferProduct?.tracksSerialNumber ? "sm:grid-cols-2" : ""}`}>
               <div className="space-y-1.5">
                 <Label htmlFor="trQty">Quantidade *</Label>
                 <Input
@@ -641,15 +721,17 @@ export function InventoryWorkspace({
                   required
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="trSerials">Seriais (opcional)</Label>
-                <Input
-                  id="trSerials"
-                  value={trSerials}
-                  onChange={(e) => setTrSerials(e.target.value)}
-                  placeholder="SN001, SN002"
-                />
-              </div>
+              {selectedTransferProduct?.tracksSerialNumber ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="trSerials">Seriais (opcional)</Label>
+                  <Input
+                    id="trSerials"
+                    value={trSerials}
+                    onChange={(e) => setTrSerials(e.target.value)}
+                    placeholder="SN001, SN002"
+                  />
+                </div>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="trNotes">Observação</Label>
@@ -657,7 +739,7 @@ export function InventoryWorkspace({
                 id="trNotes"
                 value={trNotes}
                 onChange={(e) => setTrNotes(e.target.value)}
-                placeholder="Ex.: Abastecimento matinal da viatura"
+                placeholder="Ex.: Reposição de loja ou viatura"
               />
             </div>
             {trError ? <p className="text-sm font-medium text-destructive">{trError}</p> : null}
@@ -673,13 +755,13 @@ export function InventoryWorkspace({
         </DialogContent>
       </Dialog>
 
-      {/* Dialog: Novo Local / Viatura */}
+      {/* Dialog: Novo Local */}
       <Dialog open={locOpen} onOpenChange={setLocOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Novo local de estoque / viatura</DialogTitle>
+            <DialogTitle>Novo local de estoque</DialogTitle>
             <DialogDescription>
-              Crie um almoxarifado secundário, estoque de garantia (RMA) ou viatura vinculada a um técnico.
+              Crie outro depósito, loja, estoque de garantia ou viatura de atendimento.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateLocation} className="space-y-4">
@@ -689,7 +771,7 @@ export function InventoryWorkspace({
                 id="locName"
                 value={locName}
                 onChange={(e) => setLocName(e.target.value)}
-                placeholder="Ex.: Viatura 01 — João Silva"
+                placeholder="Ex.: Estoque Loja 2 ou Viatura 01"
                 required
               />
             </div>
@@ -700,7 +782,7 @@ export function InventoryWorkspace({
                   id="locCode"
                   value={locCode}
                   onChange={(e) => setLocCode(e.target.value)}
-                  placeholder="VTR-01"
+                  placeholder="LOJA-02"
                 />
               </div>
               <div className="space-y-1.5">
@@ -713,8 +795,8 @@ export function InventoryWorkspace({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="technician_van">Viatura / Técnico</SelectItem>
                     <SelectItem value="warehouse">Almoxarifado / Estoque</SelectItem>
+                    <SelectItem value="technician_van">Viatura / Técnico</SelectItem>
                     <SelectItem value="rma">RMA / Garantia</SelectItem>
                   </SelectContent>
                 </Select>
