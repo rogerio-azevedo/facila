@@ -9,6 +9,7 @@ import {
   parseInutilizationResponse,
   parseProtocolConsultResponse,
   parseStatusServiceResponse,
+  wrapConsCadPayloadForAuthority,
 } from "./sefaz-gateway";
 
 describe("SEFAZ Direct Gateway parsers", () => {
@@ -53,5 +54,19 @@ describe("SEFAZ Direct Gateway parsers", () => {
     const cadRes = parseCadastroResponse(cadXml, "SVRS");
     expect(cadRes.ok).toBe(true);
     expect(cadRes.ie).toBe("082345678");
+  });
+
+  it("wraps ConsCad with inner nfeDadosMsg for SEFAZ-MT and prefers active IE when multiple infCad exist", () => {
+    const consCad = `<ConsCad xmlns="http://www.portalfiscal.inf.br/nfe" versao="2.00"><infCons><xServ>CONS-CAD</xServ><UF>MT</UF><CNPJ>20698749000161</CNPJ></infCons></ConsCad>`;
+    expect(wrapConsCadPayloadForAuthority("MT", consCad)).toBe(
+      `<nfeDadosMsg>${consCad}</nfeDadosMsg>`,
+    );
+    expect(wrapConsCadPayloadForAuthority("SP", consCad)).toBe(consCad);
+
+    const multiIeXml = `<retConsCad><infCons><cStat>112</cStat><xMotivo>Consulta cadastro com mais de uma ocorrencia</xMotivo><infCad><IE>130000001</IE><cSit>0</cSit><xNome>EMPRESA ANTIGA</xNome></infCad><infCad><IE>130000002</IE><cSit>1</cSit><xNome>EMPRESA ATIVA</xNome></infCad></infCons></retConsCad>`;
+    const multiRes = parseCadastroResponse(multiIeXml, "MT");
+    expect(multiRes.ok).toBe(true);
+    expect(multiRes.ie).toBe("130000002");
+    expect(multiRes.cSit).toBe("1");
   });
 });

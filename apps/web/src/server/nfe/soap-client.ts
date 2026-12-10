@@ -103,15 +103,28 @@ function getOrCreateMtlsAgent(certPem: string, keyPem: string): Agent {
   return agent;
 }
 
-export function buildSoap12Envelope(service: SefazServiceName, payloadXml: string): string {
+export type SoapHeaderMeta = {
+  cUF: string;
+  versaoDados: string;
+};
+
+export function buildSoap12Envelope(
+  service: SefazServiceName,
+  payloadXml: string,
+  soapHeader?: SoapHeaderMeta,
+): string {
   const { wsdlNamespace } = SEFAZ_SOAP_META[service];
   const cleanPayload = payloadXml.replace(/^\s*<\?xml[^?]*\?>\s*/i, "").trim();
+  const headerXml = soapHeader
+    ? `<soap12:Header><nfeCabecMsg xmlns="${wsdlNamespace}"><cUF>${soapHeader.cUF}</cUF><versaoDados>${soapHeader.versaoDados}</versaoDados></nfeCabecMsg></soap12:Header>`
+    : "";
 
   return (
     `<?xml version="1.0" encoding="utf-8"?>` +
     `<soap12:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ` +
     `xmlns:xsd="http://www.w3.org/2001/XMLSchema" ` +
     `xmlns:soap12="http://www.w3.org/2003/05/soap-envelope">` +
+    headerXml +
     `<soap12:Body>` +
     `<nfeDadosMsg xmlns="${wsdlNamespace}">${cleanPayload}</nfeDadosMsg>` +
     `</soap12:Body>` +
@@ -123,13 +136,14 @@ export async function sendSefazSoapRequest(params: {
   url: string;
   service: SefazServiceName;
   payloadXml: string;
+  soapHeader?: SoapHeaderMeta;
   certPem: string;
   keyPem: string;
   timeoutMs?: number;
 }): Promise<{ statusCode: number; responseXml: string }> {
   const timeoutMs = params.timeoutMs ?? 25_000;
   const { soapAction } = SEFAZ_SOAP_META[params.service];
-  const envelope = buildSoap12Envelope(params.service, params.payloadXml);
+  const envelope = buildSoap12Envelope(params.service, params.payloadXml, params.soapHeader);
   const dispatcher = getOrCreateMtlsAgent(params.certPem, params.keyPem);
 
   const controller = new AbortController();
