@@ -1,16 +1,10 @@
-import { redirect } from "next/navigation";
-
 import { ServiceOrdersSettingsWorkspace } from "@/components/service-orders/service-orders-settings-workspace";
 import { listChecklistTemplates } from "@/server/dal/checklist-templates";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listServiceOrderTypes } from "@/server/dal/service-order-types";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function ServiceOrdersSettingsPage() {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "service-orders:manage")) {
-    redirect("/field");
-  }
+  await requireCompanyPagePermission("service-orders:manage");
 
   const [types, checklists] = await Promise.all([
     listServiceOrderTypes(),

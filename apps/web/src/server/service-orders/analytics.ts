@@ -5,7 +5,7 @@ import {
   type ServiceOrdersAnalyticsSummary,
 } from "@/lib/service-orders-analytics";
 import { listClientOptions } from "@/server/dal/clients";
-import { listMembersWithUsers } from "@/server/dal/company-members";
+import { listMembersWithCompensationInternal } from "@/server/dal/company-members";
 import { requireCompanyContext } from "@/server/dal/context";
 import { listActiveContractsForBilling } from "@/server/dal/contracts";
 import { listCompanyServiceOrderItemsByOrderIds } from "@/server/dal/service-order-items";
@@ -23,7 +23,7 @@ export async function loadCompanyServiceOrdersAnalytics(
     listCompanyServiceOrderItemsByOrderIds(),
     listActiveContractsForBilling(),
     listClientOptions(),
-    listMembersWithUsers(ctx.companyId),
+    listMembersWithCompensationInternal(ctx.companyId),
   ]);
 
   const orderIdSet = new Set(orders.map((o) => o.id));

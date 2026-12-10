@@ -15,6 +15,7 @@ import {
   listSupplierIdsByNameSearch,
   listSupplierOptions,
 } from "@/server/dal/suppliers";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type AccountsPayablePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -23,6 +24,7 @@ type AccountsPayablePageProps = {
 export default async function AccountsPayablePage({
   searchParams,
 }: AccountsPayablePageProps) {
+  await requireCompanyPagePermission("accounts-payable:read");
   const params = await searchParams;
   const query = parseAccountPayableListQuery(params);
 

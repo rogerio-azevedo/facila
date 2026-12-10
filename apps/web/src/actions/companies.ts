@@ -1,6 +1,5 @@
 "use server";
 
-import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -15,7 +14,8 @@ import {
   type PlatformCompanyActionState,
 } from "@/schemas/companies";
 import { userSchema } from "@/schemas/users";
-import { updateSession } from "@/server/auth";
+import { auth, updateSession } from "@/server/auth";
+import { generateOpaqueToken, hashOpaqueToken } from "@/server/auth/tokens";
 import {
   countAccountsPayableForCompanyInternal,
   deleteAllAccountsPayableForCompanyInternal,
@@ -38,14 +38,16 @@ import {
   updateActiveCompanyProfile,
   updateCompanyByPlatform,
 } from "@/server/dal/companies";
+import { recordCompanyAccessEventInternal } from "@/server/dal/company-access-events";
 import { deleteCompanyFinanceSettingsForCompanyInternal } from "@/server/dal/company-finance-settings";
 import {
   countPendingInvitationsForCompanyInternal,
-  createInvitation,
+  createInvitationInternal,
 } from "@/server/dal/company-invitations";
 import {
   addMember,
   countMembersForCompanyInternal,
+  getActiveMembership,
   getMembership,
 } from "@/server/dal/company-members";
 import {
@@ -69,8 +71,15 @@ import {
   countSuppliersForCompanyInternal,
   deleteAllSuppliersForCompanyInternal,
 } from "@/server/dal/suppliers";
-import { createUser, findUserByEmail, isSuperAdminEmail } from "@/server/dal/users";
+import {
+  createUser,
+  findUserByEmail,
+  getHomePathForCompanyRole,
+  isSuperAdminEmail,
+  updateUserLastActiveCompanyInternal,
+} from "@/server/dal/users";
 import { db } from "@/server/db";
+import { trySendCompanyInvitationEmail } from "@/server/email/access-emails";
 import { seedChartOfAccountsForCompany } from "@/server/finance/seed-chart-of-accounts";
 import { can } from "@/server/policies";
 import { deleteCompanyR2Objects } from "@/server/storage/r2-client";
@@ -192,27 +201,53 @@ export async function createCompanyAction(input: unknown): Promise<PlatformCompa
       };
     }
 
+    const rawToken = generateOpaqueToken(32);
+    const tokenHash = hashOpaqueToken(rawToken);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    let createdCompanyName = companyParsed.data.name;
+
     await db.transaction(async (tx) => {
       const company = await createCompany(companyParsed.data, tx);
       companyId = company.id;
+      createdCompanyName = company.name;
       await seedChartOfAccountsForCompany(company.id, tx);
-      const token = crypto.randomBytes(24).toString("hex");
-      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-      const invitation = await createInvitation(
+      const invitation = await createInvitationInternal(
         {
           companyId: company.id,
           email: emailParsed.data.toLowerCase(),
           role: "admin",
-          token,
+          tokenHash,
           invitedByUserId: ctx.userId,
           expiresAt,
         },
         tx,
       );
 
-      inviteUrl = `/invite/${invitation.token}`;
+      await recordCompanyAccessEventInternal(
+        {
+          companyId: company.id,
+          actorUserId: ctx.userId,
+          targetInvitationId: invitation.id,
+          targetEmail: invitation.email,
+          eventType: "invitation_created",
+          afterSnapshot: { role: "admin", expiresAt: expiresAt.toISOString() },
+        },
+        tx,
+      );
+
+      inviteUrl = `/invite/${rawToken}`;
     });
+
+    if (inviteUrl) {
+      await trySendCompanyInvitationEmail({
+        toEmail: emailParsed.data.toLowerCase(),
+        companyName: createdCompanyName,
+        role: "admin",
+        invitePath: inviteUrl,
+        expiresAt,
+      });
+    }
   }
 
   revalidatePath("/platform/companies");
@@ -455,27 +490,35 @@ export async function stopActAsCompanyAction() {
 }
 
 export async function switchCompanyAction(companyId: string) {
-  const session = await requireAuthContext();
+  const session = await auth();
+  if (!session?.user?.id || session.user.accessInvalidated) {
+    redirect("/login");
+  }
 
-  if (session.kind === "platform") {
+  if (session.user.platformRole === "super_admin") {
     return actAsCompanyAction({ companyId });
   }
 
-  const membership = await getMembership(session.userId, companyId);
+  const membership = await getActiveMembership(session.user.id, companyId);
   if (!membership) {
-    throw new ForbiddenError();
+    throw new ForbiddenError("Você não possui acesso ativo a esta empresa.");
   }
+
+  await updateUserLastActiveCompanyInternal(session.user.id, companyId);
 
   await updateSession({
     user: {
       activeCompanyId: companyId,
-      companyRole: membership.role,
       isActingAs: false,
     },
   });
 
+  const landingPath = getHomePathForCompanyRole(membership.role);
   revalidatePath("/dashboard");
-  redirect("/dashboard");
+  revalidatePath("/crm");
+  revalidatePath("/field");
+  revalidatePath("/select-company");
+  redirect(landingPath);
 }
 
 export async function updateCompanyProfileAction(

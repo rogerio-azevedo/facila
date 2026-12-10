@@ -1,13 +1,13 @@
 import { FinanceSettingsWorkspace } from "@/components/finance/finance-settings-workspace";
 import { getCompanyById } from "@/server/dal/companies";
 import { getCompanyFinanceSettings } from "@/server/dal/company-finance-settings";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listCostCenters } from "@/server/dal/cost-centers";
 import { listFinancialCategories } from "@/server/dal/financial-categories";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function FinanceSettingsPage() {
-  const ctx = await requireCompanyContext();
+  const ctx = await requireCompanyPagePermission("company-finance-settings:read");
 
   const [company, categories, costCenters, settings] = await Promise.all([
     getCompanyById(ctx.companyId),

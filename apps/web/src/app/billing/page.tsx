@@ -9,12 +9,14 @@ import { Button } from "@/components/ui/button";
 import { formatCompetenceMonth } from "@/lib/billing";
 import { getBatchBillingPreview } from "@/modules/billing/preview";
 import { listBillingRuns } from "@/server/dal/billing-runs";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type BillingPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function BillingPage({ searchParams }: BillingPageProps) {
+  await requireCompanyPagePermission("billing-runs:read");
   const params = await searchParams;
   const competenceMonth =
     typeof params.competenceMonth === "string" && /^\d{4}-\d{2}$/.test(params.competenceMonth)

@@ -1,3 +1,4 @@
+import type { CompanyRole } from "@facila/shared";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const MOBILE_ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 min
@@ -7,7 +8,7 @@ export type MobileAccessTokenPayload = {
   sub: string;
   cid: string;
   sid: string;
-  role: "admin" | "member" | "technician";
+  role: CompanyRole;
   iat: number;
   exp: number;
 };
@@ -90,6 +91,7 @@ export function verifyMobileAccessToken(
       typeof parsed.sid !== "string" ||
       (parsed.role !== "admin" &&
         parsed.role !== "member" &&
+        parsed.role !== "sales" &&
         parsed.role !== "technician") ||
       typeof parsed.exp !== "number" ||
       typeof parsed.iat !== "number"

@@ -37,7 +37,7 @@ Ao criar, alterar ou revisar páginas, componentes, Server Actions ou data fetch
 - **Plataforma Facila** + `super_admin` (você)
 - **`companies`** = empresas que contratam o ERP (tenant)
 - **`clients`** = clientes finais da company (CRM — contratos, NF)
-- Papéis por company: `admin` | `member` | `technician` (técnico de campo isolado do financeiro/fiscal)
+- Papéis por company: `admin` | `member` | `sales` (vendedor isolado do financeiro/fiscal sensível) | `technician` (técnico de campo isolado do financeiro/fiscal)
 - `activeCompanyId` vem **só da sessão JWT**, nunca do cliente (FormData, query, etc.)
 
 ## Rotas (`src/app`)
@@ -119,7 +119,10 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 |----------|---------|-----|-----|---------|
 | `user` / `account` | `db/schema/auth.ts` | `schemas/users.ts` | `dal/users.ts` | `actions/auth.ts` |
 | `companies` | `db/schema/companies.ts` | `schemas/companies.ts` | `dal/companies.ts` | `actions/companies.ts` |
-| `company_members` | `db/schema/company-members.ts` | `schemas/company-members.ts` | `dal/company-members.ts` | (orquestrado por auth/companies) |
+| `company_members` | `db/schema/company-members.ts` | `schemas/company-members.ts` | `dal/company-members.ts` | `actions/company-members.ts` |
+| `company_invitations` | `db/schema/company-invitations.ts` | `schemas/company-invitations.ts` | `dal/company-invitations.ts` | `actions/company-invitations.ts` |
+| `company_access_events` | `db/schema/company-access-events.ts` | `schemas/company-access-events.ts` | `dal/company-access-events.ts` | (gravado via `server/users/*`) |
+| `password_reset_tokens` | `db/schema/password-reset-tokens.ts` | `schemas/password-reset-tokens.ts` | `dal/password-reset-tokens.ts` | `actions/users.ts` |
 | `clients` | `db/schema/clients.ts` | `schemas/clients.ts` | `dal/clients.ts` | `actions/clients.ts` |
 | `addresses` | `db/schema/addresses.ts` | `schemas/addresses.ts` | `dal/addresses.ts` | `actions/addresses.ts` |
 | `contracts` | `db/schema/contracts.ts` | `schemas/contracts.ts` | `dal/contracts.ts` | `actions/contracts.ts` |
@@ -164,6 +167,19 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `product_invoice_items` | `db/schema/product-invoice-items.ts` | `schemas/product-invoice-items.ts` | `dal/product-invoice-items.ts` | `actions/product-invoice-items.ts` |
 | `product_invoice_events` | `db/schema/product-invoice-events.ts` | `schemas/product-invoice-events.ts` | `dal/product-invoice-events.ts` | `actions/product-invoice-events.ts` |
 | `product_invoice_inutilizations` | `db/schema/product-invoice-inutilizations.ts` | `schemas/product-invoice-inutilizations.ts` | `dal/product-invoice-inutilizations.ts` | `actions/product-invoice-inutilizations.ts` |
+| `company_crm_settings` | `db/schema/company-crm-settings.ts` | `schemas/company-crm-settings.ts` | `dal/company-crm-settings.ts` | `actions/company-crm-settings.ts` |
+| `crm_pipelines` | `db/schema/crm-pipelines.ts` | `schemas/crm-pipelines.ts` | `dal/crm-pipelines.ts` | `actions/crm-pipelines.ts` |
+| `crm_pipeline_stages` | `db/schema/crm-pipeline-stages.ts` | `schemas/crm-pipeline-stages.ts` | `dal/crm-pipeline-stages.ts` | `actions/crm-pipeline-stages.ts` |
+| `crm_loss_reasons` | `db/schema/crm-loss-reasons.ts` | `schemas/crm-loss-reasons.ts` | `dal/crm-loss-reasons.ts` | `actions/crm-loss-reasons.ts` |
+| `crm_accounts` | `db/schema/crm-accounts.ts` | `schemas/crm-accounts.ts` | `dal/crm-accounts.ts` | `actions/crm-accounts.ts` |
+| `crm_contacts` | `db/schema/crm-contacts.ts` | `schemas/crm-contacts.ts` | `dal/crm-contacts.ts` | `actions/crm-contacts.ts` |
+| `crm_locations` | `db/schema/crm-locations.ts` | `schemas/crm-locations.ts` | `dal/crm-locations.ts` | `actions/crm-locations.ts` |
+| `crm_opportunities` | `db/schema/crm-opportunities.ts` | `schemas/crm-opportunities.ts` | `dal/crm-opportunities.ts` | `actions/crm-opportunities.ts` |
+| `crm_activities` | `db/schema/crm-activities.ts` | `schemas/crm-activities.ts` | `dal/crm-activities.ts` | `actions/crm-activities.ts` |
+| `crm_events` | `db/schema/crm-events.ts` | `schemas/crm-events.ts` | `dal/crm-events.ts` | `actions/crm-events.ts` |
+| `crm_proposals` | `db/schema/crm-proposals.ts` | `schemas/crm-proposals.ts` | `dal/crm-proposals.ts` | `actions/crm-proposals.ts` |
+| `crm_proposal_items` | `db/schema/crm-proposal-items.ts` | `schemas/crm-proposal-items.ts` | `dal/crm-proposal-items.ts` | `actions/crm-proposal-items.ts` |
+| `crm_opportunity_links` | `db/schema/crm-opportunity-links.ts` | `schemas/crm-opportunity-links.ts` | `dal/crm-opportunity-links.ts` | `actions/crm-opportunity-links.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`
 

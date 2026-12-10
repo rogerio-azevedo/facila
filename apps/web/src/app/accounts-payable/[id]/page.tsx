@@ -28,6 +28,7 @@ import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listCostCenterOptions } from "@/server/dal/cost-centers";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listSupplierOptions } from "@/server/dal/suppliers";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type AccountPayableDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -38,6 +39,7 @@ export default async function AccountPayableDetailPage({
   params,
   searchParams,
 }: AccountPayableDetailPageProps) {
+  await requireCompanyPagePermission("accounts-payable:read");
   const { id } = await params;
   const query = await searchParams;
   const uploadError =

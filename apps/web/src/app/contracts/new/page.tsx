@@ -10,14 +10,21 @@ import { listCostCenterOptions } from "@/server/dal/cost-centers";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listCompanyIssuerServiceProfileOptions } from "@/server/dal/issuer-service-profiles";
 import { listIssuerOptions } from "@/server/dal/issuers";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type NewContractPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function NewContractPage({ searchParams }: NewContractPageProps) {
+  await requireCompanyPagePermission("contracts:manage");
   const params = await searchParams;
   const clientId = typeof params.clientId === "string" ? params.clientId : undefined;
+  const crmOpportunityId =
+    typeof params.crmOpportunityId === "string" ? params.crmOpportunityId : undefined;
+  const initialName = typeof params.name === "string" ? params.name.slice(0, 140) : undefined;
+  const initialAmount =
+    typeof params.amount === "string" && Number(params.amount) > 0 ? params.amount : undefined;
   const returnTo = sanitizeReturnTo(params.returnTo);
   const backHref = returnTo ?? "/contracts";
   const [clients, issuers, serviceProfiles, bankAccounts, incomeCategories, costCenters] =
@@ -46,6 +53,7 @@ export default async function NewContractPage({ searchParams }: NewContractPageP
         mode="create"
         backHref={backHref}
         returnTo={returnTo}
+        crmOpportunityId={crmOpportunityId}
         clients={clients}
         issuers={issuers}
         serviceProfiles={serviceProfiles}
@@ -54,6 +62,8 @@ export default async function NewContractPage({ searchParams }: NewContractPageP
         costCenters={costCenters}
         initial={{
           clientId: clientId ?? "",
+          ...(initialName ? { name: initialName } : {}),
+          ...(initialAmount ? { originalAmount: initialAmount, amount: initialAmount } : {}),
         }}
       />
     </div>

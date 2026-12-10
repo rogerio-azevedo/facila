@@ -6,6 +6,7 @@ import { listCostCenterOptions } from "@/server/dal/cost-centers";
 import { getAccountantPackPreview } from "@/server/reports/accountant-pack";
 import { getCashFlowReport } from "@/server/reports/cash-flow";
 import { getDreReport } from "@/server/reports/dre";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ReportsPageProps = {
   searchParams: Promise<{
@@ -24,6 +25,7 @@ function parseTab(raw?: string): ReportsTab {
 }
 
 export default async function ReportsPage({ searchParams }: ReportsPageProps) {
+  await requireCompanyPagePermission("reports:read");
   const query = await searchParams;
   const activeTab = parseTab(query.tab);
 

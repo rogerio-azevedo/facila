@@ -21,6 +21,7 @@ export type PolicyAction =
   | "issuers:manage"
   | "issuers:read"
   | "issuers:credentials"
+  | "company-members:directory"
   | "company-members:read"
   | "company-members:manage"
   | "company-invitations:manage"
@@ -65,13 +66,28 @@ export type PolicyAction =
   | "ai-voice:use"
   // Fase 5 — NF-e (Modelo 55 / Produtos)
   | "product-invoices:read"
-  | "product-invoices:manage";
+  | "product-invoices:manage"
+  // Fase 6 — CRM & Esteira Comercial (Lead até Faturamento)
+  | "crm:read"
+  | "crm:manage-own"
+  | "crm:manage-team"
+  | "crm:win-opportunity"
+  | "crm:proposals:manage"
+  | "crm:handoff:service-order"
+  | "crm:handoff:sales-order"
+  | "crm:analytics:read"
+  | "crm:settings:manage"
+  | "crm:refer-lead";
 
 export function isCompanyAdmin(ctx: CompanyContext) {
   return ctx.role === "admin" || ctx.role === "super_admin";
 }
 
 export function isCompanyBackoffice(ctx: AppContext): ctx is CompanyContext {
+  return ctx.kind === "company" && ctx.role !== "technician" && ctx.role !== "sales";
+}
+
+export function isCompanyCommercial(ctx: AppContext): ctx is CompanyContext {
   return ctx.kind === "company" && ctx.role !== "technician";
 }
 
@@ -81,10 +97,15 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "platform:act-as":
       return ctx.kind === "platform" && ctx.role === "super_admin";
 
+    case "company-members:directory":
+      // Diretório leve (nome + papel de membros ativos) para seletores internos de CRM/OS
+      return isCompanyCommercial(ctx);
+
     case "company-members:read":
+      // Tela /users (leitura mínima para Membro legado; bloqueada para Vendedor e Técnico)
       return ctx.kind === "platform"
         ? ctx.role === "super_admin"
-        : ctx.role !== "technician";
+        : isCompanyBackoffice(ctx);
 
     case "company-members:manage":
     case "company-invitations:manage":
@@ -97,24 +118,40 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "finance:credentials":
     case "issuers:credentials":
     case "ai-settings:manage":
+    case "crm:settings:manage":
       if (ctx.kind === "platform") {
         return false;
       }
       return ctx.role === "admin" || ctx.role === "super_admin";
 
-    // Operações de campo acessíveis ao técnico (com escopo restrito na DAL)
+    // Operações acessíveis a todos os papéis da empresa (incluindo técnico de campo e vendedor)
     case "products:read":
     case "service-catalog:read":
     case "stock-locations:read":
     case "asset-units:read":
     case "service-orders:field":
     case "ai-voice:use":
+    case "crm:refer-lead":
       return ctx.kind === "company";
 
-    // Todo backoffice (financeiro, fiscal, CRM, estoque geral, pedidos, despacho OS)
-    // Explicitamente BLOQUEADO para o papel "technician"
-    case "clients:manage":
+    // Operações comerciais (admin, super_admin, member, sales) — BLOQUEADAS para technician
+    case "crm:read":
+    case "crm:manage-own":
+    case "crm:win-opportunity":
+    case "crm:proposals:manage":
+    case "crm:handoff:service-order":
+    case "crm:handoff:sales-order":
+    case "crm:analytics:read":
     case "clients:read":
+      return isCompanyCommercial(ctx);
+
+    // Gestão de equipe CRM / revisão cadastral (admin, super_admin, member)
+    case "crm:manage-team":
+      return isCompanyBackoffice(ctx);
+
+    // Todo backoffice (financeiro, fiscal, estoque geral, pedidos, despacho OS, contratos)
+    // Explicitamente BLOQUEADO para "technician" e "sales"
+    case "clients:manage":
     case "contracts:manage":
     case "contracts:read":
     case "contract-readjustments:manage":

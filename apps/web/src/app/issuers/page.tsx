@@ -9,7 +9,6 @@ import { resolveCertificateExpiryStatus } from "@/lib/certificate-cnpj";
 import { formatDate } from "@/lib/format-currency";
 import { getEffectiveProxyStatus, ISSUER_PROXY_STATUS_LABELS } from "@/lib/issuer-proxy";
 import { parseIssuerListQuery } from "@/schemas/issuers";
-import { requireCompanyContext } from "@/server/dal/context";
 import {
   countDelegatedIssuersByProxyCertificateIds,
   listIssuers,
@@ -21,23 +20,23 @@ import {
   listProxyCertificates,
 } from "@/server/dal/proxy-certificates";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type IssuersPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function IssuersPage({ searchParams }: IssuersPageProps) {
+  const ctx = await requireCompanyPagePermission("issuers:read");
   const params = await searchParams;
   const query = parseIssuerListQuery(params);
   const [
-    ctx,
     { items },
     expiringCertificates,
     proxyAlerts,
     proxyCertificates,
     expiringProxyCertificates,
   ] = await Promise.all([
-    requireCompanyContext(),
     listIssuers(query),
     listIssuersExpiringCertificates(30),
     listIssuersProxyAlerts(30),

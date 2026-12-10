@@ -2,29 +2,46 @@
 
 import { revalidatePath } from "next/cache";
 
+import { auth } from "@/server/auth";
 import {
-  removeCompanyMemberSchema,
-  updateCompanyMemberOperationalSchema,
-  updateCompanyMemberRoleSchema,
-} from "@/schemas/company-members";
+  listCompanyAccessEvents,
+  type CompanyAccessEventItem,
+} from "@/server/dal/company-access-events";
 import {
-  countAdminsInCompany,
-  deleteMember,
-  getMemberById,
+  listInvitationSummariesByCompanyId,
+  type CompanyInvitationListItem,
+} from "@/server/dal/company-invitations";
+import {
   listMembersWithUsers,
-  updateMemberOperationalProfile,
-  updateMemberRole,
+  type CompanyMemberWithUser,
 } from "@/server/dal/company-members";
-import { listInvitationsByCompanyId } from "@/server/dal/company-invitations";
 import { ForbiddenError, requireAuthContext } from "@/server/dal/context";
 import { can } from "@/server/policies";
+import {
+  reactivateCompanyMemberService,
+  removeCompanyMemberService,
+  suspendCompanyMemberService,
+  updateCompanyMemberOperationalService,
+  updateCompanyMemberRoleService,
+} from "@/server/users/member-access-service";
 
 export type CompanyMemberActionState = {
   success?: boolean;
   error?: string;
+  code?: string;
 };
 
-export async function getCompanyMembersAndInvitationsAction(companyId: string) {
+/**
+ * Carrega membros e — exclusivamente quando autorizado — convites (DTO mínimo sem tokens)
+ * e trilha de auditoria. `hourlyCost` já é omitido pela DAL para quem não tem `company-members:manage`.
+ */
+export async function getCompanyMembersAndInvitationsAction(companyId: string): Promise<{
+  members: CompanyMemberWithUser[];
+  invitations: CompanyInvitationListItem[];
+  auditEvents: CompanyAccessEventItem[];
+  canManageMembers: boolean;
+  canManageInvitations: boolean;
+}> {
   const ctx = await requireAuthContext();
   if (ctx.kind === "company" && ctx.companyId !== companyId) {
     throw new ForbiddenError();
@@ -33,128 +50,101 @@ export async function getCompanyMembersAndInvitationsAction(companyId: string) {
     throw new ForbiddenError();
   }
 
-  const [members, invitations] = await Promise.all([
+  const canManageMembers = can(ctx, "company-members:manage");
+  const canManageInvitations = can(ctx, "company-invitations:manage");
+
+  const [members, invitations, auditEvents] = await Promise.all([
     listMembersWithUsers(companyId),
-    listInvitationsByCompanyId(companyId),
+    canManageInvitations ? listInvitationSummariesByCompanyId(companyId) : Promise.resolve([]),
+    canManageMembers ? listCompanyAccessEvents(companyId, 40) : Promise.resolve([]),
   ]);
 
-  return { members, invitations };
+  return {
+    members,
+    invitations,
+    auditEvents,
+    canManageMembers,
+    canManageInvitations,
+  };
 }
 
 export async function updateCompanyMemberRoleAction(
   input: unknown,
 ): Promise<CompanyMemberActionState> {
-  const ctx = await requireAuthContext();
-  if (!can(ctx, "company-members:manage")) {
-    throw new ForbiddenError();
+  const [ctx, session] = await Promise.all([requireAuthContext(), auth()]);
+  const actorLabel = session?.user?.name ?? session?.user?.email ?? null;
+  const res = await updateCompanyMemberRoleService(ctx, input, actorLabel);
+  if (!res.success) {
+    return { error: res.error, code: res.code };
   }
-
-  const parsed = updateCompanyMemberRoleSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Dados inválidos." };
-  }
-
-  const targetMember = await getMemberById(parsed.data.memberId);
-  if (!targetMember) {
-    return { error: "Membro não encontrado." };
-  }
-
-  // Se não for super admin de plataforma, garantir que o membro pertence à empresa ativa
-  if (ctx.kind === "company" && targetMember.companyId !== ctx.companyId) {
-    throw new ForbiddenError();
-  }
-
-  // Se estiver rebaixando de admin para outro papel, verificar se resta ao menos outro admin
-  if (targetMember.role === "admin" && parsed.data.role !== "admin") {
-    const adminCount = await countAdminsInCompany(targetMember.companyId);
-    if (adminCount <= 1) {
-      return { error: "A empresa precisa manter ao menos um administrador." };
-    }
-  }
-
-  await updateMemberRole(parsed.data.memberId, parsed.data.role);
 
   revalidatePath("/users");
   revalidatePath("/platform/companies");
-
   return { success: true };
 }
 
 export async function updateCompanyMemberOperationalAction(
   input: unknown,
 ): Promise<CompanyMemberActionState> {
-  const ctx = await requireAuthContext();
-  if (!can(ctx, "company-members:manage")) {
-    throw new ForbiddenError();
+  const [ctx, session] = await Promise.all([requireAuthContext(), auth()]);
+  const actorLabel = session?.user?.name ?? session?.user?.email ?? null;
+  const res = await updateCompanyMemberOperationalService(ctx, input, actorLabel);
+  if (!res.success) {
+    return { error: res.error, code: res.code };
   }
-
-  const parsed = updateCompanyMemberOperationalSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Dados operacionais inválidos." };
-  }
-
-  const targetMember = await getMemberById(parsed.data.memberId);
-  if (!targetMember) {
-    return { error: "Membro não encontrado." };
-  }
-
-  if (ctx.kind === "company" && targetMember.companyId !== ctx.companyId) {
-    throw new ForbiddenError();
-  }
-
-  const hourlyCost =
-    parsed.data.hourlyCost === undefined
-      ? undefined
-      : parsed.data.hourlyCost === "" || parsed.data.hourlyCost === null
-        ? null
-        : parsed.data.hourlyCost.toFixed(2);
-
-  await updateMemberOperationalProfile(parsed.data.memberId, {
-    phone: parsed.data.phone === undefined ? undefined : parsed.data.phone || null,
-    hourlyCost,
-    isActiveFieldTech: parsed.data.isActiveFieldTech,
-  });
 
   revalidatePath("/users");
+  revalidatePath("/platform/companies");
+  return { success: true };
+}
 
+export async function suspendCompanyMemberAction(
+  input: unknown,
+): Promise<CompanyMemberActionState> {
+  const [ctx, session] = await Promise.all([requireAuthContext(), auth()]);
+  const actorLabel = session?.user?.name ?? session?.user?.email ?? null;
+  const res = await suspendCompanyMemberService(ctx, input, actorLabel);
+  if (!res.success) {
+    return { error: res.error, code: res.code };
+  }
+
+  revalidatePath("/users");
+  revalidatePath("/platform/companies");
+  revalidatePath("/crm");
+  revalidatePath("/service-orders");
+  return { success: true };
+}
+
+export async function reactivateCompanyMemberAction(
+  input: unknown,
+): Promise<CompanyMemberActionState> {
+  const [ctx, session] = await Promise.all([requireAuthContext(), auth()]);
+  const actorLabel = session?.user?.name ?? session?.user?.email ?? null;
+  const res = await reactivateCompanyMemberService(ctx, input, actorLabel);
+  if (!res.success) {
+    return { error: res.error, code: res.code };
+  }
+
+  revalidatePath("/users");
+  revalidatePath("/platform/companies");
+  revalidatePath("/crm");
+  revalidatePath("/service-orders");
   return { success: true };
 }
 
 export async function removeCompanyMemberAction(
   input: unknown,
 ): Promise<CompanyMemberActionState> {
-  const ctx = await requireAuthContext();
-  if (!can(ctx, "company-members:manage")) {
-    throw new ForbiddenError();
+  const [ctx, session] = await Promise.all([requireAuthContext(), auth()]);
+  const actorLabel = session?.user?.name ?? session?.user?.email ?? null;
+  const res = await removeCompanyMemberService(ctx, input, actorLabel);
+  if (!res.success) {
+    return { error: res.error, code: res.code };
   }
-
-  const parsed = removeCompanyMemberSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Dados inválidos." };
-  }
-
-  const targetMember = await getMemberById(parsed.data.memberId);
-  if (!targetMember) {
-    return { error: "Membro não encontrado." };
-  }
-
-  // Se não for super admin de plataforma, garantir que o membro pertence à empresa ativa
-  if (ctx.kind === "company" && targetMember.companyId !== ctx.companyId) {
-    throw new ForbiddenError();
-  }
-
-  // Se for admin, impedir remoção caso seja o único
-  if (targetMember.role === "admin") {
-    const adminCount = await countAdminsInCompany(targetMember.companyId);
-    if (adminCount <= 1) {
-      return { error: "Não é possível remover o único administrador da empresa." };
-    }
-  }
-
-  await deleteMember(parsed.data.memberId);
 
   revalidatePath("/users");
   revalidatePath("/platform/companies");
-
+  revalidatePath("/crm");
+  revalidatePath("/service-orders");
   return { success: true };
 }

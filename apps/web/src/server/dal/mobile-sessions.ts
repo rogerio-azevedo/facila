@@ -130,6 +130,33 @@ export async function revokeMobileSessionByRefreshHash(
     .where(eq(mobileSessions.refreshTokenHash, refreshTokenHash));
 }
 
+export async function revokeMobileSessionsForUserInCompany(
+  userId: string,
+  companyId: string,
+  tx?: DbTransaction,
+): Promise<void> {
+  await dbOrTx(tx)
+    .update(mobileSessions)
+    .set({ revokedAt: new Date() })
+    .where(
+      and(
+        eq(mobileSessions.userId, userId),
+        eq(mobileSessions.companyId, companyId),
+        isNull(mobileSessions.revokedAt),
+      ),
+    );
+}
+
+export async function revokeAllMobileSessionsForUser(
+  userId: string,
+  tx?: DbTransaction,
+): Promise<void> {
+  await dbOrTx(tx)
+    .update(mobileSessions)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(mobileSessions.userId, userId), isNull(mobileSessions.revokedAt)));
+}
+
 export async function listMobileSessionsForCompany(
   companyId: string,
   tx?: DbTransaction,

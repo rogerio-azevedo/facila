@@ -1,42 +1,43 @@
 import { PageHeader } from "@/components/page-header";
 import { InviteModal } from "@/components/team/invite-modal";
-import { MembersTable } from "@/components/team/members-table";
-import { PendingInvitesCard } from "@/components/team/pending-invites-card";
-import { listInvitationsByCompanyId } from "@/server/dal/company-invitations";
+import { UsersWorkspace } from "@/components/team/users-workspace";
+import { listCompanyAccessEvents } from "@/server/dal/company-access-events";
+import { listInvitationSummariesByCompanyId } from "@/server/dal/company-invitations";
 import { listMembersWithUsers } from "@/server/dal/company-members";
-import { requireCompanyContext } from "@/server/dal/context";
 import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function UsersPage() {
-  const ctx = await requireCompanyContext();
-  const canManage = can(ctx, "company-members:manage");
+  const ctx = await requireCompanyPagePermission("company-members:read");
+  const canManageMembers = can(ctx, "company-members:manage");
+  const canManageInvitations = can(ctx, "company-invitations:manage");
 
-  const [members, invitations] = await Promise.all([
+  const [members, invitations, auditEvents] = await Promise.all([
     listMembersWithUsers(ctx.companyId),
-    listInvitationsByCompanyId(ctx.companyId),
+    canManageInvitations ? listInvitationSummariesByCompanyId(ctx.companyId) : Promise.resolve([]),
+    canManageMembers ? listCompanyAccessEvents(ctx.companyId, 60) : Promise.resolve([]),
   ]);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Usuários"
-        description="Gerencie os membros da sua equipe e convide novos usuários para a empresa."
-        actions={canManage ? <InviteModal /> : null}
+        description={
+          canManageMembers
+            ? "Gerencie perfis, convites, suspensões e auditoria de acessos desta empresa."
+            : "Visualização mínima da equipe vinculada à empresa."
+        }
+        actions={canManageInvitations ? <InviteModal /> : null}
       />
 
-      <div className="space-y-6">
-        <MembersTable
-          members={members}
-          currentUserId={ctx.userId}
-          canManage={canManage}
-        />
-
-        <PendingInvitesCard
-          invitations={invitations}
-          canManage={canManage}
-        />
-      </div>
+      <UsersWorkspace
+        members={members}
+        invitations={invitations}
+        auditEvents={auditEvents}
+        currentUserId={ctx.userId}
+        canManageMembers={canManageMembers}
+        canManageInvitations={canManageInvitations}
+      />
     </div>
   );
 }
-

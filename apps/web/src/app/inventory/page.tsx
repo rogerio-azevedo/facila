@@ -1,3 +1,5 @@
+import { forbidden } from "next/navigation";
+
 import { InventoryWorkspace } from "@/components/inventory/inventory-workspace";
 import { listCompanyTechnicianOptions } from "@/server/dal/company-members";
 import { requireCompanyContext } from "@/server/dal/context";
@@ -12,6 +14,9 @@ import { can } from "@/server/policies";
 
 export default async function InventoryPage() {
   const ctx = await requireCompanyContext();
+  if (!can(ctx, "stock-movements:read") && ctx.role !== "technician") {
+    forbidden();
+  }
   const canManage = can(ctx, "stock-movements:manage");
 
   if (canManage) {
@@ -25,7 +30,7 @@ export default async function InventoryPage() {
     listProductOptions(),
     locationIds.length > 0 ? listStockBalances({ locationIds }) : Promise.resolve([]),
     can(ctx, "stock-movements:read") ? listStockMovements({ limit: 60 }) : Promise.resolve([]),
-    can(ctx, "company-members:read") ? listCompanyTechnicianOptions() : Promise.resolve([]),
+    can(ctx, "company-members:directory") ? listCompanyTechnicianOptions() : Promise.resolve([]),
   ]);
 
   return (

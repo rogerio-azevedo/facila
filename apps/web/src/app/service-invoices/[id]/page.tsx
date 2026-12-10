@@ -13,6 +13,7 @@ import { getClientById } from "@/server/dal/clients";
 import { getIssuerById } from "@/server/dal/issuers";
 import { getProxyCertificateSummary } from "@/server/dal/proxy-certificates";
 import { getServiceInvoiceById } from "@/server/dal/service-invoices";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ServiceInvoiceDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -21,6 +22,7 @@ type ServiceInvoiceDetailPageProps = {
 export default async function ServiceInvoiceDetailPage({
   params,
 }: ServiceInvoiceDetailPageProps) {
+  await requireCompanyPagePermission("accounts-receivable:read");
   const { id } = await params;
   const invoice = await getServiceInvoiceById(id);
 

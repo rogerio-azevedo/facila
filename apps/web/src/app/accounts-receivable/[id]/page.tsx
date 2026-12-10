@@ -26,6 +26,7 @@ import { listFinancialCategoryOptions } from "@/server/dal/financial-categories"
 import { listCompanyIssuerServiceProfileOptions } from "@/server/dal/issuer-service-profiles";
 import { listIssuerOptions } from "@/server/dal/issuers";
 import { listServiceInvoicesByAccountReceivable } from "@/server/dal/service-invoices";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type AccountReceivableDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -52,6 +53,7 @@ export default async function AccountReceivableDetailPage({
   params,
   searchParams,
 }: AccountReceivableDetailPageProps) {
+  await requireCompanyPagePermission("accounts-receivable:read");
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const returnTo = sanitizeReturnTo(query.returnTo);
   const backHref = returnTo ?? "/accounts-receivable";

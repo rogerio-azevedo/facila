@@ -3,7 +3,10 @@
 import {
   BarChart3Icon,
   BoxesIcon,
+  BriefcaseBusinessIcon,
   Building2Icon,
+  CheckIcon,
+  ChevronsUpDownIcon,
   ChevronUpIcon,
   ClipboardListIcon,
   CpuIcon,
@@ -21,6 +24,7 @@ import {
   ShoppingCartIcon,
   SlidersHorizontalIcon,
   TruckIcon,
+  UserCircle2Icon,
   UserCogIcon,
   UsersIcon,
   WalletIcon,
@@ -30,8 +34,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { logoutAction } from "@/actions/auth";
-import { stopActAsCompanyAction } from "@/actions/companies";
+import { stopActAsCompanyAction, switchCompanyAction } from "@/actions/companies";
 import { FacilaLogo, FacilaSymbol } from "@/components/brand/facila-logo";
+import { companyRoleLabels } from "@/schemas/company-members";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -73,6 +78,11 @@ const companyNavigationGroups = [
   {
     label: "Comercial",
     items: [
+      {
+        href: "/crm",
+        label: "CRM",
+        icon: BriefcaseBusinessIcon,
+      },
       {
         href: "/clients",
         label: "Clientes",
@@ -192,6 +202,24 @@ const companyNavigationGroups = [
   },
 ] as const;
 
+const salesNavigationGroups = [
+  {
+    label: "Comercial",
+    items: [
+      {
+        href: "/crm",
+        label: "CRM",
+        icon: BriefcaseBusinessIcon,
+      },
+      {
+        href: "/clients",
+        label: "Clientes",
+        icon: UsersIcon,
+      },
+    ],
+  },
+] as const;
+
 const technicianNavigationGroups = [
   {
     label: "Operação em Campo",
@@ -226,6 +254,7 @@ const platformNavigationGroups = [
 const navigation = {
   company: [
     ...companyNavigationGroups.flatMap((group) => [...group.items]),
+    ...salesNavigationGroups.flatMap((group) => [...group.items]),
     ...technicianNavigationGroups.flatMap((group) => [...group.items]),
   ],
   platform: platformNavigationGroups.flatMap((group) => [...group.items]),
@@ -262,7 +291,9 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
       ? platformNavigationGroups
       : context.role === "technician"
         ? technicianNavigationGroups
-        : companyNavigationGroups;
+        : context.role === "sales"
+          ? salesNavigationGroups
+          : companyNavigationGroups;
   const homeHref = groups[0].items[0].href;
   const isActingAs = context.kind === "company" && context.isActingAs;
 
@@ -369,15 +400,78 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
 
         <SidebarMenu className="mb-1">
           <SidebarMenuItem>
-            <SidebarMenuButton
-              tooltip={context.label}
-              className="h-9 gap-2 px-2 text-xs font-medium text-sidebar-foreground/70 hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0!"
-            >
-              <Building2Icon className="size-4 shrink-0" aria-hidden="true" />
-              <span className="truncate group-data-[collapsible=icon]:sr-only">
-                {context.label}
-              </span>
-            </SidebarMenuButton>
+            {context.kind === "company" &&
+            !context.isActingAs &&
+            (context.availableCompanies?.length ?? 0) > 1 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <SidebarMenuButton
+                    tooltip={context.label}
+                    className="h-9 gap-2 px-2 text-xs font-medium text-sidebar-foreground/80 data-open:bg-sidebar-accent group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0!"
+                  >
+                    <Building2Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate group-data-[collapsible=icon]:sr-only">
+                      {context.label}
+                    </span>
+                    <ChevronsUpDownIcon
+                      className="ml-auto size-3.5 text-sidebar-foreground/50 group-data-[collapsible=icon]:hidden"
+                      aria-hidden="true"
+                    />
+                  </SidebarMenuButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  side={isMobile ? "top" : "right"}
+                  align="end"
+                  sideOffset={8}
+                  className="min-w-60"
+                >
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">
+                    Alternar empresa ativa
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {context.availableCompanies!.map((opt) => {
+                    const isCurrent = opt.companyId === context.companyId;
+                    return (
+                      <form
+                        key={opt.companyId}
+                        action={async () => {
+                          await switchCompanyAction(opt.companyId);
+                        }}
+                      >
+                        <DropdownMenuItem asChild>
+                          <button
+                            type="submit"
+                            className="flex w-full items-center justify-between gap-2 px-2 py-2 text-left"
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-medium">
+                                {opt.companyName}
+                              </span>
+                              <span className="block text-[11px] text-muted-foreground">
+                                {companyRoleLabels[opt.role]}
+                              </span>
+                            </span>
+                            {isCurrent ? (
+                              <CheckIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                            ) : null}
+                          </button>
+                        </DropdownMenuItem>
+                      </form>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <SidebarMenuButton
+                tooltip={context.label}
+                className="h-9 gap-2 px-2 text-xs font-medium text-sidebar-foreground/70 hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0!"
+              >
+                <Building2Icon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate group-data-[collapsible=icon]:sr-only">
+                  {context.label}
+                </span>
+              </SidebarMenuButton>
+            )}
           </SidebarMenuItem>
         </SidebarMenu>
 
@@ -422,6 +516,13 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
                     {user.email}
                   </span>
                 </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link href="/account" onClick={closeMobileNavigation} className="w-full px-2 py-2">
+                    <UserCircle2Icon aria-hidden="true" />
+                    Minha conta
+                  </Link>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <form action={logoutAction}>
                   <DropdownMenuItem asChild>

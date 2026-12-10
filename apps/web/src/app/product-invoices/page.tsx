@@ -3,12 +3,12 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { ProductInvoicesWorkspace } from "@/components/product-invoices/product-invoices-workspace";
 import { productInvoiceListQuerySchema } from "@/schemas/product-invoices";
 import { listClientOptions } from "@/server/dal/clients";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listEnabledIssuerNfeSettings } from "@/server/dal/issuer-nfe-settings";
 import { listIssuerOptions } from "@/server/dal/issuers";
 import { listProductInvoices } from "@/server/dal/product-invoices";
 import { db } from "@/server/db";
 import { salesOrders } from "@/server/db/schema";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ProductInvoicesPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -17,7 +17,7 @@ type ProductInvoicesPageProps = {
 export default async function ProductInvoicesPage({
   searchParams,
 }: ProductInvoicesPageProps) {
-  const ctx = await requireCompanyContext();
+  const ctx = await requireCompanyPagePermission("product-invoices:read");
   const rawParams = await searchParams;
   const query = productInvoiceListQuerySchema.parse({
     q: typeof rawParams.q === "string" ? rawParams.q : "",

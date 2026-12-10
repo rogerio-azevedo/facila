@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { mobileRefreshSchema } from "@/schemas/mobile-sessions";
 import {
   findActiveMobileSessionByRefreshHash,
+  revokeMobileSessionById,
   rotateMobileSessionRecord,
 } from "@/server/dal/mobile-sessions";
 import { getUserById } from "@/server/dal/users";
@@ -42,12 +43,31 @@ export async function POST(request: Request) {
     ]);
 
     if (!user || companies.length === 0) {
-      return NextResponse.json({ error: "Usuário ou empresa indisponível." }, { status: 401 });
+      await revokeMobileSessionById(session.id, session.userId);
+      return NextResponse.json(
+        { error: "Acesso suspenso ou indisponível nesta empresa." },
+        { status: 403 },
+      );
     }
 
     const targetCompanyId = parsed.data.companyId ?? session.companyId;
-    const selectedCompany =
-      companies.find((c) => c.id === targetCompanyId) ?? companies[0]!;
+    const selectedCompany = companies.find((c) => c.id === targetCompanyId);
+
+    // Nunca realiza fallback silencioso para outra empresa se o acesso à empresa atual foi suspenso/revogado.
+    if (!selectedCompany) {
+      if (!parsed.data.companyId) {
+        await revokeMobileSessionById(session.id, session.userId);
+      }
+      return NextResponse.json(
+        {
+          error:
+            "Seu acesso à empresa selecionada foi suspenso ou revogado. Escolha outra empresa ativa ao fazer login.",
+          code: "COMPANY_ACCESS_REVOKED",
+          companies,
+        },
+        { status: 403 },
+      );
+    }
 
     const nextRefreshToken = generateOpaqueRefreshToken();
     const nextRefreshHash = hashRefreshToken(nextRefreshToken);

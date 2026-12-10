@@ -1,20 +1,14 @@
-import { redirect } from "next/navigation";
-
 import { PreventivePlansWorkspace } from "@/components/service-orders/preventive-plans-workspace";
 import { listChecklistTemplates } from "@/server/dal/checklist-templates";
 import { listClientOptions } from "@/server/dal/clients";
 import { listCompanyTechnicianOptions } from "@/server/dal/company-members";
-import { requireCompanyContext } from "@/server/dal/context";
 import { listContractServicePlans } from "@/server/dal/contract-service-plans";
 import { listActiveContractsForBilling } from "@/server/dal/contracts";
 import { listServiceOrderTypes } from "@/server/dal/service-order-types";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function PreventivePlansPage() {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "service-orders:manage")) {
-    redirect("/service-orders");
-  }
+  await requireCompanyPagePermission("service-orders:manage");
 
   const [plans, activeContracts, clients, types, checklists, technicians] =
     await Promise.all([

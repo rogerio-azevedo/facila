@@ -35,7 +35,7 @@ export class ForbiddenError extends Error {
 
 export async function getCurrentContext(): Promise<AppContext | null> {
   const session = await auth();
-  if (!session?.user?.id) {
+  if (!session?.user?.id || session.user.accessInvalidated) {
     return null;
   }
 

@@ -1,8 +1,5 @@
-import { redirect } from "next/navigation";
-
 import { ServiceOrdersAnalyticsWorkspace } from "@/components/service-orders/service-orders-analytics-workspace";
-import { requireCompanyContext } from "@/server/dal/context";
-import { can } from "@/server/policies";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 import { loadCompanyServiceOrdersAnalytics } from "@/server/service-orders/analytics";
 
 type Props = {
@@ -10,10 +7,7 @@ type Props = {
 };
 
 export default async function ServiceOrdersAnalyticsPage({ searchParams }: Props) {
-  const ctx = await requireCompanyContext();
-  if (!can(ctx, "service-orders:read")) {
-    redirect("/field");
-  }
+  await requireCompanyPagePermission("service-orders:read");
 
   const sp = await searchParams;
   const rawDays = Array.isArray(sp.days) ? sp.days[0] : sp.days;

@@ -1,19 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import {
-  CheckIcon,
-  CopyIcon,
+  BriefcaseBusinessIcon,
+  PauseCircleIcon,
+  PlayCircleIcon,
   ShieldCheckIcon,
-  Trash2Icon,
+  UserCogIcon,
   UserIcon,
-  UserPenIcon,
+  WrenchIcon,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 
-import { revokeCompanyInvitationAction } from "@/actions/company-invitations";
-import { getCompanyMembersAndInvitationsAction } from "@/actions/company-members";
-import { EditUserDialog } from "@/components/team/edit-user-dialog";
+import {
+  getCompanyMembersAndInvitationsAction,
+  reactivateCompanyMemberAction,
+  suspendCompanyMemberAction,
+} from "@/actions/company-members";
+import { AccessAuditCard } from "@/components/team/access-audit-card";
+import { EditMemberAccessDialog } from "@/components/team/edit-member-access-dialog";
 import { InviteModal } from "@/components/team/invite-modal";
+import { PendingInvitesCard } from "@/components/team/pending-invites-card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,7 +37,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { CompanyInvitationRecord } from "@/server/dal/company-invitations";
+import { companyRoleLabels } from "@/schemas/company-members";
+import type { CompanyAccessEventItem } from "@/server/dal/company-access-events";
+import type { CompanyInvitationListItem } from "@/server/dal/company-invitations";
 import type { CompanyMemberWithUser } from "@/server/dal/company-members";
 
 type CompanyMembersDialogProps = {
@@ -47,7 +55,8 @@ type CompanyMembersDialogProps = {
 type LoadedMembersState = {
   key: string | null;
   members: CompanyMemberWithUser[];
-  invitations: CompanyInvitationRecord[];
+  invitations: CompanyInvitationListItem[];
+  auditEvents: CompanyAccessEventItem[];
 };
 
 export function CompanyMembersDialog({
@@ -61,15 +70,11 @@ export function CompanyMembersDialog({
     key: null,
     members: [],
     invitations: [],
+    auditEvents: [],
   });
-  const [copiedToken, setCopiedToken] = useState<string | null>(null);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [editingUser, setEditingUser] = useState<{
-    id: string;
-    name: string | null;
-    email: string;
-  } | null>(null);
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<CompanyMemberWithUser | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
 
   const companyId = company?.id ?? null;
   const requestKey = open && companyId ? `${companyId}:${reloadTick}` : null;
@@ -86,11 +91,12 @@ export function CompanyMembersDialog({
           key: requestKey,
           members: data.members,
           invitations: data.invitations,
+          auditEvents: data.auditEvents,
         });
       })
       .catch(() => {
         if (!cancelled) {
-          setLoaded({ key: requestKey, members: [], invitations: [] });
+          setLoaded({ key: requestKey, members: [], invitations: [], auditEvents: [] });
         }
       });
 
@@ -102,45 +108,37 @@ export function CompanyMembersDialog({
   const loading = Boolean(requestKey) && loaded.key !== requestKey;
   const members = loading ? [] : loaded.members;
   const invitations = loading ? [] : loaded.invitations;
+  const auditEvents = loading ? [] : loaded.auditEvents;
 
   function triggerReload() {
     setReloadTick((tick) => tick + 1);
   }
 
-  async function handleCopy(token: string) {
-    const fullUrl = `${window.location.origin}/invite/${token}`;
+  async function handleToggleSuspend(member: CompanyMemberWithUser) {
+    setActionError(null);
+    setBusyMemberId(member.id);
     try {
-      await navigator.clipboard.writeText(fullUrl);
-      setCopiedToken(token);
-      setTimeout(() => setCopiedToken(null), 2500);
-    } catch {
-      // Fallback
-    }
-  }
-
-  async function handleRevokeInvite(invitationId: string) {
-    setRevokingId(invitationId);
-    try {
-      const res = await revokeCompanyInvitationAction({ invitationId });
-      if (res.success) {
+      const res =
+        member.status === "suspended"
+          ? await reactivateCompanyMemberAction({ memberId: member.id })
+          : await suspendCompanyMemberAction({ memberId: member.id });
+      if (res.error) {
+        setActionError(res.error);
+      } else {
         triggerReload();
         onChanged?.();
       }
     } finally {
-      setRevokingId(null);
+      setBusyMemberId(null);
     }
   }
 
   if (!company) return null;
 
-  const pendingInvites = invitations.filter(
-    (inv) => !inv.acceptedAt && !inv.revokedAt && new Date() <= new Date(inv.expiresAt),
-  );
-
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pr-6">
             <div>
               <DialogTitle>Usuários e Acessos</DialogTitle>
@@ -158,6 +156,12 @@ export function CompanyMembersDialog({
             />
           </DialogHeader>
 
+          {actionError ? (
+            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+              {actionError}
+            </div>
+          ) : null}
+
           {loading ? (
             <div className="py-8 text-center text-sm text-muted-foreground">
               Carregando usuários...
@@ -165,160 +169,154 @@ export function CompanyMembersDialog({
           ) : (
             <div className="space-y-6 pt-2">
               <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                  Membros Ativos ({members.length})
+                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Vínculos na Empresa ({members.length})
                 </h4>
                 <div className="rounded-md border">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Usuário</TableHead>
-                        <TableHead>Papel</TableHead>
-                        <TableHead>Entrada</TableHead>
+                        <TableHead>Perfil</TableHead>
+                        <TableHead>Status</TableHead>
                         <TableHead className="text-right">Ações</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {members.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={4} className="text-center text-muted-foreground py-4">
-                            Nenhum membro ativo cadastrado.
+                          <TableCell
+                            colSpan={4}
+                            className="py-4 text-center text-muted-foreground"
+                          >
+                            Nenhum membro cadastrado.
                           </TableCell>
                         </TableRow>
                       ) : (
-                        members.map((member) => (
-                          <TableRow key={member.id}>
-                            <TableCell>
-                              <div className="flex items-center gap-2.5">
-                                <Avatar className="h-7 w-7">
-                                  {member.userImage ? <AvatarImage src={member.userImage} /> : null}
-                                  <AvatarFallback className="text-[10px] bg-muted">
-                                    {(member.userName || member.userEmail).slice(0, 2).toUpperCase()}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <p className="text-sm font-medium leading-none">
-                                    {member.userName || "Sem nome"}
-                                  </p>
-                                  <p className="text-xs text-muted-foreground mt-0.5">
-                                    {member.userEmail}
-                                  </p>
+                        members.map((member) => {
+                          const isSuspended = member.status === "suspended";
+                          return (
+                            <TableRow
+                              key={member.id}
+                              className={isSuspended ? "opacity-75" : undefined}
+                            >
+                              <TableCell>
+                                <div className="flex items-center gap-2.5">
+                                  <Avatar className="h-7 w-7">
+                                    {member.userImage ? (
+                                      <AvatarImage src={member.userImage} />
+                                    ) : null}
+                                    <AvatarFallback className="bg-muted text-[10px]">
+                                      {(member.userName || member.userEmail)
+                                        .slice(0, 2)
+                                        .toUpperCase()}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  <div>
+                                    <p className="text-sm font-medium leading-none">
+                                      {member.userName || "Sem nome"}
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                      {member.userEmail}
+                                    </p>
+                                  </div>
                                 </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              {member.role === "admin" ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                                  <ShieldCheckIcon className="h-3 w-3" />
-                                  Admin
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                  <UserIcon className="h-3 w-3" />
-                                  Membro
-                                </span>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-xs text-muted-foreground">
-                              {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" }).format(
-                                new Date(member.createdAt),
-                              )}
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
-                                onClick={() => {
-                                  setEditingUser({
-                                    id: member.userId,
-                                    name: member.userName,
-                                    email: member.userEmail,
-                                  });
-                                  setIsEditDialogOpen(true);
-                                }}
-                              >
-                                <UserPenIcon className="h-3.5 w-3.5" />
-                                Editar / Senha
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))
+                              </TableCell>
+                              <TableCell>
+                                {member.role === "admin" ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                                    <ShieldCheckIcon className="h-3 w-3" />
+                                    {companyRoleLabels.admin}
+                                  </span>
+                                ) : member.role === "sales" ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-primary">
+                                    <BriefcaseBusinessIcon className="h-3 w-3" />
+                                    {companyRoleLabels.sales}
+                                  </span>
+                                ) : member.role === "technician" ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-sky/50 px-2 py-0.5 text-xs font-medium text-navy">
+                                    <WrenchIcon className="h-3 w-3" />
+                                    {companyRoleLabels.technician}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
+                                    <UserIcon className="h-3 w-3" />
+                                    {companyRoleLabels.member}
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                {isSuspended ? (
+                                  <span className="inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                                    Suspenso
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success">
+                                    Ativo
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                                    onClick={() => setEditingMember(member)}
+                                  >
+                                    <UserCogIcon className="h-3.5 w-3.5" />
+                                    Acesso
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 gap-1 px-2 text-xs"
+                                    disabled={busyMemberId === member.id}
+                                    onClick={() => handleToggleSuspend(member)}
+                                  >
+                                    {isSuspended ? (
+                                      <>
+                                        <PlayCircleIcon className="h-3.5 w-3.5 text-success" />
+                                        Reativar
+                                      </>
+                                    ) : (
+                                      <>
+                                        <PauseCircleIcon className="h-3.5 w-3.5 text-warning" />
+                                        Suspender
+                                      </>
+                                    )}
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
                       )}
                     </TableBody>
                   </Table>
                 </div>
               </div>
 
-              {pendingInvites.length > 0 ? (
-                <div>
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                    Convites / Links de Primeiro Acesso Pendentes ({pendingInvites.length})
-                  </h4>
-                  <div className="rounded-md border">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>E-mail</TableHead>
-                          <TableHead>Papel</TableHead>
-                          <TableHead className="text-right">Ações</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {pendingInvites.map((inv) => (
-                          <TableRow key={inv.id}>
-                            <TableCell className="text-sm font-medium">{inv.email}</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">
-                              {inv.role === "admin" ? "Admin" : "Membro"}
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <div className="inline-flex items-center gap-1.5">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-7 text-xs gap-1"
-                                  onClick={() => handleCopy(inv.token)}
-                                >
-                                  {copiedToken === inv.token ? (
-                                    <>
-                                      <CheckIcon className="h-3.5 w-3.5 text-primary" />
-                                      Copiado
-                                    </>
-                                  ) : (
-                                    <>
-                                      <CopyIcon className="h-3.5 w-3.5" />
-                                      Copiar link
-                                    </>
-                                  )}
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  title="Revogar convite"
-                                  aria-label="Revogar convite"
-                                  disabled={revokingId === inv.id}
-                                  onClick={() => handleRevokeInvite(inv.id)}
-                                >
-                                  <Trash2Icon className="size-3.5 text-destructive" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              ) : null}
+              <PendingInvitesCard
+                invitations={invitations}
+                onChanged={() => {
+                  triggerReload();
+                  onChanged?.();
+                }}
+              />
+
+              <AccessAuditCard events={auditEvents} />
             </div>
           )}
         </DialogContent>
       </Dialog>
 
-      <EditUserDialog
-        user={editingUser}
-        open={isEditDialogOpen}
-        onOpenChange={setIsEditDialogOpen}
+      <EditMemberAccessDialog
+        member={editingMember}
+        open={Boolean(editingMember)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setEditingMember(null);
+        }}
         onSuccess={() => {
           triggerReload();
           onChanged?.();

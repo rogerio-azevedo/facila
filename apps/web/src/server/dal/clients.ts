@@ -419,3 +419,66 @@ export async function listClientNamesByIdsInternal(
     .from(clients)
     .where(and(eq(clients.companyId, companyId), inArray(clients.id, clientIds)));
 }
+
+/**
+ * Busca exata por (companyId, document) para vínculo/deduplicação determinística na conversão CRM → ERP.
+ * Inclui clientes arquivados para que o serviço de fechamento encaminhe à revisão manual sem reativar silenciosamente.
+ */
+export async function findClientByDocumentInternal(
+  companyId: string,
+  normalizedDocument: string,
+  tx?: DbTransaction,
+): Promise<ClientRecord | null> {
+  const row = await dbOrTx(tx).query.clients.findFirst({
+    where: and(eq(clients.companyId, companyId), eq(clients.document, normalizedDocument)),
+  });
+  return row ?? null;
+}
+
+export async function getClientByIdInternal(
+  companyId: string,
+  clientId: string,
+  tx?: DbTransaction,
+): Promise<ClientRecord | null> {
+  const row = await dbOrTx(tx).query.clients.findFirst({
+    where: and(eq(clients.companyId, companyId), eq(clients.id, clientId)),
+  });
+  return row ?? null;
+}
+
+/**
+ * Criação controlada de cliente originado no CRM.
+ * Regra crítica: batchBillingEnabled é SEMPRE definido explicitamente como false.
+ */
+export async function createClientFromCrmInternal(
+  companyId: string,
+  input: {
+    name: string;
+    personType: "individual" | "organization";
+    document: string;
+    legalName?: string | null;
+    tradeName?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  },
+  tx?: DbTransaction,
+): Promise<ClientRecord> {
+  const [row] = await dbOrTx(tx)
+    .insert(clients)
+    .values({
+      companyId,
+      name: input.name,
+      personType: input.personType,
+      document: input.document,
+      legalName: input.legalName ?? null,
+      tradeName: input.tradeName ?? null,
+      icmsTaxpayerIndicator: "non_taxpayer",
+      email: input.email ?? null,
+      billingEmails: [],
+      batchBillingEnabled: false,
+      phone: input.phone ?? null,
+    })
+    .returning();
+
+  return row;
+}

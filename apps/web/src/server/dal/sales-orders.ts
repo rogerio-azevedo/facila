@@ -98,6 +98,54 @@ export async function allocateNextSalesOrderNumber(
   return Number(row?.maxNum ?? 0) + 1;
 }
 
+export async function createDraftSalesOrderInternal(
+  companyId: string,
+  input: {
+    orderNumber: number;
+    clientId: string;
+    stockLocationId?: string | null;
+    operationType: SalesOrderOperationType;
+    natOp?: string | null;
+    freightMode?: string;
+    discountAmount: number;
+    totalProductsAmount: number;
+    totalOrderAmount: number;
+    paymentMethod: string;
+    installmentsCount: number;
+    notes?: string | null;
+  },
+  tx: DbTransaction,
+): Promise<SalesOrderRecord> {
+  const natOp =
+    input.natOp?.trim() ||
+    salesOrderOperationDefaultNatOp[input.operationType];
+
+  const [created] = await tx
+    .insert(salesOrders)
+    .values({
+      companyId,
+      orderNumber: input.orderNumber,
+      clientId: input.clientId,
+      stockLocationId: input.stockLocationId ?? null,
+      operationType: input.operationType,
+      natOp,
+      status: "draft",
+      freightMode: input.freightMode ?? "9",
+      freightAmount: "0.00",
+      insuranceAmount: "0.00",
+      discountAmount: input.discountAmount.toFixed(2),
+      otherAmount: "0.00",
+      totalProductsAmount: input.totalProductsAmount.toFixed(2),
+      totalOrderAmount: input.totalOrderAmount.toFixed(2),
+      paymentMethod: input.paymentMethod,
+      installmentsCount: input.installmentsCount,
+      notes: input.notes ?? null,
+    })
+    .returning();
+
+  return created!;
+}
+
 export async function createSalesOrderRecord(
   input: SalesOrderInput & {
     orderNumber: number;

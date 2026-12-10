@@ -11,12 +11,14 @@ import { parseContractListQuery } from "@/schemas/contracts";
 import { listClientsByIds } from "@/server/dal/clients";
 import { countContractReadjustmentsByContractIds } from "@/server/dal/contract-readjustments";
 import { listContracts } from "@/server/dal/contracts";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ContractsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function ContractsPage({ searchParams }: ContractsPageProps) {
+  await requireCompanyPagePermission("contracts:read");
   const params = await searchParams;
   const query = parseContractListQuery(params);
   const { items, total } = await listContracts(query);

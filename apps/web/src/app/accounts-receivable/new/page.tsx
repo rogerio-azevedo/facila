@@ -11,6 +11,7 @@ import { listCostCenterOptions } from "@/server/dal/cost-centers";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listCompanyIssuerServiceProfileOptions } from "@/server/dal/issuer-service-profiles";
 import { listIssuerOptions } from "@/server/dal/issuers";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type NewAccountReceivablePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -19,6 +20,7 @@ type NewAccountReceivablePageProps = {
 export default async function NewAccountReceivablePage({
   searchParams,
 }: NewAccountReceivablePageProps) {
+  await requireCompanyPagePermission("accounts-receivable:manage");
   const params = await searchParams;
   const clientId = typeof params.clientId === "string" ? params.clientId : undefined;
   const returnTo = sanitizeReturnTo(params.returnTo);

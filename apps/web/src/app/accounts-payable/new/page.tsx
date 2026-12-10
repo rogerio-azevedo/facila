@@ -7,6 +7,7 @@ import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listCostCenterOptions } from "@/server/dal/cost-centers";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listSupplierOptions } from "@/server/dal/suppliers";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type NewAccountPayablePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -15,6 +16,7 @@ type NewAccountPayablePageProps = {
 export default async function NewAccountPayablePage({
   searchParams,
 }: NewAccountPayablePageProps) {
+  await requireCompanyPagePermission("accounts-payable:manage");
   const params = await searchParams;
   const supplierId = typeof params.supplierId === "string" ? params.supplierId : undefined;
 

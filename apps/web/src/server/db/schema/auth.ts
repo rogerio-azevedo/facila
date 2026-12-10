@@ -6,6 +6,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 export const platformRoleEnum = pgEnum("platform_role", ["user", "super_admin"]);
@@ -20,6 +21,8 @@ export const users = pgTable("user", {
   image: text("image"),
   passwordHash: text("password_hash"),
   platformRole: platformRoleEnum("platform_role").notNull().default("user"),
+  tokenVersion: integer("token_version").notNull().default(1),
+  lastActiveCompanyId: uuid("last_active_company_id"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 });
 

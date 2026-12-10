@@ -19,7 +19,7 @@ describe.skipIf(!isolatedDbUrl)(
   () => {
     let companyId: string;
     let adminUserId: string;
-    let technicianUserId: string;
+    let salesUserId: string;
 
     beforeAll(async () => {
       process.env.DATABASE_URL = isolatedDbUrl!;
@@ -38,23 +38,23 @@ describe.skipIf(!isolatedDbUrl)(
         .returning();
       adminUserId = admin.id;
 
-      const [technician] = await db
+      const [sales] = await db
         .insert(users)
-        .values({ name: "Técnico Teste", email: `tech-cli-${Date.now()}@test.local` })
+        .values({ name: "Vendedor Teste", email: `sales-cli-${Date.now()}@test.local` })
         .returning();
-      technicianUserId = technician.id;
+      salesUserId = sales.id;
 
       await db.insert(companyMembers).values([
         { companyId, userId: adminUserId, role: "admin" },
-        { companyId, userId: technicianUserId, role: "technician" },
+        { companyId, userId: salesUserId, role: "sales" },
       ]);
     });
 
-    async function mockSession(role: "admin" | "technician") {
+    async function mockSession(role: "admin" | "sales") {
       const { auth } = await import("@/server/auth");
       vi.mocked(auth).mockResolvedValue({
         user: {
-          id: role === "admin" ? adminUserId : technicianUserId,
+          id: role === "admin" ? adminUserId : salesUserId,
           platformRole: "user",
           activeCompanyId: companyId,
           companyRole: role,
@@ -223,11 +223,11 @@ describe.skipIf(!isolatedDbUrl)(
       expect(updateDupResult.errors?.client?.document?.[0]).toContain("CPF/CNPJ");
     });
 
-    it("retorna erro amigável para técnico sem clients:manage e para FK inválida", async () => {
+    it("retorna erro amigável para vendedor sem clients:manage e para FK inválida", async () => {
       const { createClientWithAddressAction } = await import("@/actions/clients");
 
-      // Técnico não possui clients:manage
-      await mockSession("technician");
+      // Vendedor não possui clients:manage
+      await mockSession("sales");
       const forbiddenResult = await createClientWithAddressAction({
         client: {
           name: "Cliente Novo",

@@ -14,12 +14,14 @@ import { listClients, listClientsByIds } from "@/server/dal/clients";
 import { listIssuers } from "@/server/dal/issuers";
 import { listProxyCertificateNamesByIds } from "@/server/dal/proxy-certificates";
 import { listServiceInvoices } from "@/server/dal/service-invoices";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ServiceInvoicesPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function ServiceInvoicesPage({ searchParams }: ServiceInvoicesPageProps) {
+  await requireCompanyPagePermission("accounts-receivable:read");
   const params = await searchParams;
   const query = parseServiceInvoiceListQuery(params);
 

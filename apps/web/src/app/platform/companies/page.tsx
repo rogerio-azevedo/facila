@@ -5,12 +5,12 @@ import { countClientsByCompany } from "@/server/dal/clients";
 import { listAllCompanies } from "@/server/dal/companies";
 import { countPendingInvitationsByCompany } from "@/server/dal/company-invitations";
 import { countMembersByCompany } from "@/server/dal/company-members";
-import { requirePlatformContext } from "@/server/dal/context";
 import { countContractsByCompany } from "@/server/dal/contracts";
 import { countServiceInvoicesByCompany } from "@/server/dal/service-invoices";
+import { requirePlatformPagePermission } from "@/server/policies/page-guard";
 
 export default async function PlatformCompaniesPage() {
-  await requirePlatformContext();
+  await requirePlatformPagePermission("platform:companies");
 
   const [
     companies,

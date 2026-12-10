@@ -18,6 +18,7 @@ import {
   listContractSummariesByIds,
 } from "@/server/dal/contracts";
 import { listIssuerOptions } from "@/server/dal/issuers";
+import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type AccountsReceivablePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -26,6 +27,7 @@ type AccountsReceivablePageProps = {
 export default async function AccountsReceivablePage({
   searchParams,
 }: AccountsReceivablePageProps) {
+  await requireCompanyPagePermission("accounts-receivable:read");
   const params = await searchParams;
   const parsedQuery = parseAccountReceivableListQuery(params);
   const query = {
