@@ -17,7 +17,10 @@ type SalesPageProps = {
 export default async function SalesPage({ searchParams }: SalesPageProps) {
   await requireCompanyPagePermission("sales-orders:read");
 
-  const query = parseSalesOrderListQuery(await searchParams);
+  const rawSearchParams = await searchParams;
+  const query = parseSalesOrderListQuery(rawSearchParams);
+  const initialEditOrderId =
+    typeof rawSearchParams.edit === "string" ? rawSearchParams.edit.trim() : null;
 
   const [
     result,
@@ -44,6 +47,7 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
       orders={result.items}
       total={result.total}
       query={query}
+      initialEditOrderId={initialEditOrderId}
       clients={clients.map((c) => ({ id: c.id, name: c.name }))}
       products={products}
       locations={locations.map((l) => ({ id: l.id, name: l.name, isDefault: l.isDefault }))}

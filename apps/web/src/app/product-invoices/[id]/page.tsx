@@ -5,6 +5,7 @@ import { getIssuerById } from "@/server/dal/issuers";
 import { listProductInvoiceEvents } from "@/server/dal/product-invoice-events";
 import { listProductInvoiceItems } from "@/server/dal/product-invoice-items";
 import { getProductInvoiceById } from "@/server/dal/product-invoices";
+import { getSalesOrderById } from "@/server/dal/sales-orders";
 import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 type ProductInvoiceDetailPageProps = {
@@ -21,10 +22,13 @@ export default async function ProductInvoiceDetailPage({
     notFound();
   }
 
-  const [issuer, items, events] = await Promise.all([
+  const [issuer, items, events, salesOrder] = await Promise.all([
     getIssuerById(invoice.issuerId),
     listProductInvoiceItems(invoice.id, ctx.companyId),
     listProductInvoiceEvents(invoice.id, ctx.companyId),
+    invoice.salesOrderId
+      ? getSalesOrderById(invoice.salesOrderId).catch(() => undefined)
+      : Promise.resolve(undefined),
   ]);
 
   return (
@@ -58,6 +62,15 @@ export default async function ProductInvoiceDetailPage({
       }}
       issuerName={issuer ? issuer.tradeName || issuer.legalName : "Emissor"}
       issuerCnpj={issuer?.cnpj ?? ""}
+      salesOrder={
+        salesOrder
+          ? {
+              id: salesOrder.id,
+              orderNumber: salesOrder.orderNumber,
+              status: salesOrder.status,
+            }
+          : null
+      }
       items={items.map((it) => ({
         id: it.id,
         lineNumber: it.lineNumber,

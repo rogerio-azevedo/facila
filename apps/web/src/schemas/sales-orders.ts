@@ -49,6 +49,25 @@ export const salesOrderPaymentMethodSchema = z.enum([
   "other",
 ]);
 
+export const salesOrderPaymentMethodLabels: Record<string, string> = {
+  boleto: "Boleto",
+  pix: "Pix",
+  credit_card: "Cartão de Crédito",
+  debit_card: "Cartão de Débito",
+  transfer: "Transferência",
+  cash: "Dinheiro",
+  other: "Outros",
+};
+
+export const salesOrderFreightModeLabels: Record<string, string> = {
+  "9": "9 — Sem frete",
+  "0": "0 — Por conta do emitente (CIF)",
+  "1": "1 — Por conta do destinatário (FOB)",
+  "2": "2 — Por conta de terceiros",
+  "3": "3 — Transporte próprio do remetente",
+  "4": "4 — Transporte próprio do destinatário",
+};
+
 export const salesOrderSchema = z.object({
   clientId: z.uuid("Selecione um cliente"),
   issuerId: optionalUuid,
@@ -76,7 +95,25 @@ export const salesOrderSchema = z.object({
   additionalInfo: z.string().trim().max(2000).optional().nullable(),
 });
 
+export const salesOrderUpdateSchema = z.object({
+  issuerId: optionalUuid,
+  natOp: z.string().trim().min(2, "Informe a natureza da operação").max(60).optional(),
+  freightMode: z.enum(["0", "1", "2", "3", "4", "9"]).default("9"),
+  carrierName: z.string().trim().max(120).optional().nullable(),
+  carrierDocument: z.string().trim().max(20).optional().nullable(),
+  volumesCount: z
+    .union([z.literal(""), z.null(), z.coerce.number().int().min(0)])
+    .optional()
+    .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
+  paymentMethod: salesOrderPaymentMethodSchema.default("boleto"),
+  installmentsCount: z.coerce.number().int().min(1).max(48).default(1),
+  firstDueDate: optionalYmd,
+  notes: z.string().trim().max(2000).optional().nullable(),
+  additionalInfo: z.string().trim().max(2000).optional().nullable(),
+});
+
 export type SalesOrderInput = z.infer<typeof salesOrderSchema>;
+export type SalesOrderUpdateInput = z.infer<typeof salesOrderUpdateSchema>;
 
 export type SalesOrderFormState = {
   error?: string;

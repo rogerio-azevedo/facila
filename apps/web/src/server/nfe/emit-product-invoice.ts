@@ -10,9 +10,8 @@ import {
 } from "@/lib/nfe/access-key";
 import {
   calculateSimplesNfeTaxes,
-  isNonFinancialOperation,
-  mapPaymentMethodToNfeTPag,
   resolveNfeCfop,
+  resolveNfePaymentAndBilling,
   type SalesOperationType,
   type TaxCalculationItemInput,
 } from "@/lib/nfe/tax-engine";
@@ -51,10 +50,7 @@ import {
   productInvoiceItems,
   salesOrderItems,
   salesOrders,
-  type NfeBillingDuplicate,
-  type NfePaymentEntry,
   type NfeRecipientSnapshot,
-  type NfeTotalsSnapshot,
   type NfeTransportSnapshot,
 } from "@/server/db/schema";
 import { generateDanfePdf } from "@/server/nfe/danfe-generator";
@@ -266,6 +262,7 @@ async function prepareSalesOrderInvoiceData(params: {
   referencedAccessKey: string | null;
   indPres: number;
   additionalInfo: string | null;
+  emissionDate?: Date;
 }) {
   const [order, orderItems, emitterBundle] = await Promise.all([
     db.query.salesOrders.findFirst({
@@ -382,41 +379,43 @@ async function prepareSalesOrderInvoiceData(params: {
     items: taxItemsInput,
   });
 
-  const nonFinancial = isNonFinancialOperation(operationType);
-  const tPag = mapPaymentMethodToNfeTPag(order.paymentMethod, operationType);
-  const payments: NfePaymentEntry[] = [
-    {
-      tPag,
-      vPag: nonFinancial ? 0 : calc.totals.vNF,
-      indPag: order.installmentsCount > 1 ? "1" : "0",
-    },
-  ];
+  const emissionRef = params.emissionDate ?? new Date();
+  const emissionDateYmd = formatDhEmiForUf(
+    emissionRef,
+    emitterBundle.emitter.uf,
+  ).slice(0, 10);
 
-  let billingDuplicates: NfeBillingDuplicate[] = [];
-  if (!nonFinancial && calc.totals.vNF > 0) {
-    if (arRows.length > 0) {
-      billingDuplicates = arRows.map((ar, idx) => ({
-        nDup: String(idx + 1).padStart(3, "0"),
-        dVenc: formatYmd(ar.dueDate),
-        vDup: Number(ar.amount),
-      }));
-    } else if (order.firstDueDate) {
-      const count = Math.max(1, order.installmentsCount);
-      const amounts = prorateAmount(
-        calc.totals.vNF,
-        Array.from({ length: count }, () => 1),
-      );
-      billingDuplicates = amounts.map((amt, idx) => {
-        const due = new Date(order.firstDueDate!);
-        due.setUTCMonth(due.getUTCMonth() + idx);
-        return {
-          nDup: String(idx + 1).padStart(3, "0"),
-          dVenc: formatYmd(due),
-          vDup: amt,
-        };
-      });
-    }
+  let candidateDuplicates: Array<{ dVenc: string; vDup: number }> = [];
+  const activeArRows = arRows.filter((ar) => ar.status !== "canceled");
+  if (activeArRows.length > 0) {
+    candidateDuplicates = activeArRows.map((ar) => ({
+      dVenc: formatYmd(ar.dueDate),
+      vDup: Number(ar.amount),
+    }));
+  } else if (order.firstDueDate) {
+    const count = Math.max(1, order.installmentsCount);
+    const amounts = prorateAmount(
+      calc.totals.vNF,
+      Array.from({ length: count }, () => 1),
+    );
+    candidateDuplicates = amounts.map((amt, idx) => {
+      const due = new Date(order.firstDueDate!);
+      due.setUTCMonth(due.getUTCMonth() + idx);
+      return {
+        dVenc: formatYmd(due),
+        vDup: amt,
+      };
+    });
   }
+
+  const { payments, billingDuplicates } = resolveNfePaymentAndBilling({
+    operationType,
+    paymentMethod: order.paymentMethod,
+    installmentsCount: order.installmentsCount,
+    vNF: calc.totals.vNF,
+    emissionDateYmd,
+    candidateDuplicates,
+  });
 
   const transport: NfeTransportSnapshot = {
     modFrete: (order.freightMode as NfeTransportSnapshot["modFrete"]) || "9",
@@ -601,6 +600,7 @@ export async function emitProductInvoiceFromSalesOrder(params: {
   const gateway = params.gateway ?? defaultProductInvoiceGateway;
   const finNfe = params.finNfe ?? 1;
 
+  const now = new Date();
   const prepared = await prepareSalesOrderInvoiceData({
     companyId: params.companyId,
     salesOrderId: params.salesOrderId,
@@ -609,6 +609,7 @@ export async function emitProductInvoiceFromSalesOrder(params: {
     referencedAccessKey: params.referencedAccessKey ?? null,
     indPres: params.indPres ?? 1,
     additionalInfo: params.additionalInfo ?? null,
+    emissionDate: now,
   });
 
   if (finNfe === 1 && prepared.order.activeProductInvoiceId) {
@@ -636,7 +637,6 @@ export async function emitProductInvoiceFromSalesOrder(params: {
 
   const environment = prepared.emitterBundle.settings.nfeEnvironment;
   const series = prepared.emitterBundle.settings.defaultSeries;
-  const now = new Date();
   const dhEmi = formatDhEmiForUf(now, prepared.emitterBundle.emitter.uf);
 
   // Fase 1: Alocar número + persistir write-ahead + assinar XML
@@ -925,6 +925,7 @@ export async function reemitRejectedProductInvoice(params: {
     throw new Error("NF-e sem pedido de venda vinculado não suporta reenvio automático.");
   }
 
+  const now = new Date();
   const prepared = await prepareSalesOrderInvoiceData({
     companyId: params.companyId,
     salesOrderId: existing.salesOrderId,
@@ -932,7 +933,8 @@ export async function reemitRejectedProductInvoice(params: {
     finNfe: existing.finNfe === 4 ? 4 : 1,
     referencedAccessKey: existing.referencedAccessKey,
     indPres: existing.indPres,
-    additionalInfo: existing.additionalInfo,
+    additionalInfo: null,
+    emissionDate: now,
   });
 
   const resolvedCert = await resolveSigningCertificateForEmission(
@@ -941,7 +943,6 @@ export async function reemitRejectedProductInvoice(params: {
   );
   const cert = await resolvedCert.certificateProvider.load();
 
-  const now = new Date();
   const dhEmi = formatDhEmiForUf(now, prepared.emitterBundle.emitter.uf);
   const cNf = generateSafeCNf(existing.number);
   const { accessKey, cDv, cUF } = buildNfeAccessKey({

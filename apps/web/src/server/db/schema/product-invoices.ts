@@ -86,6 +86,7 @@ export type NfePaymentEntry = {
   tPag: string;
   vPag: number;
   indPag?: "0" | "1";
+  xPag?: string;
 };
 
 export type NfeBillingDuplicate = {

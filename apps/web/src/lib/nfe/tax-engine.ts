@@ -1,7 +1,9 @@
 import Decimal from "decimal.js";
 
 import type {
+  NfeBillingDuplicate,
   NfeItemTaxSnapshot,
+  NfePaymentEntry,
   NfeTotalsSnapshot,
 } from "@/server/db/schema";
 
@@ -74,12 +76,136 @@ export function mapPaymentMethodToNfeTPag(
     case "boleto":
       return "15"; // Boleto Bancário
     case "pix":
-      return "17"; // PIX Dinâmico
+      return "20"; // PIX Estático (IT 2024.002 / NT 2023.004 — não exige grupo <card> TEF)
     case "transfer":
       return "18"; // Transferência bancária / Carteira Digital
     default:
       return "99"; // Outros
   }
+}
+
+function addMonthsYmd(ymd: string, months: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1 + months, d!));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function splitTotalEqually(total: number, count: number): number[] {
+  const safeCount = Math.max(1, count);
+  const totalDec = new Decimal(total).toDecimalPlaces(2);
+  const base = totalDec.div(safeCount).toDecimalPlaces(2, Decimal.ROUND_DOWN);
+  const out: number[] = [];
+  let allocated = new Decimal(0);
+  for (let i = 0; i < safeCount; i++) {
+    if (i === safeCount - 1) {
+      out.push(totalDec.minus(allocated).toDecimalPlaces(2).toNumber());
+    } else {
+      out.push(base.toNumber());
+      allocated = allocated.plus(base);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolve <pag> (indPag, tPag, xPag) e <cobr>/<dup> conforme NT 2023.004 / NT 2025.001:
+ * - Pagamento à vista (indPag="0") NUNCA envia <cobr> (evita Rejeição 853).
+ * - Pagamento a prazo (indPag="1") garante vencimentos >= emissão, em ordem crescente
+ *   e somatório das parcelas igual a vNF (evita Rejeições 851, 852 e 898).
+ */
+export function resolveNfePaymentAndBilling(params: {
+  operationType: SalesOperationType;
+  paymentMethod: string | null | undefined;
+  installmentsCount: number;
+  vNF: number;
+  emissionDateYmd: string;
+  candidateDuplicates: Array<{ dVenc: string; vDup: number }>;
+}): {
+  payments: NfePaymentEntry[];
+  billingDuplicates: NfeBillingDuplicate[];
+} {
+  const nonFinancial = isNonFinancialOperation(params.operationType);
+  const totalVnf = new Decimal(params.vNF).toDecimalPlaces(2);
+
+  if (nonFinancial || totalVnf.lte(0)) {
+    return {
+      payments: [{ tPag: "90", vPag: 0 }],
+      billingDuplicates: [],
+    };
+  }
+
+  const tPag = mapPaymentMethodToNfeTPag(params.paymentMethod, params.operationType);
+  const xPag = tPag === "99" ? "Outros meios de pagamento" : undefined;
+
+  const isInstantOnlyMethod =
+    params.paymentMethod === "cash" || params.paymentMethod === "debit_card";
+  const hasMultipleInstallments =
+    params.installmentsCount > 1 || params.candidateDuplicates.length > 1;
+  const hasFutureDueDate = params.candidateDuplicates.some(
+    (d) => d.dVenc > params.emissionDateYmd,
+  );
+
+  const isDeferred =
+    hasMultipleInstallments || (!isInstantOnlyMethod && hasFutureDueDate);
+
+  if (!isDeferred) {
+    return {
+      payments: [
+        {
+          tPag,
+          vPag: totalVnf.toNumber(),
+          indPag: "0",
+          ...(xPag ? { xPag } : {}),
+        },
+      ],
+      billingDuplicates: [],
+    };
+  }
+
+  const rawList =
+    params.candidateDuplicates.length > 0
+      ? params.candidateDuplicates
+      : splitTotalEqually(totalVnf.toNumber(), Math.max(1, params.installmentsCount)).map(
+          (amt, idx) => ({
+            dVenc: addMonthsYmd(params.emissionDateYmd, idx),
+            vDup: amt,
+          }),
+        );
+
+  let prevDate = params.emissionDateYmd;
+  const normalized = rawList.map((d, idx) => {
+    const clampedDate = d.dVenc < prevDate ? prevDate : d.dVenc;
+    prevDate = clampedDate;
+    return {
+      nDup: String(idx + 1).padStart(3, "0"),
+      dVenc: clampedDate,
+      vDup: new Decimal(d.vDup).toDecimalPlaces(2).toNumber(),
+    };
+  });
+
+  // Garante somatório exato de vDup === vNF (evita Rejeição 851)
+  const dupSum = normalized.reduce((acc, d) => acc.plus(d.vDup), new Decimal(0));
+  if (!dupSum.equals(totalVnf) && normalized.length > 0) {
+    const adjusted = splitTotalEqually(totalVnf.toNumber(), normalized.length);
+    for (let i = 0; i < normalized.length; i++) {
+      normalized[i]!.vDup = adjusted[i]!;
+    }
+  }
+
+  return {
+    payments: [
+      {
+        tPag,
+        vPag: totalVnf.toNumber(),
+        indPag: "1",
+        ...(xPag ? { xPag } : {}),
+      },
+    ],
+    billingDuplicates: normalized,
+  };
 }
 
 export function buildItemInfAdProd(params: {

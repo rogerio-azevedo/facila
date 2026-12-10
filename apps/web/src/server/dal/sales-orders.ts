@@ -3,7 +3,11 @@ import "server-only";
 import type { SalesOrderOperationType, SalesOrderStatus } from "@facila/shared";
 import { and, count, desc, eq, ilike, isNull, max, or } from "drizzle-orm";
 
-import type { SalesOrderInput, SalesOrderListQuery } from "@/schemas/sales-orders";
+import type {
+  SalesOrderInput,
+  SalesOrderListQuery,
+  SalesOrderUpdateInput,
+} from "@/schemas/sales-orders";
 import { salesOrderOperationDefaultNatOp } from "@/schemas/sales-orders";
 import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
 import { db, type DbTransaction } from "@/server/db";
@@ -199,6 +203,38 @@ export async function createSalesOrderRecord(
     .returning();
 
   return created!;
+}
+
+export async function updateSalesOrderDetails(
+  id: string,
+  input: SalesOrderUpdateInput,
+  tx: DbTransaction,
+): Promise<SalesOrderRecord | undefined> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "sales-orders:manage")) {
+    throw new ForbiddenError();
+  }
+
+  const [updated] = await tx
+    .update(salesOrders)
+    .set({
+      issuerId: input.issuerId ?? null,
+      ...(input.natOp?.trim() ? { natOp: input.natOp.trim() } : {}),
+      freightMode: input.freightMode,
+      carrierName: input.carrierName?.trim() ? input.carrierName.trim() : null,
+      carrierDocument: input.carrierDocument?.trim() ? input.carrierDocument.trim() : null,
+      volumesCount: input.volumesCount ?? null,
+      paymentMethod: input.paymentMethod,
+      installmentsCount: input.installmentsCount,
+      firstDueDate: parseYmdDate(input.firstDueDate),
+      notes: input.notes?.trim() ? input.notes.trim() : null,
+      additionalInfo: input.additionalInfo?.trim() ? input.additionalInfo.trim() : null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(salesOrders.id, id), eq(salesOrders.companyId, ctx.companyId)))
+    .returning();
+
+  return updated;
 }
 
 export async function updateSalesOrderStatus(

@@ -164,4 +164,128 @@ describe("NF-e 4.00 XML Builder", () => {
     });
     expect(inut).toContain("Id=\"ID32261234567800019555001000000005000000007\"");
   });
+
+  it("never emits <cobr> for cash/a-vista payments (indPag=0) and emits <card>/<xPag> in XSD order", () => {
+    const dhEmi = "2026-12-10T08:00:00-04:00";
+    const { accessKey, cDv, cUF } = buildNfeAccessKey({
+      ufOrIbge: "MT",
+      dhEmi,
+      cnpj: "20698749000161",
+      series: 1,
+      number: 1,
+      cNf: "11032312",
+    });
+
+    const calc = calculateSimplesNfeTaxes({
+      crt: 1,
+      operationType: "sale",
+      defaultCsosn: "102",
+      defaultPisCst: "49",
+      defaultCofinsCst: "49",
+      pCredSn: 0,
+      items: [
+        {
+          lineNumber: 1,
+          sku: "SHAMPOO",
+          description: "Shampoo hidratante 300ML",
+          ncm: "33059000",
+          cfop: "5102",
+          unit: "UN",
+          quantity: 1,
+          unitPrice: 100,
+          discount: 0,
+          freight: 0,
+          insurance: 0,
+          other: 0,
+          origin: 0,
+          serialNumbers: [],
+        },
+      ],
+    });
+
+    const baseInput = {
+      accessKey,
+      cUF,
+      cNf: "11032312",
+      cDv,
+      natOp: "Venda de mercadoria",
+      series: 1,
+      number: 1,
+      dhEmi,
+      idDest: 1 as const,
+      tpEmis: 1,
+      environment: "homologacao" as const,
+      finNfe: 1 as const,
+      referencedAccessKey: null,
+      indFinal: 1 as const,
+      indPres: 1,
+      emitter: {
+        cnpj: "20698749000161",
+        legalName: "ESCOVATO SERVICOS DE BELEZA LTDA",
+        tradeName: "ESCOVATO",
+        stateRegistration: "135497906",
+        municipalRegistration: null,
+        crt: 1,
+        street: "Av. Principal",
+        number: "100",
+        complement: null,
+        neighborhood: "Centro",
+        codMunicipioIbge: "5103403",
+        city: "Cuiabá",
+        uf: "MT",
+        postalCode: "78000000",
+        phone: null,
+      },
+      recipient: {
+        name: "Cliente Teste",
+        document: "95732985115",
+        personType: "individual" as const,
+        indIEDest: "9" as const,
+        ie: null,
+        email: null,
+        phone: null,
+        street: "Rua Teste",
+        number: "11",
+        complement: null,
+        neighborhood: "Santa Cruz",
+        city: "Cuiabá",
+        uf: "MT",
+        codMunicipioIbge: "5103403",
+        postalCode: "78068194",
+      },
+      items: calc.items,
+      totals: calc.totals,
+      transport: null,
+      billingNumber: "PED-1",
+      billingDuplicates: [{ nDup: "001", dVenc: "2026-12-10", vDup: 100 }],
+      additionalInfo: "Pedido #1",
+      respTec: null,
+    };
+
+    const pixXml = buildNfeXml({
+      ...baseInput,
+      payments: [{ tPag: "20", vPag: 100, indPag: "0" }],
+    });
+    expect(pixXml).not.toContain("<cobr>");
+    expect(pixXml).toContain(
+      "<detPag><indPag>0</indPag><tPag>20</tPag><vPag>100.00</vPag></detPag>",
+    );
+
+    const cardXml = buildNfeXml({
+      ...baseInput,
+      payments: [{ tPag: "03", vPag: 100, indPag: "0" }],
+    });
+    expect(cardXml).not.toContain("<cobr>");
+    expect(cardXml).toContain(
+      "<detPag><indPag>0</indPag><tPag>03</tPag><vPag>100.00</vPag><card><tpIntegra>2</tpIntegra></card></detPag>",
+    );
+
+    const otherXml = buildNfeXml({
+      ...baseInput,
+      payments: [{ tPag: "99", vPag: 100, indPag: "0", xPag: "Vale presente" }],
+    });
+    expect(otherXml).toContain(
+      "<detPag><indPag>0</indPag><tPag>99</tPag><xPag>Vale presente</xPag><vPag>100.00</vPag></detPag>",
+    );
+  });
 });

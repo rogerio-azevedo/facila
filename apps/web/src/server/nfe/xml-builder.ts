@@ -398,8 +398,16 @@ export function buildNfeXml(input: BuildNfeXmlInput): string {
 
   const transpXml = `<transp><modFrete>${modFrete}</modFrete>${transportaXml}${volXml}</transp>`;
 
+  const pagEntries =
+    input.payments.length > 0
+      ? input.payments
+      : [{ tPag: "90", vPag: 0 }];
+
+  // Regra SEFAZ 853 (NT 2025.001): grupo <cobr> só pode ser informado em pagamento a prazo (indPag=1)
+  const hasDeferredPayment = pagEntries.some((p) => p.indPag === "1");
+
   let cobrXml = "";
-  if (input.billingDuplicates.length > 0 && t.vNF > 0) {
+  if (hasDeferredPayment && input.billingDuplicates.length > 0 && t.vNF > 0) {
     const nFat = sanitizeXmlText(input.billingNumber || String(input.number), 60);
     const dupsXml = input.billingDuplicates
       .map(
@@ -423,20 +431,21 @@ export function buildNfeXml(input: BuildNfeXmlInput): string {
       `</cobr>`;
   }
 
-  const pagEntries =
-    input.payments.length > 0
-      ? input.payments
-      : [{ tPag: "90", vPag: 0, indPag: "0" as const }];
   const pagXml =
     `<pag>` +
     pagEntries
       .map((p) => {
         const isSemPag = p.tPag === "90";
+        const needsCardGroup = ["03", "04", "17"].includes(p.tPag);
         return (
           `<detPag>` +
           (p.indPag && !isSemPag ? `<indPag>${p.indPag}</indPag>` : "") +
           `<tPag>${p.tPag}</tPag>` +
+          (p.tPag === "99"
+            ? `<xPag>${escapeXml(sanitizeXmlText(p.xPag || "Outros meios de pagamento", 60))}</xPag>`
+            : "") +
           `<vPag>${isSemPag ? "0.00" : fmt2(p.vPag)}</vPag>` +
+          (needsCardGroup ? `<card><tpIntegra>2</tpIntegra></card>` : "") +
           `</detPag>`
         );
       })

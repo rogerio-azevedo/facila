@@ -5,6 +5,7 @@ import {
   CheckCircle2Icon,
   FileCode2Icon,
   FileTextIcon,
+  PencilIcon,
   PlusIcon,
   SearchIcon,
   ShoppingCartIcon,
@@ -21,6 +22,7 @@ import {
   cancelSalesOrderAction,
   confirmSalesOrderAction,
   createSalesOrderAction,
+  updateSalesOrderAction,
 } from "@/actions/sales-orders";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -52,7 +54,9 @@ import {
 } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/format-currency";
 import {
+  salesOrderFreightModeLabels,
   salesOrderOperationTypeLabels,
+  salesOrderPaymentMethodLabels,
   salesOrderStatusLabels,
   type SalesOrderListQuery,
 } from "@/schemas/sales-orders";
@@ -64,6 +68,7 @@ type SalesWorkspaceProps = {
   orders: SalesOrderRecord[];
   total: number;
   query: SalesOrderListQuery;
+  initialEditOrderId?: string | null;
   clients: Array<{ id: string; name: string }>;
   products: ProductOption[];
   locations: Array<{ id: string; name: string; isDefault: boolean }>;
@@ -72,6 +77,38 @@ type SalesWorkspaceProps = {
   bankAccounts: Array<{ id: string; name: string }>;
   incomeCategories: FinancialCategoryOption[];
 };
+
+type EditOrderFormState = {
+  issuerId: string;
+  natOp: string;
+  paymentMethod: string;
+  installmentsCount: string;
+  firstDueDate: string;
+  freightMode: string;
+  carrierName: string;
+  carrierDocument: string;
+  volumesCount: string;
+  additionalInfo: string;
+  notes: string;
+};
+
+function buildEditFormFromOrder(order: SalesOrderRecord): EditOrderFormState {
+  return {
+    issuerId: order.issuerId ?? "",
+    natOp: order.natOp ?? "",
+    paymentMethod: order.paymentMethod || "boleto",
+    installmentsCount: String(order.installmentsCount || 1),
+    firstDueDate: order.firstDueDate
+      ? new Date(order.firstDueDate).toISOString().slice(0, 10)
+      : "",
+    freightMode: order.freightMode || "9",
+    carrierName: order.carrierName ?? "",
+    carrierDocument: order.carrierDocument ?? "",
+    volumesCount: order.volumesCount !== null ? String(order.volumesCount) : "",
+    additionalInfo: order.additionalInfo ?? "",
+    notes: order.notes ?? "",
+  };
+}
 
 type DraftLineItem = {
   productId: string;
@@ -85,6 +122,7 @@ export function SalesWorkspace({
   orders,
   total,
   query,
+  initialEditOrderId,
   clients,
   products,
   locations,
@@ -130,6 +168,80 @@ export function SalesWorkspace({
     },
   ]);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const initialEditOrder = useMemo(() => {
+    if (!initialEditOrderId) return null;
+    const found = orders.find((o) => o.id === initialEditOrderId);
+    if (!found || found.status === "invoiced" || found.status === "canceled") return null;
+    return found;
+  }, [initialEditOrderId, orders]);
+
+  const [editingOrder, setEditingOrder] = useState<SalesOrderRecord | null>(
+    () => initialEditOrder,
+  );
+  const [editValues, setEditValues] = useState<EditOrderFormState>(() =>
+    initialEditOrder
+      ? buildEditFormFromOrder(initialEditOrder)
+      : {
+          issuerId: "",
+          natOp: "",
+          paymentMethod: "boleto",
+          installmentsCount: "1",
+          firstDueDate: "",
+          freightMode: "9",
+          carrierName: "",
+          carrierDocument: "",
+          volumesCount: "",
+          additionalInfo: "",
+          notes: "",
+        },
+  );
+  const [editError, setEditError] = useState<string | null>(null);
+
+  function openEditOrder(order: SalesOrderRecord) {
+    setEditingOrder(order);
+    setEditValues(buildEditFormFromOrder(order));
+    setEditError(null);
+  }
+
+  function submitEditOrder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingOrder) return;
+    setEditError(null);
+    setFeedback(null);
+
+    startTransition(async () => {
+      const res = await updateSalesOrderAction(editingOrder.id, {
+        issuerId: editValues.issuerId || null,
+        natOp: editValues.natOp.trim() || undefined,
+        paymentMethod: editValues.paymentMethod,
+        installmentsCount: Number(editValues.installmentsCount || 1),
+        firstDueDate: editValues.firstDueDate || null,
+        freightMode: editValues.freightMode,
+        carrierName: editValues.carrierName || null,
+        carrierDocument: editValues.carrierDocument || null,
+        volumesCount: editValues.volumesCount === "" ? null : Number(editValues.volumesCount),
+        additionalInfo: editValues.additionalInfo || null,
+        notes: editValues.notes || null,
+      });
+
+      if (res.error) {
+        setEditError(res.error);
+        return;
+      }
+
+      const orderNumber = editingOrder.orderNumber;
+      const invoiceId = editingOrder.activeProductInvoiceId;
+      setEditingOrder(null);
+      setFeedback({
+        kind: "success",
+        text: invoiceId
+          ? `Pedido #${orderNumber} atualizado! Você já pode abrir a NF-e e clicar em "Reenviar Corrigida".`
+          : `Pedido #${orderNumber} atualizado com sucesso.`,
+      });
+      router.refresh();
+    });
+  }
 
   const clientById = useMemo(
     () => new Map(clients.map((c) => [c.id, c.name] as const)),
@@ -474,7 +586,7 @@ export function SalesWorkspace({
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {order.operationType === "sale"
-                        ? `${order.installmentsCount}x (${order.paymentMethod})`
+                        ? `${order.installmentsCount}x (${salesOrderPaymentMethodLabels[order.paymentMethod] ?? order.paymentMethod})`
                         : "Sem cobrança"}
                     </TableCell>
                     <TableCell className="text-right font-semibold text-foreground">
@@ -496,6 +608,16 @@ export function SalesWorkspace({
                     <TableCell className="text-right">
                       {order.status === "draft" ? (
                         <div className="flex justify-end gap-1">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            onClick={() => openEditOrder(order)}
+                            disabled={isPending}
+                            title="Editar pedido"
+                          >
+                            <PencilIcon className="h-3.5 w-3.5" />
+                          </Button>
                           <Button
                             size="sm"
                             variant="outline"
@@ -519,6 +641,18 @@ export function SalesWorkspace({
                         </div>
                       ) : order.activeProductInvoiceId ? (
                         <div className="flex justify-end gap-1">
+                          {order.status === "confirmed" ? (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                              onClick={() => openEditOrder(order)}
+                              disabled={isPending}
+                              title="Editar dados do pedido"
+                            >
+                              <PencilIcon className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null}
                           <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" asChild>
                             <Link href={`/product-invoices/${order.activeProductInvoiceId}`}>
                               <FileCode2Icon className="h-3.5 w-3.5 text-primary" />
@@ -542,16 +676,28 @@ export function SalesWorkspace({
                           </Button>
                         </div>
                       ) : order.status === "confirmed" ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-8 gap-1 text-xs"
-                          onClick={() => handleEmitNfe(order)}
-                          disabled={isPending}
-                        >
-                          <FileCode2Icon className="h-3.5 w-3.5 text-primary" />
-                          Emitir NF-e
-                        </Button>
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            onClick={() => openEditOrder(order)}
+                            disabled={isPending}
+                            title="Editar dados do pedido"
+                          >
+                            <PencilIcon className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 gap-1 text-xs"
+                            onClick={() => handleEmitNfe(order)}
+                            disabled={isPending}
+                          >
+                            <FileCode2Icon className="h-3.5 w-3.5 text-primary" />
+                            Emitir NF-e
+                          </Button>
+                        </div>
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>
                       )}
@@ -775,8 +921,10 @@ export function SalesWorkspace({
                       <SelectItem value="boleto">Boleto</SelectItem>
                       <SelectItem value="pix">Pix</SelectItem>
                       <SelectItem value="credit_card">Cartão de Crédito</SelectItem>
+                      <SelectItem value="debit_card">Cartão de Débito</SelectItem>
                       <SelectItem value="transfer">Transferência</SelectItem>
                       <SelectItem value="cash">Dinheiro</SelectItem>
+                      <SelectItem value="other">Outros</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -886,6 +1034,219 @@ export function SalesWorkspace({
               </Button>
             </DialogFooter>
           </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(editingOrder)}
+        onOpenChange={(open) => {
+          if (!open) setEditingOrder(null);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              Editar Pedido #{editingOrder?.orderNumber ?? ""}
+            </DialogTitle>
+            <DialogDescription>
+              Ajuste forma de pagamento, vencimento, frete ou dados fiscais antes de reenviar a NF-e.
+            </DialogDescription>
+          </DialogHeader>
+
+          {editingOrder ? (
+            <form onSubmit={submitEditOrder} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Emissor</Label>
+                  <Select
+                    value={editValues.issuerId || "none"}
+                    onValueChange={(v) =>
+                      setEditValues((prev) => ({ ...prev, issuerId: v === "none" ? "" : v }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Opcional" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Sem emissor</SelectItem>
+                      {issuers.map((i) => (
+                        <SelectItem key={i.id} value={i.id}>
+                          {i.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Natureza da operação (NF-e)</Label>
+                  <Input
+                    value={editValues.natOp}
+                    onChange={(e) =>
+                      setEditValues((prev) => ({ ...prev, natOp: e.target.value }))
+                    }
+                    maxLength={60}
+                    placeholder="Venda de mercadoria"
+                  />
+                </div>
+              </div>
+
+              {editingOrder.operationType === "sale" ? (
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label>Forma de pagamento</Label>
+                    <Select
+                      value={editValues.paymentMethod}
+                      onValueChange={(v) =>
+                        setEditValues((prev) => ({ ...prev, paymentMethod: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="boleto">Boleto</SelectItem>
+                        <SelectItem value="pix">Pix</SelectItem>
+                        <SelectItem value="credit_card">Cartão de Crédito</SelectItem>
+                        <SelectItem value="debit_card">Cartão de Débito</SelectItem>
+                        <SelectItem value="transfer">Transferência</SelectItem>
+                        <SelectItem value="cash">Dinheiro</SelectItem>
+                        <SelectItem value="other">Outros</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Parcelas</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={48}
+                      value={editValues.installmentsCount}
+                      onChange={(e) =>
+                        setEditValues((prev) => ({
+                          ...prev,
+                          installmentsCount: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>1º Vencimento</Label>
+                    <Input
+                      type="date"
+                      value={editValues.firstDueDate}
+                      onChange={(e) =>
+                        setEditValues((prev) => ({ ...prev, firstDueDate: e.target.value }))
+                      }
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Modalidade de frete</Label>
+                  <Select
+                    value={editValues.freightMode}
+                    onValueChange={(v) =>
+                      setEditValues((prev) => ({ ...prev, freightMode: v }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(salesOrderFreightModeLabels).map(([k, label]) => (
+                        <SelectItem key={k} value={k}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Qtd. de volumes</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={editValues.volumesCount}
+                    onChange={(e) =>
+                      setEditValues((prev) => ({ ...prev, volumesCount: e.target.value }))
+                    }
+                    placeholder="Opcional"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Transportadora (nome)</Label>
+                  <Input
+                    value={editValues.carrierName}
+                    onChange={(e) =>
+                      setEditValues((prev) => ({ ...prev, carrierName: e.target.value }))
+                    }
+                    placeholder="Opcional"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>CPF / CNPJ Transportadora</Label>
+                  <Input
+                    value={editValues.carrierDocument}
+                    onChange={(e) =>
+                      setEditValues((prev) => ({ ...prev, carrierDocument: e.target.value }))
+                    }
+                    placeholder="Opcional"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Informações complementares (NF-e)</Label>
+                <Input
+                  value={editValues.additionalInfo}
+                  onChange={(e) =>
+                    setEditValues((prev) => ({ ...prev, additionalInfo: e.target.value }))
+                  }
+                  placeholder="Observações fiscais impressas na DANFE..."
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Observações internas</Label>
+                <Input
+                  value={editValues.notes}
+                  onChange={(e) =>
+                    setEditValues((prev) => ({ ...prev, notes: e.target.value }))
+                  }
+                  placeholder="Detalhes de entrega ou referência..."
+                />
+              </div>
+
+              {editError ? (
+                <p className="text-sm font-medium text-destructive">{editError}</p>
+              ) : null}
+
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditingOrder(null)}
+                  disabled={isPending}
+                >
+                  Cancelar
+                </Button>
+                {editingOrder.activeProductInvoiceId ? (
+                  <Button type="button" variant="secondary" asChild>
+                    <Link href={`/product-invoices/${editingOrder.activeProductInvoiceId}`}>
+                      Ir para a NF-e
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button type="submit" disabled={isPending}>
+                  {isPending ? "Salvando..." : "Salvar alterações"}
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : null}
         </DialogContent>
       </Dialog>
     </div>

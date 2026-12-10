@@ -5,6 +5,7 @@ import {
   calculateSimplesNfeTaxes,
   mapPaymentMethodToNfeTPag,
   resolveNfeCfop,
+  resolveNfePaymentAndBilling,
 } from "./tax-engine";
 
 describe("NF-e 4.00 Simples Nacional / MEI tax engine", () => {
@@ -86,7 +87,67 @@ describe("NF-e 4.00 Simples Nacional / MEI tax engine", () => {
 
     expect(comodato.items[0]?.taxSnapshot.csosn).toBe("400");
     expect(mapPaymentMethodToNfeTPag("boleto", "comodato")).toBe("90");
-    expect(mapPaymentMethodToNfeTPag("pix", "sale")).toBe("17");
+    expect(mapPaymentMethodToNfeTPag("pix", "sale")).toBe("20");
     expect(buildItemInfAdProd({ serialNumbers: [], warrantyMonths: 0 })).toBeNull();
+  });
+
+  it("omits billing duplicates for cash/same-day 1x sales (Rejeição 853) and builds valid duplicates for deferred sales", () => {
+    const sameDayBoleto = resolveNfePaymentAndBilling({
+      operationType: "sale",
+      paymentMethod: "boleto",
+      installmentsCount: 1,
+      vNF: 100,
+      emissionDateYmd: "2026-12-10",
+      candidateDuplicates: [{ dVenc: "2026-12-10", vDup: 100 }],
+    });
+    expect(sameDayBoleto.payments).toEqual([{ tPag: "15", vPag: 100, indPag: "0" }]);
+    expect(sameDayBoleto.billingDuplicates).toEqual([]);
+
+    const futureBoleto = resolveNfePaymentAndBilling({
+      operationType: "sale",
+      paymentMethod: "boleto",
+      installmentsCount: 1,
+      vNF: 100,
+      emissionDateYmd: "2026-12-10",
+      candidateDuplicates: [{ dVenc: "2026-12-20", vDup: 100 }],
+    });
+    expect(futureBoleto.payments).toEqual([{ tPag: "15", vPag: 100, indPag: "1" }]);
+    expect(futureBoleto.billingDuplicates).toEqual([
+      { nDup: "001", dVenc: "2026-12-20", vDup: 100 },
+    ]);
+
+    const multiInstallmentsWithPastDue = resolveNfePaymentAndBilling({
+      operationType: "sale",
+      paymentMethod: "credit_card",
+      installmentsCount: 3,
+      vNF: 100,
+      emissionDateYmd: "2026-12-10",
+      candidateDuplicates: [
+        { dVenc: "2026-12-05", vDup: 33.33 },
+        { dVenc: "2027-01-05", vDup: 33.33 },
+        { dVenc: "2027-02-05", vDup: 33.33 },
+      ],
+    });
+    expect(multiInstallmentsWithPastDue.payments).toEqual([
+      { tPag: "03", vPag: 100, indPag: "1" },
+    ]);
+    expect(multiInstallmentsWithPastDue.billingDuplicates).toEqual([
+      { nDup: "001", dVenc: "2026-12-10", vDup: 33.33 },
+      { nDup: "002", dVenc: "2027-01-05", vDup: 33.33 },
+      { nDup: "003", dVenc: "2027-02-05", vDup: 33.34 },
+    ]);
+
+    const otherPayment = resolveNfePaymentAndBilling({
+      operationType: "sale",
+      paymentMethod: "other",
+      installmentsCount: 1,
+      vNF: 50,
+      emissionDateYmd: "2026-12-10",
+      candidateDuplicates: [],
+    });
+    expect(otherPayment.payments).toEqual([
+      { tPag: "99", vPag: 50, indPag: "0", xPag: "Outros meios de pagamento" },
+    ]);
+    expect(otherPayment.billingDuplicates).toEqual([]);
   });
 });

@@ -74,6 +74,11 @@ type DetailProps = {
   };
   issuerName: string;
   issuerCnpj: string;
+  salesOrder?: {
+    id: string;
+    orderNumber: number;
+    status: string;
+  } | null;
   items: Array<{
     id: string;
     lineNumber: number;
@@ -105,6 +110,7 @@ type DetailProps = {
 export function ProductInvoiceDetailWorkspace({
   invoice,
   issuerName,
+  salesOrder,
   items,
   events,
 }: DetailProps) {
@@ -316,6 +322,16 @@ export function ProductInvoiceDetailWorkspace({
 
             {invoice.status === "rejected" ? (
               <>
+                {salesOrder &&
+                salesOrder.status !== "invoiced" &&
+                salesOrder.status !== "canceled" ? (
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href={`/sales?edit=${salesOrder.id}`}>
+                      <FilePenLine className="mr-1.5 h-3.5 w-3.5" />
+                      Editar Pedido #{salesOrder.orderNumber}
+                    </Link>
+                  </Button>
+                ) : null}
                 <Button size="sm" disabled={isPending} onClick={handleReemit}>
                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                   Reenviar Corrigida (mesmo nº {invoice.number})
@@ -401,6 +417,21 @@ export function ProductInvoiceDetailWorkspace({
               {invoice.cStat ? `[${invoice.cStat}] ` : ""}
               {invoice.xMotivo || "Sem retorno registrado"}
             </p>
+            {salesOrder ? (
+              <p className="mt-1 text-xs">
+                Pedido:{" "}
+                <Link
+                  href={
+                    salesOrder.status !== "invoiced" && salesOrder.status !== "canceled"
+                      ? `/sales?edit=${salesOrder.id}`
+                      : `/sales?q=${salesOrder.orderNumber}`
+                  }
+                  className="font-medium text-primary underline"
+                >
+                  Pedido #{salesOrder.orderNumber}
+                </Link>
+              </p>
+            ) : null}
             {invoice.serviceOrderId ? (
               <p className="mt-1 text-xs">
                 Origem:{" "}
