@@ -14,6 +14,42 @@ function dbOrTx(tx?: DbTransaction) {
 
 export type ProductInvoiceRecord = typeof productInvoices.$inferSelect;
 
+export type ProductInvoiceStatusSummary = {
+  id: string;
+  number: number;
+  series: number;
+  status: ProductInvoiceRecord["status"];
+  xMotivo: string | null;
+};
+
+export async function listProductInvoiceSummariesByIds(
+  ids: string[],
+  tx?: DbTransaction,
+): Promise<ProductInvoiceStatusSummary[]> {
+  if (ids.length === 0) return [];
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "sales-orders:read") && !can(ctx, "product-invoices:read")) {
+    throw new ForbiddenError();
+  }
+
+  return dbOrTx(tx)
+    .select({
+      id: productInvoices.id,
+      number: productInvoices.number,
+      series: productInvoices.series,
+      status: productInvoices.status,
+      xMotivo: productInvoices.xMotivo,
+    })
+    .from(productInvoices)
+    .where(
+      and(
+        eq(productInvoices.companyId, ctx.companyId),
+        inArray(productInvoices.id, ids),
+        isNull(productInvoices.archivedAt),
+      ),
+    );
+}
+
 export async function listProductInvoices(
   query: ProductInvoiceListQuery = { q: "", status: "all", environment: "all" },
   tx?: DbTransaction,

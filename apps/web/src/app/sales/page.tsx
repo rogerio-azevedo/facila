@@ -5,6 +5,7 @@ import { listClientOptions } from "@/server/dal/clients";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
 import { listEnabledIssuerNfeSettings } from "@/server/dal/issuer-nfe-settings";
 import { listIssuerOptions } from "@/server/dal/issuers";
+import { listProductInvoiceSummariesByIds } from "@/server/dal/product-invoices";
 import { listProductOptions } from "@/server/dal/products";
 import { listSalesOrders } from "@/server/dal/sales-orders";
 import { listStockLocations } from "@/server/dal/stock-locations";
@@ -42,12 +43,25 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
     listEnabledIssuerNfeSettings(),
   ]);
 
+  const activeInvoiceIds = Array.from(
+    new Set(
+      result.items
+        .map((order) => order.activeProductInvoiceId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const invoiceSummaries = await listProductInvoiceSummariesByIds(activeInvoiceIds);
+  const invoiceSummaryById = Object.fromEntries(
+    invoiceSummaries.map((inv) => [inv.id, inv] as const),
+  );
+
   return (
     <SalesWorkspace
       orders={result.items}
       total={result.total}
       query={query}
       initialEditOrderId={initialEditOrderId}
+      invoiceSummaryById={invoiceSummaryById}
       clients={clients.map((c) => ({ id: c.id, name: c.name }))}
       products={products}
       locations={locations.map((l) => ({ id: l.id, name: l.name, isDefault: l.isDefault }))}

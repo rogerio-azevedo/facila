@@ -53,6 +53,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/format-currency";
+import { getProductInvoiceStatusMeta } from "@/lib/nfe/status-ui";
 import {
   salesOrderFreightModeLabels,
   salesOrderOperationTypeLabels,
@@ -61,6 +62,7 @@ import {
   type SalesOrderListQuery,
 } from "@/schemas/sales-orders";
 import type { FinancialCategoryOption } from "@/server/dal/financial-categories";
+import type { ProductInvoiceStatusSummary } from "@/server/dal/product-invoices";
 import type { ProductOption } from "@/server/dal/products";
 import type { SalesOrderRecord } from "@/server/dal/sales-orders";
 
@@ -69,6 +71,7 @@ type SalesWorkspaceProps = {
   total: number;
   query: SalesOrderListQuery;
   initialEditOrderId?: string | null;
+  invoiceSummaryById?: Record<string, ProductInvoiceStatusSummary>;
   clients: Array<{ id: string; name: string }>;
   products: ProductOption[];
   locations: Array<{ id: string; name: string; isDefault: boolean }>;
@@ -123,6 +126,7 @@ export function SalesWorkspace({
   total,
   query,
   initialEditOrderId,
+  invoiceSummaryById = {},
   clients,
   products,
   locations,
@@ -573,7 +577,18 @@ export function SalesWorkspace({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {orders.map((order) => (
+                {orders.map((order) => {
+                  const activeInvoice = order.activeProductInvoiceId
+                    ? invoiceSummaryById[order.activeProductInvoiceId]
+                    : undefined;
+                  const activeInvoiceMeta = activeInvoice
+                    ? getProductInvoiceStatusMeta(activeInvoice.status)
+                    : null;
+                  const canDownloadDanfe =
+                    activeInvoice?.status === "authorized" ||
+                    activeInvoice?.status === "cancelled";
+
+                  return (
                   <TableRow key={order.id}>
                     <TableCell className="font-mono text-sm font-semibold text-navy">
                       #{order.orderNumber}
@@ -593,17 +608,28 @@ export function SalesWorkspace({
                       {formatCurrency(Number(order.totalOrderAmount))}
                     </TableCell>
                     <TableCell>
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                          order.status === "confirmed" || order.status === "invoiced"
-                            ? "bg-primary/10 text-primary"
-                            : order.status === "canceled"
-                              ? "bg-destructive/10 text-destructive"
-                              : "bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        {salesOrderStatusLabels[order.status as SalesOrderStatus]}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            order.status === "confirmed" || order.status === "invoiced"
+                              ? "bg-primary/10 text-primary"
+                              : order.status === "canceled"
+                                ? "bg-destructive/10 text-destructive"
+                                : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {salesOrderStatusLabels[order.status as SalesOrderStatus]}
+                        </span>
+                        {activeInvoice && activeInvoiceMeta ? (
+                          <Link
+                            href={`/product-invoices/${activeInvoice.id}`}
+                            title={activeInvoice.xMotivo ?? undefined}
+                            className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold transition-opacity hover:opacity-85 ${activeInvoiceMeta.badgeClass}`}
+                          >
+                            NF-e #{activeInvoice.number} · {activeInvoiceMeta.label}
+                          </Link>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell className="text-right">
                       {order.status === "draft" ? (
@@ -656,24 +682,26 @@ export function SalesWorkspace({
                           <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" asChild>
                             <Link href={`/product-invoices/${order.activeProductInvoiceId}`}>
                               <FileCode2Icon className="h-3.5 w-3.5 text-primary" />
-                              Ver NF-e
+                              {activeInvoice?.status === "rejected" ? "Corrigir NF-e" : "Ver NF-e"}
                             </Link>
                           </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-8 w-8"
-                            title="Baixar DANFE PDF"
-                            asChild
-                          >
-                            <a
-                              href={`/api/product-invoices/${order.activeProductInvoiceId}/file?kind=danfe`}
-                              target="_blank"
-                              rel="noreferrer"
+                          {canDownloadDanfe ? (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8"
+                              title="Baixar DANFE PDF"
+                              asChild
                             >
-                              <FileTextIcon className="h-3.5 w-3.5" />
-                            </a>
-                          </Button>
+                              <a
+                                href={`/api/product-invoices/${order.activeProductInvoiceId}/file?kind=danfe`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <FileTextIcon className="h-3.5 w-3.5" />
+                              </a>
+                            </Button>
+                          ) : null}
                         </div>
                       ) : order.status === "confirmed" ? (
                         <div className="flex justify-end gap-1">
@@ -703,7 +731,8 @@ export function SalesWorkspace({
                       )}
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           )}
