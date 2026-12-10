@@ -13,9 +13,6 @@ const nextConfig: NextConfig = {
     "xml-crypto",
     "@xmldom/xmldom",
   ],
-  outputFileTracingIncludes: {
-    "/*": ["./src/server/nfe/certs/**/*"],
-  },
   experimental: {
     authInterrupts: true,
     taint: true,

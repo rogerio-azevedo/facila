@@ -1,13 +1,12 @@
 import "server-only";
 
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import tls from "node:tls";
 
 import { Agent, request } from "undici";
 
 import { SEFAZ_SOAP_META, type SefazServiceName } from "@/lib/nfe/uf-ibge";
+import { ICP_BRASIL_CA_CERTS } from "@/server/nfe/certs/icp-brasil-chain";
 
 export type SefazTransportErrorKind =
   | "timeout"
@@ -50,30 +49,11 @@ const MAX_CACHED_AGENTS = 32;
 const agentCache = new Map<string, CachedAgent>();
 let cachedCaList: string[] | null = null;
 
-function loadTrustedCaCertificates(): string[] {
+export function loadTrustedCaCertificates(): string[] {
   if (cachedCaList) return cachedCaList;
 
-  const base = [...tls.rootCertificates];
-  const candidatePaths = [
-    path.join(process.cwd(), "src", "server", "nfe", "certs", "icp-brasil-chain.pem"),
-    path.join(process.cwd(), "apps", "web", "src", "server", "nfe", "certs", "icp-brasil-chain.pem"),
-  ];
-
-  for (const pemPath of candidatePaths) {
-    if (fs.existsSync(pemPath)) {
-      const content = fs.readFileSync(pemPath, "utf8");
-      const blocks = content.match(
-        /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g,
-      );
-      if (blocks && blocks.length > 0) {
-        base.push(...blocks);
-      }
-      break;
-    }
-  }
-
-  cachedCaList = base;
-  return base;
+  cachedCaList = [...tls.rootCertificates, ...ICP_BRASIL_CA_CERTS];
+  return cachedCaList;
 }
 
 function getOrCreateMtlsAgent(certPem: string, keyPem: string): Agent {
