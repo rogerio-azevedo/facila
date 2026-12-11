@@ -46,8 +46,26 @@ export const geocodeAddressInputSchema = z.object({
   postalCode: z.string().optional(),
 });
 
+export const geocodeQueryInputSchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .min(3, { error: "Informe pelo menos 3 caracteres do endereço ou CEP." })
+    .max(200, { error: "Endereço muito longo." }),
+});
+
 export type AddressInput = z.infer<typeof addressSchema>;
 export type GeocodeAddressInput = z.infer<typeof geocodeAddressInputSchema>;
+export type GeocodeQueryInput = z.infer<typeof geocodeQueryInputSchema>;
+
+export type GeocodeCandidate = {
+  label: string;
+  latitude: number;
+  longitude: number;
+  neighborhood: string | null;
+  city: string | null;
+  state: string | null;
+};
 
 export type AddressFormState = {
   error?: string;

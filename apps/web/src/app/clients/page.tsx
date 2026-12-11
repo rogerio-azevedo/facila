@@ -1,3 +1,4 @@
+import { MapIcon } from "lucide-react";
 import Link from "next/link";
 
 import { ClientsFilters } from "@/components/clients/clients-filters";
@@ -65,15 +66,23 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
         title="Clientes"
         description="Gerencie os dados contratuais dos seus clientes para faturamento."
         actions={
-          canManageClients ? (
-            <Button asChild>
-              <Link href={newClientHref}>Novo cliente</Link>
-            </Button>
-          ) : (
+          <div className="flex items-center gap-2">
             <Button variant="outline" asChild>
-              <Link href="/crm">Ir para o CRM</Link>
+              <Link href="/maps" className="gap-1.5">
+                <MapIcon className="size-4" aria-hidden="true" />
+                Ver no mapa
+              </Link>
             </Button>
-          )
+            {canManageClients ? (
+              <Button asChild>
+                <Link href={newClientHref}>Novo cliente</Link>
+              </Button>
+            ) : (
+              <Button variant="outline" asChild>
+                <Link href="/crm">Ir para o CRM</Link>
+              </Button>
+            )}
+          </div>
         }
       />
 

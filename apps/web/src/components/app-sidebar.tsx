@@ -17,6 +17,7 @@ import {
   LayersIcon,
   LayoutDashboardIcon,
   LogOutIcon,
+  MapIcon,
   PackageIcon,
   ReceiptIcon,
   ReceiptTextIcon,
@@ -87,6 +88,11 @@ const companyNavigationGroups = [
         href: "/clients",
         label: "Clientes",
         icon: UsersIcon,
+      },
+      {
+        href: "/maps",
+        label: "Mapa de Clientes",
+        icon: MapIcon,
       },
       {
         href: "/contracts",
@@ -215,6 +221,11 @@ const salesNavigationGroups = [
         href: "/clients",
         label: "Clientes",
         icon: UsersIcon,
+      },
+      {
+        href: "/maps",
+        label: "Mapa de Clientes",
+        icon: MapIcon,
       },
     ],
   },

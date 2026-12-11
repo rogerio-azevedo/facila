@@ -12,6 +12,7 @@ import {
   MapPinOffIcon,
   MessageCircleIcon,
   NavigationIcon,
+  PresentationIcon,
   SparklesIcon,
 } from "lucide-react";
 
@@ -148,6 +149,18 @@ export function CrmMapView({ pins, missingCoords }: CrmMapViewProps) {
             <span className="size-2.5 rounded-full bg-primary" aria-hidden="true" />
             Negócio aberto
           </span>
+          <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" asChild>
+            <Link
+              href={
+                selectedPin
+                  ? `/maps?focus=${encodeURIComponent(selectedPin.id)}`
+                  : "/maps"
+              }
+            >
+              <PresentationIcon className="size-3.5" aria-hidden="true" />
+              Mapa completo &amp; apresentação
+            </Link>
+          </Button>
         </div>
       </div>
 

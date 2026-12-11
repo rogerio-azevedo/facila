@@ -102,6 +102,7 @@ export async function createClientWithAddressAction(input: unknown): Promise<Cli
   }
 
   revalidatePath("/clients");
+  revalidatePath("/maps");
   redirect("/clients");
 }
 
@@ -141,6 +142,7 @@ export async function updateClientWithAddressAction(
   }
 
   revalidatePath("/clients");
+  revalidatePath("/maps");
   revalidatePath(`/clients/${clientId}`);
   return { success: true };
 }

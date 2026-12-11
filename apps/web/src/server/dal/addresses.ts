@@ -195,6 +195,37 @@ export async function upsertPrimaryAddressForClient(
   return createAddress({ ...input, clientOwnerId: clientId }, tx);
 }
 
+export async function updatePrimaryAddressCoordinatesForClient(
+  clientId: string,
+  coords: { latitude: number; longitude: number },
+  tx?: DbTransaction,
+): Promise<AddressRecord | null> {
+  const ctx = await requireCompanyContext();
+  if (!can(ctx, "clients:manage")) {
+    throw new ForbiddenError();
+  }
+
+  const database = dbOrTx(tx);
+  const [row] = await database
+    .update(addresses)
+    .set({
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(addresses.companyId, ctx.companyId),
+        eq(addresses.ownerType, "client"),
+        eq(addresses.clientOwnerId, clientId),
+        eq(addresses.isPrimary, true),
+      ),
+    )
+    .returning();
+
+  return row ?? null;
+}
+
 type CreateIssuerAddressParams = AddressInput & {
   issuerOwnerId: string;
 };
