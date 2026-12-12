@@ -52,11 +52,28 @@ export async function listCrmOpportunityLinksByOpportunityIds(
     .orderBy(desc(crmOpportunityLinks.createdAt));
 }
 
+export async function listCrmOpportunityLinksByOpportunityIdInternal(
+  companyId: string,
+  opportunityId: string,
+  tx?: DbTransaction,
+): Promise<CrmOpportunityLinkRecord[]> {
+  return dbOrTx(tx)
+    .select()
+    .from(crmOpportunityLinks)
+    .where(
+      and(
+        eq(crmOpportunityLinks.companyId, companyId),
+        eq(crmOpportunityLinks.opportunityId, opportunityId),
+      ),
+    )
+    .orderBy(desc(crmOpportunityLinks.createdAt));
+}
+
 export async function createCrmOpportunityLinkInternal(
   companyId: string,
   input: {
     opportunityId: string;
-    targetType: "sales_order" | "contract" | "service_order";
+    targetType: "sales_order" | "contract" | "service_order" | "account_receivable";
     targetId: string;
     proposalId?: string | null;
     createdByUserId?: string | null;

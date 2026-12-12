@@ -527,6 +527,44 @@ export async function createAccountReceivable(
   return row!;
 }
 
+export async function createAccountReceivableInternal(
+  companyId: string,
+  input: CreateAccountReceivableInput,
+  tx?: DbTransaction,
+): Promise<AccountReceivableRecord> {
+  const database = dbOrTx(tx);
+  const [row] = await database
+    .insert(accountsReceivable)
+    .values({
+      companyId,
+      clientId: input.clientId,
+      contractId: input.contractId ?? null,
+      salesOrderId: input.salesOrderId ?? null,
+      serviceOrderId: input.serviceOrderId ?? null,
+      billingRunId: input.billingRunId ?? null,
+      origin: input.origin ?? "manual",
+      installmentNumber: input.installmentNumber ?? null,
+      installmentTotal: input.installmentTotal ?? null,
+      description: input.description,
+      amount: input.amount.toFixed(2),
+      competenceDate: input.competenceDate,
+      issueDate: input.issueDate,
+      dueDate: input.dueDate,
+      issuerId: input.issuerId ?? null,
+      issuerServiceProfileId: input.issuerServiceProfileId ?? null,
+      bankAccountId: input.bankAccountId ?? null,
+      categoryId: input.categoryId ?? null,
+      costCenterId: input.costCenterId ?? null,
+      paymentMethod: input.paymentMethod ?? null,
+      unconditionalDiscount: (input.unconditionalDiscount ?? 0).toFixed(2),
+      notes: input.notes ?? null,
+      publicPaymentToken: generatePublicPaymentToken(),
+    })
+    .returning();
+
+  return row!;
+}
+
 export async function updateAccountReceivable(
   accountReceivableId: string,
   input: AccountReceivableUpdateInput,

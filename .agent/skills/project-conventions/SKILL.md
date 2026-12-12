@@ -179,6 +179,7 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `crm_events` | `db/schema/crm-events.ts` | `schemas/crm-events.ts` | `dal/crm-events.ts` | `actions/crm-events.ts` |
 | `crm_proposals` | `db/schema/crm-proposals.ts` | `schemas/crm-proposals.ts` | `dal/crm-proposals.ts` | `actions/crm-proposals.ts` |
 | `crm_proposal_items` | `db/schema/crm-proposal-items.ts` | `schemas/crm-proposal-items.ts` | `dal/crm-proposal-items.ts` | `actions/crm-proposal-items.ts` |
+| `crm_proposal_communications` | `db/schema/crm-proposal-communications.ts` | `schemas/crm-proposal-communications.ts` | `dal/crm-proposal-communications.ts` | `actions/crm-proposal-communications.ts` |
 | `crm_opportunity_links` | `db/schema/crm-opportunity-links.ts` | `schemas/crm-opportunity-links.ts` | `dal/crm-opportunity-links.ts` | `actions/crm-opportunity-links.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`

@@ -20,7 +20,13 @@ const mocks = vi.hoisted(() => {
     listCrmProposalItemsInternal: vi.fn(),
     allocateNextServiceOrderNumber: vi.fn(),
     createCrmOpportunityLinkInternal: vi.fn(),
+    listCrmOpportunityLinksByOpportunityIdInternal: vi.fn(),
     appendCrmEventInternal: vi.fn(),
+    createAccountReceivableInternal: vi.fn(),
+    allocateNextSalesOrderNumber: vi.fn(),
+    createDraftSalesOrderInternal: vi.fn(),
+    createSalesOrderItemsBatch: vi.fn(),
+    ensureDefaultStockLocationForCompany: vi.fn(),
   };
 });
 
@@ -61,6 +67,12 @@ vi.mock("@/server/dal/service-order-sequences", () => ({
 vi.mock("@/server/dal/crm-opportunity-links", () => ({
   createCrmOpportunityLinkInternal: mocks.createCrmOpportunityLinkInternal,
   listCrmOpportunityLinksByOpportunityId: vi.fn(),
+  listCrmOpportunityLinksByOpportunityIdInternal:
+    mocks.listCrmOpportunityLinksByOpportunityIdInternal,
+}));
+
+vi.mock("@/server/dal/accounts-receivable", () => ({
+  createAccountReceivableInternal: mocks.createAccountReceivableInternal,
 }));
 
 vi.mock("@/server/dal/crm-events", () => ({
@@ -68,20 +80,21 @@ vi.mock("@/server/dal/crm-events", () => ({
 }));
 
 vi.mock("@/server/dal/sales-orders", () => ({
-  allocateNextSalesOrderNumber: vi.fn(),
-  createDraftSalesOrderInternal: vi.fn(),
+  allocateNextSalesOrderNumber: mocks.allocateNextSalesOrderNumber,
+  createDraftSalesOrderInternal: mocks.createDraftSalesOrderInternal,
 }));
 
 vi.mock("@/server/dal/sales-order-items", () => ({
-  createSalesOrderItemsBatch: vi.fn(),
+  createSalesOrderItemsBatch: mocks.createSalesOrderItemsBatch,
 }));
 
 vi.mock("@/server/dal/stock-locations", () => ({
-  ensureDefaultStockLocationForCompany: vi.fn(),
+  ensureDefaultStockLocationForCompany: mocks.ensureDefaultStockLocationForCompany,
 }));
 
 import { ForbiddenError, type CompanyContext } from "@/server/dal/context";
 import {
+  createDirectServiceReceivablesFromCrmService,
   createDraftSalesOrderFromCrmService,
   createServiceOrderFromCrmService,
   linkErpDocumentToOpportunityService,
@@ -158,7 +171,17 @@ describe("CRM → ERP handoff services (authorization, scope, and atomic OS allo
     });
     mocks.allocateNextServiceOrderNumber.mockResolvedValue(42);
     mocks.createCrmOpportunityLinkInternal.mockResolvedValue({ id: "link-1" });
+    mocks.listCrmOpportunityLinksByOpportunityIdInternal.mockResolvedValue([]);
     mocks.appendCrmEventInternal.mockResolvedValue({ id: "evt-1" });
+    mocks.allocateNextSalesOrderNumber.mockResolvedValue(101);
+    mocks.ensureDefaultStockLocationForCompany.mockResolvedValue({ id: "loc-1" });
+    mocks.createDraftSalesOrderInternal.mockResolvedValue({ id: "so-1", orderNumber: 101 });
+    mocks.createSalesOrderItemsBatch.mockResolvedValue([]);
+    let arSeq = 0;
+    mocks.createAccountReceivableInternal.mockImplementation(async () => {
+      arSeq += 1;
+      return { id: `ar-${arSeq}` };
+    });
 
     let insertCall = 0;
     mocks.txMock.insert.mockImplementation(() => ({
@@ -314,5 +337,185 @@ describe("CRM → ERP handoff services (authorization, scope, and atomic OS allo
     });
     expect(otherSalesLink).toMatchObject({ success: false, code: "forbidden" });
     expect(mocks.createCrmOpportunityLinkInternal).not.toHaveBeenCalled();
+  });
+
+  it("blocks duplicate sales order generation from the same proposal unless allowDuplicate is set", async () => {
+    const proposalId = "55555555-5555-4555-8555-555555555555";
+    mocks.getCrmProposalByIdInternal.mockResolvedValue({
+      id: proposalId,
+      opportunityId: oppId,
+      code: "PROP-0001-v1",
+      oneTimeSubtotal: "1000.00",
+      freightAmount: "0.00",
+      discountAmount: "0.00",
+      mrrDiscountAmount: "0.00",
+      paymentMethod: "boleto",
+      installmentsCount: 1,
+    });
+    mocks.listCrmOpportunityLinksByOpportunityIdInternal.mockResolvedValue([
+      { id: "lnk-1", targetType: "sales_order", targetId: "so-prev", proposalId },
+    ]);
+
+    const res = await createDraftSalesOrderFromCrmService(salesOwner, {
+      opportunityId: oppId,
+      proposalId,
+    });
+
+    expect(res).toMatchObject({ success: false, code: "invalid_state" });
+    expect(mocks.createDraftSalesOrderInternal).not.toHaveBeenCalled();
+  });
+
+  it("applies proportional discount and freight to sales order on mixed proposals", async () => {
+    const proposalId = "55555555-5555-4555-8555-555555555555";
+    const prodId = "77777777-7777-4777-8777-777777777777";
+    mocks.getCrmProposalByIdInternal.mockResolvedValue({
+      id: proposalId,
+      opportunityId: oppId,
+      code: "PROP-0002-v1",
+      oneTimeSubtotal: "10000.00", // 6000 prod + 4000 svc
+      freightAmount: "150.00",
+      discountAmount: "1000.00",
+      mrrDiscountAmount: "0.00",
+      paymentMethod: "pix",
+      installmentsCount: 2,
+    });
+    mocks.listCrmProposalItemsInternal.mockResolvedValue([
+      {
+        id: "item-prod",
+        itemKind: "product",
+        billingKind: "one_time",
+        productId: prodId,
+        description: "Câmera IP",
+        unit: "UN",
+        quantity: "2.0000",
+        unitPrice: "3000.0000",
+        discount: "0.00",
+        totalPrice: "6000.00",
+      },
+      {
+        id: "item-svc",
+        itemKind: "service",
+        billingKind: "one_time",
+        productId: null,
+        description: "Instalação",
+        unit: "SV",
+        quantity: "1.0000",
+        unitPrice: "4000.0000",
+        discount: "0.00",
+        totalPrice: "4000.00",
+      },
+    ]);
+    mocks.txMock.select.mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue([
+          {
+            id: prodId,
+            sku: "CAM-01",
+            name: "Câmera IP",
+            ncm: "85258919",
+            cest: null,
+            cfopInternal: "5102",
+            unit: "UN",
+            costPrice: "1500.0000",
+            origin: 0,
+            csosn: "102",
+            icmsCst: null,
+          },
+        ]),
+      }),
+    });
+
+    const res = await createDraftSalesOrderFromCrmService(salesOwner, {
+      opportunityId: oppId,
+      proposalId,
+    });
+
+    expect(res).toMatchObject({ success: true, salesOrderId: "so-1", orderNumber: 101 });
+    expect(mocks.createDraftSalesOrderInternal).toHaveBeenCalledWith(
+      companyId,
+      expect.objectContaining({
+        discountAmount: 600, // 60% of 1000 global discount
+        freightAmount: 150,
+        totalProductsAmount: 6000,
+        totalOrderAmount: 5550, // 6000 - 600 + 150
+      }),
+      mocks.txMock,
+    );
+  });
+
+  it("enforces RBAC and creates proportional monthly installments for direct service billing", async () => {
+    const proposalId = "55555555-5555-4555-8555-555555555555";
+
+    await expect(
+      createDirectServiceReceivablesFromCrmService(salesOwner, {
+        opportunityId: oppId,
+        proposalId,
+        firstDueDate: "2027-01-15",
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    mocks.getCrmProposalByIdInternal.mockResolvedValue({
+      id: proposalId,
+      opportunityId: oppId,
+      code: "PROP-0003-v1",
+      oneTimeSubtotal: "10000.00", // 6000 prod + 4000 svc
+      freightAmount: "150.00",
+      discountAmount: "1000.00",
+      mrrDiscountAmount: "0.00",
+      paymentMethod: "boleto",
+      installmentsCount: 3,
+    });
+    mocks.listCrmProposalItemsInternal.mockResolvedValue([
+      {
+        id: "item-prod",
+        itemKind: "product",
+        billingKind: "one_time",
+        productId: "77777777-7777-4777-8777-777777777777",
+        description: "Câmera IP",
+        unit: "UN",
+        quantity: "2.0000",
+        unitPrice: "3000.0000",
+        discount: "0.00",
+        totalPrice: "6000.00",
+      },
+      {
+        id: "item-svc",
+        itemKind: "service",
+        billingKind: "one_time",
+        productId: null,
+        description: "Instalação",
+        unit: "SV",
+        quantity: "1.0000",
+        unitPrice: "4000.0000",
+        discount: "0.00",
+        totalPrice: "4000.00",
+      },
+    ]);
+
+    const res = await createDirectServiceReceivablesFromCrmService(
+      adminCtx,
+      {
+        opportunityId: oppId,
+        proposalId,
+        firstDueDate: "2027-01-15",
+        installmentsCount: 3,
+      },
+      "Admin",
+    );
+
+    expect(res).toMatchObject({
+      success: true,
+      totalAmount: 3600, // 4000 - 400 proportional discount
+      installmentsCount: 3,
+    });
+    expect(mocks.createAccountReceivableInternal).toHaveBeenCalledTimes(3);
+    expect(mocks.createCrmOpportunityLinkInternal).toHaveBeenCalledWith(
+      companyId,
+      expect.objectContaining({
+        targetType: "account_receivable",
+        proposalId,
+      }),
+      mocks.txMock,
+    );
   });
 });

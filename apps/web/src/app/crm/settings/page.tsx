@@ -18,6 +18,11 @@ export default async function CrmSettingsPage() {
         proposalValidDaysDefault: bundle.settings.proposalValidDaysDefault,
         whatsappDefaultTemplate: bundle.settings.whatsappDefaultTemplate,
         proposalTermsDefault: bundle.settings.proposalTermsDefault,
+        proposalEmailSubjectTemplate: bundle.settings.proposalEmailSubjectTemplate,
+        proposalEmailBodyTemplate: bundle.settings.proposalEmailBodyTemplate,
+        autoMoveStageOnProposalSent: bundle.settings.autoMoveStageOnProposalSent,
+        notifyOwnerOnProposalEvents: bundle.settings.notifyOwnerOnProposalEvents,
+        allowSalesViewMargin: bundle.settings.allowSalesViewMargin,
         timezone: bundle.settings.timezone,
       }}
       pipelines={bundle.pipelines.map((p) => ({

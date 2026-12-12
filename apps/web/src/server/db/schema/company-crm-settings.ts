@@ -33,6 +33,21 @@ export const companyCrmSettings = pgTable(
       .notNull()
       .default("Olá {{contato}}, aqui é {{vendedor}} da {{empresa}}. Tudo bem?"),
     proposalTermsDefault: text("proposal_terms_default"),
+    proposalEmailSubjectTemplate: varchar("proposal_email_subject_template", { length: 240 })
+      .notNull()
+      .default("Proposta / Orçamento {{proposta}} — {{empresa}}"),
+    proposalEmailBodyTemplate: text("proposal_email_body_template")
+      .notNull()
+      .default(
+        "Olá {{contato}},\n\nSegue nossa proposta / orçamento {{proposta}} preparada pela {{empresa}}.\nVocê pode visualizar todos os detalhes e aprovar diretamente pelo botão abaixo.\n\nQualquer dúvida, estou à disposição!",
+      ),
+    autoMoveStageOnProposalSent: boolean("auto_move_stage_on_proposal_sent")
+      .notNull()
+      .default(true),
+    notifyOwnerOnProposalEvents: boolean("notify_owner_on_proposal_events")
+      .notNull()
+      .default(true),
+    allowSalesViewMargin: boolean("allow_sales_view_margin").notNull().default(false),
     timezone: varchar("timezone", { length: 64 }).notNull().default("America/Sao_Paulo"),
     updatedByUserId: text("updated_by_user_id").references(() => users.id, {
       onDelete: "set null",

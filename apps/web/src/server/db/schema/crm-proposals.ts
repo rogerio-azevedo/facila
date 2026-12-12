@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   check,
   date,
   index,
@@ -38,6 +39,9 @@ export const crmProposals = pgTable(
     opportunityId: uuid("opportunity_id")
       .notNull()
       .references(() => crmOpportunities.id, { onDelete: "cascade" }),
+    parentProposalId: uuid("parent_proposal_id").references((): AnyPgColumn => crmProposals.id, {
+      onDelete: "set null",
+    }),
     proposalNumber: integer("proposal_number").notNull(),
     versionNumber: integer("version_number").notNull().default(1),
     code: varchar("code", { length: 32 }).notNull(),
@@ -51,7 +55,13 @@ export const crmProposals = pgTable(
     mrrSubtotal: numeric("mrr_subtotal", { precision: 12, scale: 2 })
       .notNull()
       .default("0.00"),
+    freightAmount: numeric("freight_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
     discountAmount: numeric("discount_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    mrrDiscountAmount: numeric("mrr_discount_amount", { precision: 12, scale: 2 })
       .notNull()
       .default("0.00"),
     totalOneTimeAmount: numeric("total_one_time_amount", { precision: 12, scale: 2 })
@@ -63,7 +73,11 @@ export const crmProposals = pgTable(
     paymentMethod: varchar("payment_method", { length: 24 }).notNull().default("boleto"),
     installmentsCount: integer("installments_count").notNull().default(1),
     paymentTerms: text("payment_terms"),
+    scopeSummary: text("scope_summary"),
+    deliveryTerms: varchar("delivery_terms", { length: 240 }),
+    warrantyTerms: varchar("warranty_terms", { length: 240 }),
     notes: text("notes"),
+    internalNotes: text("internal_notes"),
     sentAt: timestamp("sent_at", { mode: "date", withTimezone: true }),
     firstViewedAt: timestamp("first_viewed_at", { mode: "date", withTimezone: true }),
     lastViewedAt: timestamp("last_viewed_at", { mode: "date", withTimezone: true }),
@@ -82,6 +96,7 @@ export const crmProposals = pgTable(
   },
   (table) => [
     index("crm_proposals_company_id_idx").on(table.companyId),
+    index("crm_proposals_company_status_idx").on(table.companyId, table.status),
     index("crm_proposals_opportunity_id_idx").on(table.opportunityId),
     uniqueIndex("crm_proposals_company_code_uidx").on(table.companyId, table.code),
     uniqueIndex("crm_proposals_public_token_uidx").on(table.publicToken),

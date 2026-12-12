@@ -95,7 +95,18 @@ export async function renderProposalPdfBuffer(loaded: LoadedPublicProposal): Pro
         `Preparada para: ${loaded.customer.tradeName || loaded.customer.name}  •  Emissão: ${fmtDate(loaded.proposal.createdAt)}`,
       );
 
-    doc.moveDown(1);
+    doc.moveDown(0.7);
+
+    if (loaded.proposal.scopeSummary) {
+      doc.fillColor(navy).font("Helvetica-Bold").fontSize(10).text("Diagnóstico / Escopo", 44);
+      doc.moveDown(0.2);
+      doc
+        .fillColor(dark)
+        .font("Helvetica")
+        .fontSize(9)
+        .text(loaded.proposal.scopeSummary, { width: pageWidth });
+      doc.moveDown(0.7);
+    }
 
     const oneTimeItems = loaded.items.filter((i) => i.billingKind === "one_time");
     const recurringItems = loaded.items.filter((i) => i.billingKind === "recurring");
@@ -157,10 +168,21 @@ export async function renderProposalPdfBuffer(loaded: LoadedPublicProposal): Pro
 
     // Resumo Financeiro
     const boxY = doc.y + 4;
-    doc.rect(44, boxY, pageWidth, 72).fill("#f5f7fa");
+    const hasFreight = Number(loaded.proposal.freightAmount || 0) > 0;
+    const hasDiscount = Number(loaded.proposal.discountAmount || 0) > 0;
+    const boxHeight = 68 + (hasFreight ? 14 : 0) + (hasDiscount ? 14 : 0);
+    doc.rect(44, boxY, pageWidth, boxHeight).fill("#f5f7fa");
     doc.fillColor(navy).font("Helvetica-Bold").fontSize(10).text("Resumo de Investimento", 56, boxY + 10);
 
     let lineY = boxY + 28;
+    if (hasFreight) {
+      doc
+        .fillColor(muted)
+        .font("Helvetica")
+        .fontSize(8.5)
+        .text(`Frete / Deslocamento: ${fmtBrl(loaded.proposal.freightAmount)}`, 56, lineY);
+      lineY += 14;
+    }
     if (Number(loaded.proposal.totalOneTimeAmount) > 0) {
       doc
         .fillColor(dark)
@@ -190,7 +212,7 @@ export async function renderProposalPdfBuffer(loaded: LoadedPublicProposal): Pro
       lineY += 16;
     }
 
-    if (Number(loaded.proposal.discountAmount) > 0) {
+    if (hasDiscount) {
       doc
         .fillColor(muted)
         .font("Helvetica")
@@ -198,7 +220,7 @@ export async function renderProposalPdfBuffer(loaded: LoadedPublicProposal): Pro
         .text(`Desconto aplicado: ${fmtBrl(loaded.proposal.discountAmount)}`, 56, lineY);
     }
 
-    doc.y = boxY + 86;
+    doc.y = boxY + boxHeight + 14;
 
     // Condições comerciais
     doc
@@ -214,6 +236,23 @@ export async function renderProposalPdfBuffer(loaded: LoadedPublicProposal): Pro
       .text(
         `Forma de pagamento: ${PAYMENT_LABELS[loaded.proposal.paymentMethod] ?? loaded.proposal.paymentMethod} (${loaded.proposal.installmentsCount}x)`,
       );
+
+    if (loaded.proposal.deliveryTerms) {
+      doc.moveDown(0.2);
+      doc
+        .fillColor(dark)
+        .fontSize(9)
+        .text(`Prazo de entrega / execução: ${loaded.proposal.deliveryTerms}`, {
+          width: pageWidth,
+        });
+    }
+    if (loaded.proposal.warrantyTerms) {
+      doc.moveDown(0.2);
+      doc
+        .fillColor(dark)
+        .fontSize(9)
+        .text(`Garantia: ${loaded.proposal.warrantyTerms}`, { width: pageWidth });
+    }
 
     if (loaded.proposal.paymentTerms) {
       doc.moveDown(0.3);

@@ -71,4 +71,5 @@ export * from "./crm-activities";
 export * from "./crm-events";
 export * from "./crm-proposals";
 export * from "./crm-proposal-items";
+export * from "./crm-proposal-communications";
 export * from "./crm-opportunity-links";

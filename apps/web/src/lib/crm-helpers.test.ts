@@ -4,6 +4,8 @@ import {
   buildGoogleMapsDirectionsUrl,
   buildWhatsappUrl,
   classifyNextActionHealth,
+  computeInstallmentAmounts,
+  computeProportionalOneTimeDiscount,
   computeProposalTotals,
   computeWeightedForecast,
   formatProposalCode,
@@ -118,5 +120,46 @@ describe("CRM pure domain helpers", () => {
     expect(
       isProposalExpired("2026-12-15", new Date("2026-12-09T10:00:00.000Z")),
     ).toBe(false);
+  });
+
+  it("computes freight, explicit MRR discount, proportional discount split, and cent-exact installments", () => {
+    const res = computeProposalTotals({
+      items: [
+        { billingKind: "one_time", quantity: 2, unitPrice: 3000, discount: 0 }, // 6000 products
+        { billingKind: "one_time", quantity: 1, unitPrice: 4000, discount: 0 }, // 4000 services
+        { billingKind: "recurring", quantity: 1, unitPrice: 500, discount: 0 },
+      ],
+      globalDiscount: 1000,
+      mrrDiscount: 50,
+      freightAmount: 250,
+    });
+
+    expect(res.oneTimeSubtotal).toBe("10000.00");
+    expect(res.freightAmount).toBe("250.00");
+    expect(res.oneTimeDiscountAmount).toBe("1000.00");
+    expect(res.mrrDiscountAmount).toBe("50.00");
+    expect(res.discountAmount).toBe("1050.00");
+    expect(res.totalOneTimeAmount).toBe("9250.00");
+    expect(res.totalMrrAmount).toBe("450.00");
+
+    // 60% produtos -> 600 de desconto; 40% serviços -> 400 de desconto
+    expect(
+      computeProportionalOneTimeDiscount({
+        subsetSubtotal: 6000,
+        totalOneTimeSubtotal: 10000,
+        oneTimeGlobalDiscount: 1000,
+      }),
+    ).toBe(600);
+    expect(
+      computeProportionalOneTimeDiscount({
+        subsetSubtotal: 4000,
+        totalOneTimeSubtotal: 10000,
+        oneTimeGlobalDiscount: 1000,
+      }),
+    ).toBe(400);
+
+    // Cent-exact split
+    expect(computeInstallmentAmounts(100, 3)).toEqual([33.33, 33.33, 33.34]);
+    expect(computeInstallmentAmounts(1500, 3)).toEqual([500, 500, 500]);
   });
 });

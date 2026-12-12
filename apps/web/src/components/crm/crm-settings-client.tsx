@@ -27,6 +27,11 @@ type CrmSettingsClientProps = {
     proposalValidDaysDefault: number;
     whatsappDefaultTemplate: string;
     proposalTermsDefault: string | null;
+    proposalEmailSubjectTemplate: string;
+    proposalEmailBodyTemplate: string;
+    autoMoveStageOnProposalSent: boolean;
+    notifyOwnerOnProposalEvents: boolean;
+    allowSalesViewMargin: boolean;
     timezone: string;
   };
   pipelines: Array<{ id: string; name: string; isDefault: boolean }>;
@@ -63,6 +68,17 @@ export function CrmSettingsClient({
   const [proposalValidDays, setProposalValidDays] = useState(settings.proposalValidDaysDefault);
   const [waTemplate, setWaTemplate] = useState(settings.whatsappDefaultTemplate);
   const [proposalTerms, setProposalTerms] = useState(settings.proposalTermsDefault ?? "");
+  const [emailSubjectTemplate, setEmailSubjectTemplate] = useState(
+    settings.proposalEmailSubjectTemplate,
+  );
+  const [emailBodyTemplate, setEmailBodyTemplate] = useState(settings.proposalEmailBodyTemplate);
+  const [autoMoveStageOnSend, setAutoMoveStageOnSend] = useState(
+    settings.autoMoveStageOnProposalSent,
+  );
+  const [notifyOwnerOnEvents, setNotifyOwnerOnEvents] = useState(
+    settings.notifyOwnerOnProposalEvents,
+  );
+  const [allowSalesViewMargin, setAllowSalesViewMargin] = useState(settings.allowSalesViewMargin);
 
   const [newPipelineName, setNewPipelineName] = useState("");
   const [newReasonName, setNewReasonName] = useState("");
@@ -81,6 +97,11 @@ export function CrmSettingsClient({
         proposalValidDaysDefault: proposalValidDays,
         whatsappDefaultTemplate: waTemplate,
         proposalTermsDefault: proposalTerms.trim() || null,
+        proposalEmailSubjectTemplate: emailSubjectTemplate,
+        proposalEmailBodyTemplate: emailBodyTemplate,
+        autoMoveStageOnProposalSent: autoMoveStageOnSend,
+        notifyOwnerOnProposalEvents: notifyOwnerOnEvents,
+        allowSalesViewMargin,
         timezone: settings.timezone,
       });
       if (!res.success) setError(res.error);
@@ -175,6 +196,31 @@ export function CrmSettingsClient({
                 />
                 Permitir que Vendedores visualizem indicadores consolidados da equipe inteira
               </label>
+              <label className="flex items-center gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={autoMoveStageOnSend}
+                  onChange={(e) => setAutoMoveStageOnSend(e.target.checked)}
+                />
+                Avançar automaticamente a negociação para &ldquo;Proposta / Orçamento&rdquo; ao enviar
+              </label>
+              <label className="flex items-center gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={notifyOwnerOnEvents}
+                  onChange={(e) => setNotifyOwnerOnEvents(e.target.checked)}
+                />
+                Notificar consultor por e-mail quando o cliente abrir, aprovar ou pedir ajuste no
+                orçamento
+              </label>
+              <label className="flex items-center gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={allowSalesViewMargin}
+                  onChange={(e) => setAllowSalesViewMargin(e.target.checked)}
+                />
+                Permitir que Vendedores visualizem custo e margem estimada no editor de orçamento
+              </label>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
@@ -224,6 +270,31 @@ export function CrmSettingsClient({
                 placeholder="Garantia, prazos de entrega/instalação, condições gerais..."
                 className="w-full rounded-md border bg-background px-3 py-2 text-xs"
               />
+            </div>
+
+            <div className="grid gap-3 border-t pt-3 sm:grid-cols-1">
+              <div className="space-y-1">
+                <Label className="text-xs">
+                  Assunto padrão do e-mail de envio (variáveis: {"{{proposta}}"}, {"{{titulo}}"},{" "}
+                  {"{{empresa}}"}, {"{{contato}}"})
+                </Label>
+                <Input
+                  value={emailSubjectTemplate}
+                  onChange={(e) => setEmailSubjectTemplate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">
+                  Mensagem padrão do e-mail de envio (variáveis: {"{{contato}}"}, {"{{proposta}}"},{" "}
+                  {"{{valor}}"}, {"{{validade}}"}, {"{{empresa}}"}, {"{{vendedor}}"})
+                </Label>
+                <textarea
+                  rows={4}
+                  value={emailBodyTemplate}
+                  onChange={(e) => setEmailBodyTemplate(e.target.value)}
+                  className="w-full rounded-md border bg-background px-3 py-2 text-xs"
+                />
+              </div>
             </div>
 
             <div className="flex justify-end">

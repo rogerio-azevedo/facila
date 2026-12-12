@@ -12,7 +12,8 @@ export const crmProposalStatusSchema = z.enum([
 
 export const crmProposalSchema = z.object({
   opportunityId: z.uuid(),
-  title: z.string().trim().min(2, "Informe o título da proposta.").max(180),
+  parentProposalId: z.uuid().optional().nullable(),
+  title: z.string().trim().min(2, "Informe o título da proposta / orçamento.").max(180),
   validUntil: z
     .string()
     .trim()
@@ -20,16 +21,25 @@ export const crmProposalSchema = z.object({
     .optional()
     .nullable()
     .or(z.literal("")),
+  freightAmount: z.coerce.number().min(0).max(999999999).default(0),
   discountAmount: z.coerce.number().min(0).max(999999999).default(0),
+  mrrDiscountAmount: z.coerce.number().min(0).max(999999999).default(0),
   paymentMethod: z
     .enum(["pix", "boleto", "transfer", "cash", "credit_card", "debit_card", "other"])
     .default("boleto"),
   installmentsCount: z.coerce.number().int().min(1).max(60).default(1),
-  paymentTerms: z.string().trim().max(1000).optional().nullable(),
+  paymentTerms: z.string().trim().max(2000).optional().nullable(),
+  scopeSummary: z.string().trim().max(4000).optional().nullable(),
+  deliveryTerms: z.string().trim().max(240).optional().nullable(),
+  warrantyTerms: z.string().trim().max(240).optional().nullable(),
   notes: z.string().trim().max(4000).optional().nullable(),
+  internalNotes: z.string().trim().max(4000).optional().nullable(),
 });
 
+export const crmProposalStandaloneDraftSchema = crmProposalSchema.omit({ opportunityId: true });
+
 export type CrmProposalInput = z.infer<typeof crmProposalSchema>;
+export type CrmProposalStandaloneDraftInput = z.infer<typeof crmProposalStandaloneDraftSchema>;
 
 export const publicProposalAcceptSchema = z.object({
   token: z.string().trim().min(16).max(128),

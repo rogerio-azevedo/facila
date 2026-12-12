@@ -8,12 +8,12 @@ import { getCompanyById } from "@/server/dal/companies";
 import { ForbiddenError } from "@/server/dal/context";
 import { getCrmAccountById } from "@/server/dal/crm-accounts";
 import { listCrmActivities } from "@/server/dal/crm-activities";
+import { listCrmContactsByAccountId } from "@/server/dal/crm-contacts";
 import { listCrmEvents } from "@/server/dal/crm-events";
 import { getCrmOpportunityById } from "@/server/dal/crm-opportunities";
 import { listCrmProposalItemsByProposalIds } from "@/server/dal/crm-proposal-items";
 import { listCrmProposalsByOpportunityId } from "@/server/dal/crm-proposals";
-import { listProductOptions } from "@/server/dal/products";
-import { listServiceCatalog } from "@/server/dal/service-catalog";
+import { getMailTransportStatus } from "@/server/email/smtp-sender";
 import { can } from "@/server/policies";
 import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
@@ -63,15 +63,13 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
   if (accountForbidden) forbidden();
   if (!account) notFound();
 
-  const [proposals, activities, events, erpProgress, productOpts, serviceRes] =
-    await Promise.all([
-      listCrmProposalsByOpportunityId(opp.id),
-      listCrmActivities({ opportunityId: opp.id, limit: 100 }),
-      listCrmEvents({ opportunityId: opp.id, limit: 100 }),
-      getOpportunityErpProgress(ctx.companyId, opp.id),
-      listProductOptions(),
-      listServiceCatalog({ q: "", status: "active" }),
-    ]);
+  const [proposals, activities, events, erpProgress, contacts] = await Promise.all([
+    listCrmProposalsByOpportunityId(opp.id),
+    listCrmActivities({ opportunityId: opp.id, limit: 100 }),
+    listCrmEvents({ opportunityId: opp.id, limit: 100 }),
+    getOpportunityErpProgress(ctx.companyId, opp.id),
+    listCrmContactsByAccountId(account.id),
+  ]);
 
   const proposalItems = await listCrmProposalItemsByProposalIds(proposals.map((p) => p.id));
   const proposalHasProducts = new Set(
@@ -79,6 +77,33 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
       .filter((i) => i.itemKind === "product" && i.productId && i.billingKind === "one_time")
       .map((i) => i.proposalId),
   );
+  const itemsByProposalId = new Map<
+    string,
+    Array<{
+      id: string;
+      itemKind: "product" | "service" | "custom";
+      billingKind: "one_time" | "recurring";
+      productId: string | null;
+      description: string;
+      quantity: number;
+      unit: string;
+      totalPrice: number;
+    }>
+  >();
+  for (const item of proposalItems) {
+    const arr = itemsByProposalId.get(item.proposalId) ?? [];
+    arr.push({
+      id: item.id,
+      itemKind: item.itemKind,
+      billingKind: item.billingKind,
+      productId: item.productId,
+      description: item.description,
+      quantity: Number(item.quantity),
+      unit: item.unit,
+      totalPrice: Number(item.totalPrice),
+    });
+    itemsByProposalId.set(item.proposalId, arr);
+  }
 
   const openStages = bundle.stages
     .filter((s) => s.pipelineId === opp.pipelineId && s.kind === "open")
@@ -88,6 +113,8 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
   const lossReasonName = opp.lossReasonId
     ? (bundle.lossReasons.find((r) => r.id === opp.lossReasonId)?.name ?? null)
     : null;
+
+  const mailStatus = getMailTransportStatus();
 
   return (
     <OpportunityDetailClient
@@ -125,6 +152,12 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
         phone: account.phone,
         email: account.email,
       }}
+      contacts={contacts.map((c) => ({
+        name: c.name,
+        email: c.email,
+        phone: c.phone,
+        roleTitle: c.roleTitle,
+      }))}
       openStages={openStages}
       lossReasons={bundle.lossReasons
         .filter((r) => r.isActive)
@@ -136,15 +169,24 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
         status: p.status,
         publicToken: p.publicToken,
         validUntil: p.validUntil ? p.validUntil.toISOString().slice(0, 10) : null,
+        oneTimeSubtotal: Number(p.oneTimeSubtotal),
+        freightAmount: Number(p.freightAmount),
+        discountAmount: Number(p.discountAmount),
+        mrrDiscountAmount: Number(p.mrrDiscountAmount),
         totalOneTimeAmount: Number(p.totalOneTimeAmount),
         totalMrrAmount: Number(p.totalMrrAmount),
+        paymentMethod: p.paymentMethod,
+        installmentsCount: p.installmentsCount,
+        scopeSummary: p.scopeSummary,
         viewCount: p.viewCount,
         lastViewedAt: p.lastViewedAt ? p.lastViewedAt.toISOString() : null,
         acceptedAt: p.acceptedAt ? p.acceptedAt.toISOString() : null,
         acceptedByName: p.acceptedByName,
+        acceptedByDocument: p.acceptedByDocument,
         rejectionReason: p.rejectionReason,
         createdAt: p.createdAt.toISOString(),
         hasProductItems: proposalHasProducts.has(p.id),
+        items: itemsByProposalId.get(p.id) ?? [],
       }))}
       activities={activities.map((a) => ({
         id: a.id,
@@ -166,30 +208,18 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
         createdAt: e.createdAt.toISOString(),
       }))}
       erpProgress={erpProgress}
-      products={productOpts.map((p) => ({
-        id: p.id,
-        sku: p.sku,
-        name: p.name,
-        unit: p.unit,
-        unitPrice: Number(p.unitPrice),
-      }))}
-      services={serviceRes.items.map((s) => ({
-        id: s.id,
-        code: s.code,
-        name: s.name,
-        unit: s.unit,
-        unitPrice: Number(s.unitPrice),
-      }))}
       companyName={company?.name ?? "Nossa Empresa"}
       sellerName={session?.user?.name ?? "Consultor"}
-      defaultValidDays={bundle.settings.proposalValidDaysDefault}
-      defaultProposalTerms={bundle.settings.proposalTermsDefault}
       whatsappTemplate={bundle.settings.whatsappDefaultTemplate}
+      emailConfigured={mailStatus.configured}
+      defaultEmailSubject={bundle.settings.proposalEmailSubjectTemplate}
+      defaultEmailBody={bundle.settings.proposalEmailBodyTemplate}
       canCreateContract={can(ctx, "contracts:manage")}
       canCreateSalesOrder={can(ctx, "crm:handoff:sales-order") || can(ctx, "sales-orders:manage")}
       canCreateServiceOrder={
         can(ctx, "crm:handoff:service-order") || can(ctx, "service-orders:manage")
       }
+      canCreateDirectReceivables={can(ctx, "accounts-receivable:manage")}
     />
   );
 }

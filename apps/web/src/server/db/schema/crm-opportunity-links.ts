@@ -17,6 +17,7 @@ export const crmOpportunityLinkTargetEnum = pgEnum("crm_opportunity_link_target"
   "sales_order",
   "contract",
   "service_order",
+  "account_receivable",
 ]);
 
 export const crmOpportunityLinks = pgTable(

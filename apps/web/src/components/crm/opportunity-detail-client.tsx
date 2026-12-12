@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
   AlertTriangleIcon,
@@ -10,14 +11,18 @@ import {
   CheckIcon,
   ClipboardListIcon,
   CopyIcon,
+  CopyPlusIcon,
   ExternalLinkIcon,
   EyeIcon,
   FileDownIcon,
+  FileSpreadsheetIcon,
   FileTextIcon,
   Loader2Icon,
-  MessageCircleIcon,
+  PencilIcon,
+  RocketIcon,
   RotateCcwIcon,
   SearchIcon,
+  SendIcon,
   ShoppingCartIcon,
   XCircleIcon,
 } from "lucide-react";
@@ -32,15 +37,19 @@ import {
   createDraftSalesOrderFromCrmAction,
   createServiceOrderFromCrmAction,
 } from "@/actions/crm-opportunity-links";
+import { duplicateCrmProposalRevisionAction } from "@/actions/crm-proposals";
 import {
   ActivityQuickBar,
   CompleteAndFollowUpDialog,
 } from "@/components/crm/activity-quick-bar";
 import {
-  ProposalBuilderDialog,
-  type CatalogProductOption,
-  type CatalogServiceOption,
-} from "@/components/crm/proposal-builder-dialog";
+  ConvertProposalErpDialog,
+  type ConvertProposalItemDto,
+} from "@/components/crm/convert-proposal-erp-dialog";
+import {
+  ProposalSendDialog,
+  type ProposalSendContactOption,
+} from "@/components/crm/proposal-send-dialog";
 import { LoseOpportunityDialog, WinOpportunityDialog } from "@/components/crm/win-lose-dialogs";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -48,7 +57,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  buildWhatsappUrl,
   CRM_ACTIVITY_OUTCOME_LABELS,
   CRM_ACTIVITY_TYPE_LABELS,
   CRM_PROPOSAL_STATUS_LABELS,
@@ -57,6 +65,33 @@ import {
 } from "@/lib/crm-helpers";
 import { formatCurrency } from "@/lib/format-currency";
 import type { OpportunityErpProgress } from "@/server/crm/erp-handoff-service";
+
+type OpportunityProposalDto = {
+  id: string;
+  code: string;
+  title: string;
+  status: string;
+  publicToken: string;
+  validUntil: string | null;
+  oneTimeSubtotal: number;
+  freightAmount: number;
+  discountAmount: number;
+  mrrDiscountAmount: number;
+  totalOneTimeAmount: number;
+  totalMrrAmount: number;
+  paymentMethod: string;
+  installmentsCount: number;
+  scopeSummary: string | null;
+  viewCount: number;
+  lastViewedAt: string | null;
+  acceptedAt: string | null;
+  acceptedByName: string | null;
+  acceptedByDocument: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
+  hasProductItems: boolean;
+  items: ConvertProposalItemDto[];
+};
 
 type OpportunityDetailClientProps = {
   opportunity: {
@@ -90,25 +125,10 @@ type OpportunityDetailClientProps = {
     phone: string | null;
     email: string | null;
   };
+  contacts: ProposalSendContactOption[];
   openStages: Array<{ id: string; name: string; probabilityPercent: number }>;
   lossReasons: Array<{ id: string; name: string }>;
-  proposals: Array<{
-    id: string;
-    code: string;
-    title: string;
-    status: string;
-    publicToken: string;
-    validUntil: string | null;
-    totalOneTimeAmount: number;
-    totalMrrAmount: number;
-    viewCount: number;
-    lastViewedAt: string | null;
-    acceptedAt: string | null;
-    acceptedByName: string | null;
-    rejectionReason: string | null;
-    createdAt: string;
-    hasProductItems: boolean;
-  }>;
+  proposals: OpportunityProposalDto[];
   activities: Array<{
     id: string;
     type: string;
@@ -129,73 +149,82 @@ type OpportunityDetailClientProps = {
     createdAt: string;
   }>;
   erpProgress: OpportunityErpProgress;
-  products: CatalogProductOption[];
-  services: CatalogServiceOption[];
   companyName: string;
   sellerName: string;
-  defaultValidDays: number;
-  defaultProposalTerms: string | null;
   whatsappTemplate: string;
+  emailConfigured: boolean;
+  defaultEmailSubject: string;
+  defaultEmailBody: string;
   canCreateContract: boolean;
   canCreateSalesOrder: boolean;
   canCreateServiceOrder: boolean;
+  canCreateDirectReceivables: boolean;
 };
 
 export function OpportunityDetailClient({
   opportunity,
   account,
+  contacts,
   openStages,
   lossReasons,
   proposals,
   activities,
   events,
   erpProgress,
-  products,
-  services,
   companyName,
   sellerName,
-  defaultValidDays,
-  defaultProposalTerms,
   whatsappTemplate,
+  emailConfigured,
+  defaultEmailSubject,
+  defaultEmailBody,
   canCreateContract,
   canCreateSalesOrder,
   canCreateServiceOrder,
+  canCreateDirectReceivables,
 }: OpportunityDetailClientProps) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [winOpen, setWinOpen] = useState(false);
   const [loseOpen, setLoseOpen] = useState(false);
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [sendTarget, setSendTarget] = useState<OpportunityProposalDto | null>(null);
   const [completeTarget, setCompleteTarget] = useState<{
     id: string;
     title: string;
     type: string;
+    opportunityId?: string | null;
   } | null>(null);
   const [copiedProposalId, setCopiedProposalId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Resolver cadastro pendente inline
-  const [pendingDoc, setPendingDoc] = useState(account.normalizedDocument ?? "");
+  const acceptedProposal = proposals.find((p) => p.status === "accepted") ?? null;
+  const activeProposal =
+    acceptedProposal ??
+    proposals.find((p) => p.status !== "superseded") ??
+    proposals[0] ??
+    null;
+
+  // Resolver cadastro pendente inline (já pré-preenche documento vindo do aceite digital!)
+  const [pendingDoc, setPendingDoc] = useState(
+    account.normalizedDocument ?? acceptedProposal?.acceptedByDocument ?? "",
+  );
   const [pendingLegalName, setPendingLegalName] = useState(account.name);
   const [cnpjLoading, setCnpjLoading] = useState(false);
 
   const pendingActivities = activities.filter((a) => a.status === "pending");
   const completedActivities = activities.filter((a) => a.status !== "pending");
-  const activeProposal =
-    proposals.find((p) => p.status === "accepted") ??
-    proposals.find((p) => p.status !== "superseded") ??
-    proposals[0] ??
-    null;
 
   // Stepper Lead-to-Cash 360°
   const steps = [
     { label: "Lead", done: true },
-    { label: "Proposta", done: proposals.length > 0 },
+    { label: "Proposta / Orçamento", done: proposals.length > 0 },
     { label: "Ganho", done: opportunity.status === "won" },
     {
       label: "Cliente ERP",
       done: Boolean(account.clientId) && opportunity.conversionStatus === "linked",
     },
-    { label: "Pedido / Contrato / OS", done: erpProgress.hasOperationalDocument },
+    { label: "Pedido / OS / Faturamento", done: erpProgress.hasOperationalDocument },
     { label: "Nota Fiscal", done: erpProgress.hasAuthorizedInvoice },
     { label: "Pago", done: erpProgress.hasPaidReceivable },
   ];
@@ -221,6 +250,18 @@ export function OpportunityDetailClient({
         version: opportunity.version,
       });
       if (!res.success) setError(res.error);
+    });
+  }
+
+  function handleReviseProposal(proposalId: string) {
+    setError(null);
+    startTransition(async () => {
+      const res = await duplicateCrmProposalRevisionAction(proposalId);
+      if (!res.success) {
+        setError(res.error);
+        return;
+      }
+      router.push(`/crm/proposals/${res.proposalId}/edit`);
     });
   }
 
@@ -336,17 +377,12 @@ export function OpportunityDetailClient({
 
             {opportunity.status === "open" ? (
               <>
-                <ProposalBuilderDialog
-                  opportunityId={opportunity.id}
-                  defaultTitle={opportunity.title}
-                  defaultValidDays={defaultValidDays}
-                  defaultTerms={defaultProposalTerms}
-                  products={products}
-                  services={services}
-                  onCreated={(url) => {
-                    setFeedback(`Proposta gerada! Link Mágico pronto: ${url}`);
-                  }}
-                />
+                <Button size="sm" className="gap-1.5" asChild>
+                  <Link href={`/crm/proposals/new?opportunityId=${opportunity.id}`}>
+                    <FileSpreadsheetIcon className="size-4" aria-hidden="true" />
+                    Novo Orçamento
+                  </Link>
+                </Button>
                 <Button
                   size="sm"
                   onClick={() => setWinOpen(true)}
@@ -403,6 +439,38 @@ export function OpportunityDetailClient({
         </CardContent>
       </Card>
 
+      {/* Banner de Proposta Aprovada aguardando fechamento */}
+      {opportunity.status === "open" && acceptedProposal ? (
+        <Card className="border-success/50 bg-success-soft/35">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex items-start gap-2.5 text-xs">
+              <CheckCircle2Icon className="mt-0.5 size-5 shrink-0 text-success" />
+              <div>
+                <p className="text-sm font-bold text-navy">
+                  Proposta {acceptedProposal.code} aprovada digitalmente por{" "}
+                  {acceptedProposal.acceptedByName || "Cliente"}!
+                </p>
+                <p className="text-muted-foreground">
+                  Clique em concluir venda para converter o lead em Cliente ERP
+                  {acceptedProposal.acceptedByDocument
+                    ? ` (doc. ${acceptedProposal.acceptedByDocument} já preenchido)`
+                    : ""}{" "}
+                  e liberar a geração de Pedido, OS ou Faturamento.
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              className="gap-1.5 bg-success text-primary-foreground hover:bg-success/90"
+              onClick={() => setWinOpen(true)}
+            >
+              <CheckCircle2Icon className="size-4" />
+              Concluir Venda Agora
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
       {/* Barra interativa de Etapas do Funil (quando em aberto) */}
       {opportunity.status === "open" ? (
         <div className="flex flex-wrap gap-1.5">
@@ -456,13 +524,21 @@ export function OpportunityDetailClient({
       {opportunity.status === "won" ? (
         <Card className="border-success/40 bg-success-soft/20">
           <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base text-navy">
-              <CheckCircle2Icon className="size-5 text-success" />
-              Venda Ganha — Passagem para a Esteira do ERP
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base text-navy">
+              <span className="flex items-center gap-2">
+                <CheckCircle2Icon className="size-5 text-success" />
+                Venda Ganha — Passagem para a Esteira do ERP
+              </span>
+              {account.clientId && activeProposal ? (
+                <Button size="sm" className="gap-1.5" onClick={() => setConvertOpen(true)}>
+                  <RocketIcon className="size-4" />
+                  Assistente: Converter {activeProposal.code} no ERP
+                </Button>
+              ) : null}
             </CardTitle>
             <CardDescription>
-              Sem redigitação: crie ou abra o fluxo operacional/financeiro correto a partir desta
-              venda.
+              Sem redigitação: transforme o orçamento em Pedido de Venda, Ordem de Serviço,
+              Faturamento Direto de Serviços ou Contrato Recorrente.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -517,7 +593,12 @@ export function OpportunityDetailClient({
                     />
                   </div>
                   <div className="flex items-end">
-                    <Button type="submit" size="sm" className="h-8 w-full text-xs" disabled={isPending}>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      className="h-8 w-full text-xs"
+                      disabled={isPending}
+                    >
                       Vincular / Criar Cliente ERP
                     </Button>
                   </div>
@@ -540,22 +621,24 @@ export function OpportunityDetailClient({
                   </Button>
                 </div>
 
-                {/* Atalhos diretos para os 3 fluxos do ERP */}
+                {/* Atalhos diretos para os fluxos do ERP */}
                 <div className="grid gap-2.5 sm:grid-cols-3">
                   {canCreateServiceOrder ? (
                     <Button
                       type="button"
                       variant="outline"
                       disabled={isPending}
-                      onClick={handleCreateInstallationOs}
+                      onClick={() =>
+                        activeProposal ? setConvertOpen(true) : handleCreateInstallationOs()
+                      }
                       className="h-auto flex-col items-start gap-1 bg-card p-3 text-left"
                     >
                       <span className="flex items-center gap-1.5 text-xs font-semibold text-navy">
                         <ClipboardListIcon className="size-4 text-primary" />
-                        Abrir OS de Instalação
+                        Abrir OS / Faturar Serviço
                       </span>
                       <span className="text-[11px] font-normal text-muted-foreground">
-                        Já envia para a fila técnica com cliente e itens da proposta.
+                        Escolha entre OS na fila técnica ou faturamento direto em Contas a Receber.
                       </span>
                     </Button>
                   ) : null}
@@ -573,7 +656,7 @@ export function OpportunityDetailClient({
                         Gerar Pedido (Rascunho)
                       </span>
                       <span className="text-[11px] font-normal text-muted-foreground">
-                        Puxa os produtos da {activeProposal.code} sem baixar estoque/NF-e.
+                        Puxa produtos da {activeProposal.code} com desconto rateado e frete.
                       </span>
                     </Button>
                   ) : canCreateSalesOrder ? (
@@ -604,7 +687,7 @@ export function OpportunityDetailClient({
                         href={`/contracts/new?clientId=${account.clientId}&crmOpportunityId=${opportunity.id}&name=${encodeURIComponent(
                           opportunity.title,
                         )}${
-                          (activeProposal?.totalMrrAmount || opportunity.estimatedMrrAmount)
+                          activeProposal?.totalMrrAmount || opportunity.estimatedMrrAmount
                             ? `&amount=${
                                 activeProposal?.totalMrrAmount || opportunity.estimatedMrrAmount
                               }`
@@ -618,7 +701,7 @@ export function OpportunityDetailClient({
                           Criar Contrato Recorrente
                         </span>
                         <span className="text-[11px] font-normal text-muted-foreground">
-                          Abre contrato com cliente pré-selecionado para revisão.
+                          Abre contrato com cliente e MRR pré-preenchidos para revisão.
                         </span>
                       </Link>
                     </Button>
@@ -627,7 +710,7 @@ export function OpportunityDetailClient({
               </div>
             )}
 
-            {/* Documentos já gerados no ERP (Via de mão dupla!) */}
+            {/* Documentos já gerados no ERP */}
             {erpProgress.links.length > 0 ? (
               <div className="space-y-2 border-t pt-3">
                 <p className="text-xs font-semibold text-foreground">
@@ -666,7 +749,7 @@ export function OpportunityDetailClient({
         </Card>
       ) : null}
 
-      {/* Grid Principal: Esquerda (Atividades + Timeline) | Direita (Resumo + Propostas) */}
+      {/* Grid Principal */}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           {/* Atividades pendentes */}
@@ -701,7 +784,12 @@ export function OpportunityDetailClient({
                       size="sm"
                       className="h-7 gap-1 text-xs"
                       onClick={() =>
-                        setCompleteTarget({ id: act.id, title: act.title, type: act.type })
+                        setCompleteTarget({
+                          id: act.id,
+                          title: act.title,
+                          type: act.type,
+                          opportunityId: opportunity.id,
+                        })
                       }
                     >
                       <CheckIcon className="size-3" />
@@ -713,7 +801,6 @@ export function OpportunityDetailClient({
             </Card>
           ) : null}
 
-          {/* Barra rápida de nova atividade / WhatsApp / Voz IA */}
           <ActivityQuickBar
             accountId={account.id}
             opportunityId={opportunity.id}
@@ -838,26 +925,25 @@ export function OpportunityDetailClient({
             </CardContent>
           </Card>
 
-          {/* Propostas Comerciais */}
+          {/* Propostas / Orçamentos */}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm">Propostas ({proposals.length})</CardTitle>
+              <CardTitle className="text-sm">Propostas / Orçamentos ({proposals.length})</CardTitle>
+              {opportunity.status === "open" ? (
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-primary" asChild>
+                  <Link href={`/crm/proposals/new?opportunityId=${opportunity.id}`}>+ Novo</Link>
+                </Button>
+              ) : null}
             </CardHeader>
             <CardContent className="space-y-2.5">
               {proposals.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Nenhuma proposta gerada ainda. Clique em <strong>Nova proposta</strong> no topo
-                  para criar com itens do catálogo e Link Mágico.
+                  Nenhum orçamento gerado ainda. Clique em <strong>Novo Orçamento</strong> no topo
+                  para montar itens do catálogo e enviar diretamente pelo sistema.
                 </p>
               ) : (
                 proposals.map((prop) => {
                   const linkPath = `/proposta/${prop.publicToken}`;
-                  const waProposalUrl = buildWhatsappUrl(
-                    account.phone,
-                    `Olá ${account.tradeName || account.name}! Segue a proposta ${prop.code} da ${companyName}: ${
-                      typeof window !== "undefined" ? `${window.location.origin}${linkPath}` : linkPath
-                    }`,
-                  );
                   return (
                     <div
                       key={prop.id}
@@ -870,14 +956,24 @@ export function OpportunityDetailClient({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-navy">{prop.code}</span>
+                        <Link
+                          href={`/crm/proposals/${prop.id}`}
+                          className="font-mono font-bold text-navy hover:text-primary hover:underline"
+                        >
+                          {prop.code}
+                        </Link>
                         <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold">
                           {CRM_PROPOSAL_STATUS_LABELS[
                             prop.status as keyof typeof CRM_PROPOSAL_STATUS_LABELS
                           ] ?? prop.status}
                         </span>
                       </div>
-                      <p className="font-medium text-foreground">{prop.title}</p>
+                      <Link
+                        href={`/crm/proposals/${prop.id}`}
+                        className="block font-medium text-foreground hover:text-primary hover:underline"
+                      >
+                        {prop.title}
+                      </Link>
                       <div className="font-mono text-xs tabular-nums">
                         {prop.totalOneTimeAmount > 0 ? (
                           <p>Avulso: {formatCurrency(prop.totalOneTimeAmount)}</p>
@@ -913,6 +1009,40 @@ export function OpportunityDetailClient({
                       ) : null}
 
                       <div className="flex flex-wrap gap-1.5 pt-1">
+                        {prop.status !== "superseded" ? (
+                          <Button
+                            size="sm"
+                            className="h-7 gap-1 px-2 text-[11px]"
+                            onClick={() => setSendTarget(prop)}
+                          >
+                            <SendIcon className="size-3" />
+                            Enviar
+                          </Button>
+                        ) : null}
+                        {prop.status === "draft" ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 px-2 text-[11px]"
+                            asChild
+                          >
+                            <Link href={`/crm/proposals/${prop.id}/edit`}>
+                              <PencilIcon className="size-3" />
+                              Editar
+                            </Link>
+                          </Button>
+                        ) : prop.status !== "superseded" ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 px-2 text-[11px]"
+                            disabled={isPending}
+                            onClick={() => handleReviseProposal(prop.id)}
+                          >
+                            <CopyPlusIcon className="size-3" />
+                            Revisar
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           variant="outline"
@@ -931,13 +1061,23 @@ export function OpportunityDetailClient({
                             </>
                           )}
                         </Button>
-                        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-[11px]" asChild>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 px-2 text-[11px]"
+                          asChild
+                        >
                           <a href={linkPath} target="_blank" rel="noopener noreferrer">
                             <ExternalLinkIcon className="size-3" />
-                            Abrir
+                            Portal
                           </a>
                         </Button>
-                        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-[11px]" asChild>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 px-2 text-[11px]"
+                          asChild
+                        >
                           <a
                             href={`/api/public/proposals/${prop.publicToken}/pdf`}
                             target="_blank"
@@ -947,14 +1087,6 @@ export function OpportunityDetailClient({
                             PDF
                           </a>
                         </Button>
-                        {waProposalUrl ? (
-                          <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-[11px]" asChild>
-                            <a href={waProposalUrl} target="_blank" rel="noopener noreferrer">
-                              <MessageCircleIcon className="size-3 text-success" />
-                              WhatsApp
-                            </a>
-                          </Button>
-                        ) : null}
                       </div>
                     </div>
                   );
@@ -974,7 +1106,11 @@ export function OpportunityDetailClient({
           version: opportunity.version,
           saleType: opportunity.saleType,
         }}
-        account={account}
+        account={{
+          ...account,
+          normalizedDocument:
+            account.normalizedDocument ?? acceptedProposal?.acceptedByDocument ?? null,
+        }}
       />
 
       <LoseOpportunityDialog
@@ -992,6 +1128,67 @@ export function OpportunityDetailClient({
         activity={completeTarget}
         onClose={() => setCompleteTarget(null)}
       />
+
+      {sendTarget ? (
+        <ProposalSendDialog
+          key={sendTarget.id}
+          open={Boolean(sendTarget)}
+          onOpenChange={(open) => {
+            if (!open) setSendTarget(null);
+          }}
+          proposal={{
+            id: sendTarget.id,
+            code: sendTarget.code,
+            title: sendTarget.title,
+            publicToken: sendTarget.publicToken,
+            totalOneTimeAmount: sendTarget.totalOneTimeAmount,
+            totalMrrAmount: sendTarget.totalMrrAmount,
+            validUntil: sendTarget.validUntil,
+          }}
+          customer={{
+            name: account.tradeName || account.name,
+            email: account.email,
+            phone: account.phone,
+          }}
+          contacts={contacts}
+          companyName={companyName}
+          sellerName={sellerName}
+          emailConfigured={emailConfigured}
+          defaultEmailSubject={defaultEmailSubject}
+          defaultEmailBody={defaultEmailBody}
+          onSent={(msg) => setFeedback(msg)}
+        />
+      ) : null}
+
+      {account.clientId && activeProposal ? (
+        <ConvertProposalErpDialog
+          open={convertOpen}
+          onOpenChange={setConvertOpen}
+          opportunity={{ id: opportunity.id, title: opportunity.title }}
+          clientId={account.clientId}
+          proposal={{
+            id: activeProposal.id,
+            code: activeProposal.code,
+            title: activeProposal.title,
+            oneTimeSubtotal: activeProposal.oneTimeSubtotal,
+            freightAmount: activeProposal.freightAmount,
+            discountAmount: activeProposal.discountAmount,
+            mrrDiscountAmount: activeProposal.mrrDiscountAmount,
+            totalOneTimeAmount: activeProposal.totalOneTimeAmount,
+            totalMrrAmount: activeProposal.totalMrrAmount,
+            paymentMethod: activeProposal.paymentMethod,
+            installmentsCount: activeProposal.installmentsCount,
+            scopeSummary: activeProposal.scopeSummary,
+          }}
+          items={activeProposal.items}
+          existingLinks={erpProgress.links}
+          canCreateSalesOrder={canCreateSalesOrder}
+          canCreateServiceOrder={canCreateServiceOrder}
+          canCreateDirectReceivables={canCreateDirectReceivables}
+          canCreateContract={canCreateContract}
+          onCompleted={(msg) => setFeedback(msg)}
+        />
+      ) : null}
     </div>
   );
 }

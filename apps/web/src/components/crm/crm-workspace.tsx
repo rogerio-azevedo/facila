@@ -10,6 +10,7 @@ import {
   CheckCircle2Icon,
   CheckIcon,
   EyeIcon,
+  FileSpreadsheetIcon,
   FlameIcon,
   InboxIcon,
   KanbanIcon,
@@ -173,6 +174,7 @@ export function CrmWorkspace({
     id: string;
     title: string;
     type: string;
+    opportunityId?: string | null;
   } | null>(null);
 
   const stageById = useMemo(() => new Map(stages.map((s) => [s.id, s] as const)), [stages]);
@@ -322,6 +324,12 @@ export function CrmWorkspace({
         description="Da entrada do lead até o faturamento no ERP — sem redigitação."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" asChild>
+              <Link href="/crm/proposals" className="gap-1.5">
+                <FileSpreadsheetIcon className="size-4" aria-hidden="true" />
+                Propostas / Orçamentos
+              </Link>
+            </Button>
             <Button size="sm" variant="outline" asChild>
               <Link href="/crm/analytics" className="gap-1.5">
                 <BarChart3Icon className="size-4" aria-hidden="true" />
@@ -751,6 +759,7 @@ export function CrmWorkspace({
                                       id: act.id,
                                       title: act.title,
                                       type: act.type,
+                                      opportunityId: act.opportunityId,
                                     })
                                   }
                                 >

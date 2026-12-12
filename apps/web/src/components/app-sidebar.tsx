@@ -12,6 +12,7 @@ import {
   CpuIcon,
   FactoryIcon,
   FileCode2Icon,
+  FileSpreadsheetIcon,
   FileTextIcon,
   LandmarkIcon,
   LayersIcon,
@@ -83,6 +84,11 @@ const companyNavigationGroups = [
         href: "/crm",
         label: "CRM",
         icon: BriefcaseBusinessIcon,
+      },
+      {
+        href: "/crm/proposals",
+        label: "Propostas / Orçamentos",
+        icon: FileSpreadsheetIcon,
       },
       {
         href: "/clients",
@@ -218,6 +224,11 @@ const salesNavigationGroups = [
         icon: BriefcaseBusinessIcon,
       },
       {
+        href: "/crm/proposals",
+        label: "Propostas / Orçamentos",
+        icon: FileSpreadsheetIcon,
+      },
+      {
         href: "/clients",
         label: "Clientes",
         icon: UsersIcon,
@@ -272,9 +283,15 @@ const navigation = {
 };
 
 export function getNavigationItem(area: AppShellContext["kind"], pathname: string) {
-  return navigation[area].find(
-    (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
-  );
+  let best: (typeof navigation)[typeof area][number] | undefined;
+  for (const item of navigation[area]) {
+    if (pathname === item.href || pathname.startsWith(`${item.href}/`)) {
+      if (!best || item.href.length > best.href.length) {
+        best = item;
+      }
+    }
+  }
+  return best;
 }
 
 function getInitials(name: string) {
@@ -307,6 +324,17 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
           : companyNavigationGroups;
   const homeHref = groups[0].items[0].href;
   const isActingAs = context.kind === "company" && context.isActingAs;
+
+  let activeHref: string | null = null;
+  for (const group of groups) {
+    for (const item of group.items) {
+      if (pathname === item.href || pathname.startsWith(`${item.href}/`)) {
+        if (!activeHref || item.href.length > activeHref.length) {
+          activeHref = item.href;
+        }
+      }
+    }
+  }
 
   function closeMobileNavigation() {
     if (isMobile) {
@@ -348,8 +376,7 @@ export function AppSidebar({ context, user, ...props }: AppSidebarProps) {
               <SidebarGroupContent>
                 <SidebarMenu className="gap-0.5">
                   {group.items.map((item) => {
-                    const isActive =
-                      pathname === item.href || pathname.startsWith(`${item.href}/`);
+                    const isActive = item.href === activeHref;
 
                     return (
                       <SidebarMenuItem key={item.href}>

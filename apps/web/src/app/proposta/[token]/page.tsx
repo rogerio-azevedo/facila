@@ -43,6 +43,11 @@ export default async function PublicProposalPage({ params }: PublicProposalPageP
         legalName: loaded.company.legalName,
         email: loaded.company.email,
         phone: loaded.company.phone,
+        logoUrl: loaded.company.logoUrl,
+      }}
+      seller={{
+        name: loaded.seller.name,
+        email: loaded.seller.email,
       }}
       customerName={loaded.customer.tradeName || loaded.customer.name}
       proposal={{
@@ -54,12 +59,16 @@ export default async function PublicProposalPage({ params }: PublicProposalPageP
               new Date(loaded.proposal.validUntil),
             )
           : null,
+        freightAmount: Number(loaded.proposal.freightAmount),
         totalOneTimeAmount: Number(loaded.proposal.totalOneTimeAmount),
         totalMrrAmount: Number(loaded.proposal.totalMrrAmount),
         discountAmount: Number(loaded.proposal.discountAmount),
         paymentMethod: loaded.proposal.paymentMethod,
         installmentsCount: loaded.proposal.installmentsCount,
         paymentTerms: loaded.proposal.paymentTerms,
+        scopeSummary: loaded.proposal.scopeSummary,
+        deliveryTerms: loaded.proposal.deliveryTerms,
+        warrantyTerms: loaded.proposal.warrantyTerms,
         notes: loaded.proposal.notes,
         acceptedAt: loaded.proposal.acceptedAt ? loaded.proposal.acceptedAt.toISOString() : null,
         acceptedByName: loaded.proposal.acceptedByName,
@@ -68,10 +77,13 @@ export default async function PublicProposalPage({ params }: PublicProposalPageP
       items={loaded.items.map((item) => ({
         id: item.id,
         billingKind: item.billingKind,
+        sectionName: item.sectionName,
         description: item.description,
+        detailedDescription: item.detailedDescription,
         unit: item.unit,
         quantity: Number(item.quantity),
         unitPrice: Number(item.unitPrice),
+        discount: Number(item.discount),
         totalPrice: Number(item.totalPrice),
         billingCycle: item.billingCycle,
       }))}

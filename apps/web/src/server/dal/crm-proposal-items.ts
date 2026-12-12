@@ -47,6 +47,18 @@ export async function listCrmProposalItemsByProposalIds(
     .orderBy(asc(crmProposalItems.lineNumber));
 }
 
+export async function deleteCrmProposalItemsByProposalIdInternal(
+  companyId: string,
+  proposalId: string,
+  tx?: DbTransaction,
+): Promise<void> {
+  await dbOrTx(tx)
+    .delete(crmProposalItems)
+    .where(
+      and(eq(crmProposalItems.companyId, companyId), eq(crmProposalItems.proposalId, proposalId)),
+    );
+}
+
 export async function createCrmProposalItemsBatchInternal(
   companyId: string,
   items: Array<{
@@ -56,11 +68,14 @@ export async function createCrmProposalItemsBatchInternal(
     billingKind: "one_time" | "recurring";
     productId?: string | null;
     serviceCatalogId?: string | null;
+    sectionName?: string | null;
     skuOrCode?: string | null;
     description: string;
+    detailedDescription?: string | null;
     unit: string;
     quantity: string;
     unitPrice: string;
+    unitCostSnapshot?: string | null;
     discount: string;
     totalPrice: string;
     billingCycle?: string | null;

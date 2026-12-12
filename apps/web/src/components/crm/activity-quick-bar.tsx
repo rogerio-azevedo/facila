@@ -1,9 +1,11 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import {
   CalendarPlusIcon,
   CheckIcon,
+  FileSpreadsheetIcon,
   Loader2Icon,
   MessageCircleIcon,
   MicIcon,
@@ -382,6 +384,7 @@ type CompleteAndFollowUpDialogProps = {
     id: string;
     title: string;
     type: string;
+    opportunityId?: string | null;
   } | null;
   onClose: () => void;
 };
@@ -390,6 +393,7 @@ export function CompleteAndFollowUpDialog({
   activity,
   onClose,
 }: CompleteAndFollowUpDialogProps) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [outcome, setOutcome] = useState("answered");
   const [notes, setNotes] = useState("");
@@ -409,16 +413,15 @@ export function CompleteAndFollowUpDialog({
     setNextDueAt(dt.toISOString().slice(0, 16));
   }
 
-  function handleConfirm(e: React.FormEvent) {
-    e.preventDefault();
+  function submitCompletion(goToProposalBuilder: boolean) {
     if (!activity) return;
     startTransition(async () => {
       await completeCrmActivityAction({
         activityId: activity.id,
-        outcome,
+        outcome: goToProposalBuilder ? "proposal_requested" : outcome,
         notes: notes.trim() || null,
         nextAction:
-          scheduleNext && nextTitle.trim()
+          !goToProposalBuilder && scheduleNext && nextTitle.trim()
             ? {
                 type: nextType,
                 title: nextTitle.trim(),
@@ -426,8 +429,17 @@ export function CompleteAndFollowUpDialog({
               }
             : null,
       });
+      const oppId = activity.opportunityId;
       onClose();
+      if (goToProposalBuilder && oppId) {
+        router.push(`/crm/proposals/new?opportunityId=${oppId}&fromVisit=1`);
+      }
     });
+  }
+
+  function handleConfirm(e: React.FormEvent) {
+    e.preventDefault();
+    submitCompletion(false);
   }
 
   return (
@@ -549,10 +561,22 @@ export function CompleteAndFollowUpDialog({
             ) : null}
           </div>
 
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
               Cancelar
             </Button>
+            {activity?.type === "visit" && activity.opportunityId ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isPending}
+                onClick={() => submitCompletion(true)}
+                className="gap-1.5"
+              >
+                <FileSpreadsheetIcon className="size-3.5 text-primary" />
+                Concluir &amp; Montar Orçamento
+              </Button>
+            ) : null}
             <Button type="submit" disabled={isPending}>
               {isPending ? "Salvando..." : "Concluir"}
             </Button>

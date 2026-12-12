@@ -52,6 +52,23 @@ export const CRM_PROPOSAL_STATUS_LABELS = {
   superseded: "Substituída",
 } as const;
 
+export const CRM_PROPOSAL_PAYMENT_LABELS: Record<string, string> = {
+  pix: "Pix",
+  boleto: "Boleto Bancário",
+  transfer: "Transferência",
+  cash: "Dinheiro",
+  credit_card: "Cartão de Crédito",
+  debit_card: "Cartão de Débito",
+  other: "Outro",
+};
+
+export const CRM_PROPOSAL_CYCLE_LABELS: Record<string, string> = {
+  monthly: "Mensal",
+  quarterly: "Trimestral",
+  semiannual: "Semestral",
+  annual: "Anual",
+};
+
 export type CrmDefaultStageSeed = {
   name: string;
   kind: "open" | "won" | "lost";
@@ -74,7 +91,7 @@ export const DEFAULT_CRM_PIPELINE_STAGES: readonly CrmDefaultStageSeed[] = [
     name: "Em contato",
     kind: "open",
     position: 1,
-    probabilityPercent: 25,
+    probabilityPercent: 20,
     rottingDays: 4,
     colorToken: "primary",
   },
@@ -82,22 +99,30 @@ export const DEFAULT_CRM_PIPELINE_STAGES: readonly CrmDefaultStageSeed[] = [
     name: "Qualificado",
     kind: "open",
     position: 2,
-    probabilityPercent: 45,
-    rottingDays: 6,
+    probabilityPercent: 35,
+    rottingDays: 5,
     colorToken: "primary",
   },
   {
-    name: "Proposta",
+    name: "Visita / Levantamento",
     kind: "open",
     position: 3,
-    probabilityPercent: 70,
+    probabilityPercent: 55,
+    rottingDays: 5,
+    colorToken: "primary",
+  },
+  {
+    name: "Proposta / Orçamento",
+    kind: "open",
+    position: 4,
+    probabilityPercent: 75,
     rottingDays: 7,
     colorToken: "warning",
   },
   {
     name: "Negociação",
     kind: "open",
-    position: 4,
+    position: 5,
     probabilityPercent: 85,
     rottingDays: 5,
     colorToken: "warning",
@@ -105,7 +130,7 @@ export const DEFAULT_CRM_PIPELINE_STAGES: readonly CrmDefaultStageSeed[] = [
   {
     name: "Ganho",
     kind: "won",
-    position: 5,
+    position: 6,
     probabilityPercent: 100,
     rottingDays: null,
     colorToken: "success",
@@ -113,7 +138,7 @@ export const DEFAULT_CRM_PIPELINE_STAGES: readonly CrmDefaultStageSeed[] = [
   {
     name: "Perdido",
     kind: "lost",
-    position: 6,
+    position: 7,
     probabilityPercent: 0,
     rottingDays: null,
     colorToken: "destructive",
@@ -195,6 +220,9 @@ export type ProposalMathResult = {
   itemTotals: string[];
   oneTimeSubtotal: string;
   mrrSubtotal: string;
+  freightAmount: string;
+  oneTimeDiscountAmount: string;
+  mrrDiscountAmount: string;
   discountAmount: string;
   totalOneTimeAmount: string;
   totalMrrAmount: string;
@@ -203,6 +231,8 @@ export type ProposalMathResult = {
 export function computeProposalTotals(input: {
   items: ProposalMathItemInput[];
   globalDiscount?: number | string | null;
+  mrrDiscount?: number | string | null;
+  freightAmount?: number | string | null;
 }): ProposalMathResult {
   let oneTimeSub = new Decimal(0);
   let mrrSub = new Decimal(0);
@@ -211,7 +241,7 @@ export function computeProposalTotals(input: {
   for (const item of input.items) {
     const qty = new Decimal(item.quantity || 0);
     const price = new Decimal(item.unitPrice || 0);
-    const disc = new Decimal(item.discount || 0);
+    const disc = Decimal.max(0, new Decimal(item.discount || 0));
     const gross = qty.mul(price);
     const net = Decimal.max(0, gross.minus(disc)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     itemTotals.push(net.toFixed(2));
@@ -222,17 +252,32 @@ export function computeProposalTotals(input: {
     }
   }
 
+  const freight = Decimal.max(0, new Decimal(input.freightAmount || 0)).toDecimalPlaces(
+    2,
+    Decimal.ROUND_HALF_UP,
+  );
   const globalDisc = Decimal.max(0, new Decimal(input.globalDiscount || 0)).toDecimalPlaces(
     2,
     Decimal.ROUND_HALF_UP,
   );
-  // Global discount applies to one-time first, then remainder to MRR if one-time is 0
+
+  const hasExplicitMrrDiscount =
+    input.mrrDiscount !== undefined && input.mrrDiscount !== null && Number(input.mrrDiscount) > 0;
+
   const appliedToOneTime = Decimal.min(oneTimeSub, globalDisc);
-  const remainderDisc = globalDisc.minus(appliedToOneTime);
-  const appliedToMrr = Decimal.min(mrrSub, remainderDisc);
+  const appliedToMrr = hasExplicitMrrDiscount
+    ? Decimal.min(
+        mrrSub,
+        Decimal.max(0, new Decimal(input.mrrDiscount || 0)).toDecimalPlaces(
+          2,
+          Decimal.ROUND_HALF_UP,
+        ),
+      )
+    : Decimal.min(mrrSub, globalDisc.minus(appliedToOneTime));
 
   const totalOneTime = oneTimeSub
     .minus(appliedToOneTime)
+    .plus(freight)
     .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
   const totalMrr = mrrSub.minus(appliedToMrr).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
@@ -240,10 +285,51 @@ export function computeProposalTotals(input: {
     itemTotals,
     oneTimeSubtotal: oneTimeSub.toFixed(2),
     mrrSubtotal: mrrSub.toFixed(2),
+    freightAmount: freight.toFixed(2),
+    oneTimeDiscountAmount: appliedToOneTime.toFixed(2),
+    mrrDiscountAmount: appliedToMrr.toFixed(2),
     discountAmount: appliedToOneTime.plus(appliedToMrr).toFixed(2),
     totalOneTimeAmount: totalOneTime.toFixed(2),
     totalMrrAmount: totalMrr.toFixed(2),
   };
+}
+
+/**
+ * Rateia o desconto global avulso proporcionalmente a um subconjunto de itens avulsos
+ * (ex.: apenas Produtos ao gerar Pedido de Venda, ou apenas Serviços ao faturar serviço).
+ */
+export function computeProportionalOneTimeDiscount(params: {
+  subsetSubtotal: number | string;
+  totalOneTimeSubtotal: number | string;
+  oneTimeGlobalDiscount: number | string;
+}): number {
+  const subset = Decimal.max(0, new Decimal(params.subsetSubtotal || 0));
+  const total = Decimal.max(0, new Decimal(params.totalOneTimeSubtotal || 0));
+  const discount = Decimal.max(0, new Decimal(params.oneTimeGlobalDiscount || 0));
+  if (subset.isZero() || total.isZero() || discount.isZero()) return 0;
+  const ratio = Decimal.min(1, subset.div(total));
+  return Decimal.min(subset, discount.mul(ratio))
+    .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    .toNumber();
+}
+
+/**
+ * Divide um valor total em N parcelas com ajuste exato de centavos na última parcela.
+ */
+export function computeInstallmentAmounts(totalAmount: number | string, count: number): number[] {
+  const n = Math.max(1, Math.floor(count || 1));
+  const total = Decimal.max(0, new Decimal(totalAmount || 0)).toDecimalPlaces(
+    2,
+    Decimal.ROUND_HALF_UP,
+  );
+  if (total.isZero()) {
+    return Array.from({ length: n }, () => 0);
+  }
+  const base = total.div(n).toDecimalPlaces(2, Decimal.ROUND_DOWN);
+  const remainder = total.minus(base.mul(n)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  return Array.from({ length: n }, (_, idx) =>
+    idx === n - 1 ? base.plus(remainder).toNumber() : base.toNumber(),
+  );
 }
 
 export function computeWeightedForecast(
@@ -305,6 +391,9 @@ export function interpolateWhatsappTemplate(
     vendedor?: string | null;
     empresa?: string | null;
     propostaCodigo?: string | null;
+    propostaTitulo?: string | null;
+    valor?: string | null;
+    validade?: string | null;
     propostaLink?: string | null;
   },
 ): string {
@@ -317,6 +406,9 @@ export function interpolateWhatsappTemplate(
     .replaceAll("{{vendedor}}", safe(vars.vendedor, "equipe comercial"))
     .replaceAll("{{empresa}}", safe(vars.empresa, "nossa empresa"))
     .replaceAll("{{proposta}}", safe(vars.propostaCodigo, ""))
+    .replaceAll("{{titulo}}", safe(vars.propostaTitulo, ""))
+    .replaceAll("{{valor}}", safe(vars.valor, ""))
+    .replaceAll("{{validade}}", safe(vars.validade, ""))
     .replaceAll("{{link}}", safe(vars.propostaLink, ""));
 }
 

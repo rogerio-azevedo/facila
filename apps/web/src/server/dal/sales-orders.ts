@@ -111,6 +111,7 @@ export async function createDraftSalesOrderInternal(
     operationType: SalesOrderOperationType;
     natOp?: string | null;
     freightMode?: string;
+    freightAmount?: number;
     discountAmount: number;
     totalProductsAmount: number;
     totalOrderAmount: number;
@@ -135,7 +136,7 @@ export async function createDraftSalesOrderInternal(
       natOp,
       status: "draft",
       freightMode: input.freightMode ?? "9",
-      freightAmount: "0.00",
+      freightAmount: (input.freightAmount ?? 0).toFixed(2),
       insuranceAmount: "0.00",
       discountAmount: input.discountAmount.toFixed(2),
       otherAmount: "0.00",

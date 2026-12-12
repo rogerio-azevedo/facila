@@ -6,12 +6,20 @@ import {
   ClockIcon,
   FileDownIcon,
   MessageSquareWarningIcon,
+  ShieldCheckIcon,
+  TruckIcon,
+  UserCheckIcon,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  computeInstallmentAmounts,
+  CRM_PROPOSAL_CYCLE_LABELS,
+  CRM_PROPOSAL_PAYMENT_LABELS,
+} from "@/lib/crm-helpers";
 import { formatCurrency } from "@/lib/format-currency";
 
 type PublicProposalViewProps = {
@@ -21,6 +29,11 @@ type PublicProposalViewProps = {
     legalName: string | null;
     email: string | null;
     phone: string | null;
+    logoUrl?: string | null;
+  };
+  seller?: {
+    name: string | null;
+    email: string | null;
   };
   customerName: string;
   proposal: {
@@ -28,12 +41,16 @@ type PublicProposalViewProps = {
     title: string;
     status: string;
     validUntil: string | null;
+    freightAmount: number;
     totalOneTimeAmount: number;
     totalMrrAmount: number;
     discountAmount: number;
     paymentMethod: string;
     installmentsCount: number;
     paymentTerms: string | null;
+    scopeSummary: string | null;
+    deliveryTerms: string | null;
+    warrantyTerms: string | null;
     notes: string | null;
     acceptedAt: string | null;
     acceptedByName: string | null;
@@ -42,29 +59,23 @@ type PublicProposalViewProps = {
   items: Array<{
     id: string;
     billingKind: "one_time" | "recurring";
+    sectionName: string | null;
     description: string;
+    detailedDescription: string | null;
     unit: string;
     quantity: number;
     unitPrice: number;
+    discount: number;
     totalPrice: number;
     billingCycle: string | null;
   }>;
   isExpired: boolean;
 };
 
-const PAYMENT_LABELS: Record<string, string> = {
-  pix: "Pix",
-  boleto: "Boleto Bancário",
-  transfer: "Transferência",
-  cash: "Dinheiro",
-  credit_card: "Cartão de Crédito",
-  debit_card: "Cartão de Débito",
-  other: "Outro",
-};
-
 export function PublicProposalView({
   token,
   company,
+  seller,
   customerName,
   proposal,
   items,
@@ -81,6 +92,10 @@ export function PublicProposalView({
   const oneTimeItems = items.filter((i) => i.billingKind === "one_time");
   const recurringItems = items.filter((i) => i.billingKind === "recurring");
   const canRespond = !isExpired && status !== "accepted" && status !== "superseded";
+  const installments =
+    proposal.totalOneTimeAmount > 0 && proposal.installmentsCount > 1
+      ? computeInstallmentAmounts(proposal.totalOneTimeAmount, proposal.installmentsCount)
+      : null;
 
   async function handleAccept(e: React.FormEvent) {
     e.preventDefault();
@@ -142,10 +157,18 @@ export function PublicProposalView({
         {/* Cabeçalho institucional */}
         <header className="rounded-xl bg-navy p-6 text-primary-foreground shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-sky">Proposta Comercial</p>
-              <h1 className="mt-1 text-xl font-bold">{company.name}</h1>
-              <p className="mt-1 text-xs text-primary-foreground/75">
+            <div className="space-y-1">
+              {company.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={company.logoUrl}
+                  alt={company.name}
+                  className="mb-2 max-h-10 max-w-44 rounded bg-card/95 object-contain px-2 py-1"
+                />
+              ) : null}
+              <p className="text-xs uppercase tracking-wider text-sky">Proposta / Orçamento</p>
+              <h1 className="text-xl font-bold">{company.name}</h1>
+              <p className="text-xs text-primary-foreground/75">
                 {[company.legalName, company.phone, company.email].filter(Boolean).join(" · ")}
               </p>
             </div>
@@ -211,24 +234,47 @@ export function PublicProposalView({
             </Button>
           </CardHeader>
           <CardContent className="space-y-6">
+            {/* Diagnóstico / Levantamento */}
+            {proposal.scopeSummary ? (
+              <div className="rounded-lg border border-primary/20 bg-accent/25 p-4 text-xs">
+                <p className="font-bold uppercase tracking-wide text-navy">
+                  Diagnóstico &amp; Escopo Proposto
+                </p>
+                <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-foreground">
+                  {proposal.scopeSummary}
+                </p>
+              </div>
+            ) : null}
+
             {oneTimeItems.length > 0 ? (
               <div className="space-y-2">
                 <h2 className="text-xs font-bold uppercase tracking-wide text-primary">
-                  Itens Avulsos (Produtos / Serviços)
+                  Produtos &amp; Serviços Avulsos
                 </h2>
                 <div className="divide-y rounded-lg border">
                   {oneTimeItems.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+                      className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-sm"
                     >
-                      <div>
+                      <div className="space-y-0.5">
+                        {item.sectionName ? (
+                          <span className="inline-block rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                            {item.sectionName}
+                          </span>
+                        ) : null}
                         <p className="font-medium text-foreground">{item.description}</p>
+                        {item.detailedDescription ? (
+                          <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+                            {item.detailedDescription}
+                          </p>
+                        ) : null}
                         <p className="text-xs text-muted-foreground">
                           {item.quantity} {item.unit} × {formatCurrency(item.unitPrice)}
+                          {item.discount > 0 ? ` · desc. -${formatCurrency(item.discount)}` : ""}
                         </p>
                       </div>
-                      <span className="font-mono font-semibold tabular-nums">
+                      <span className="shrink-0 font-mono font-semibold tabular-nums">
                         {formatCurrency(item.totalPrice)}
                       </span>
                     </div>
@@ -246,15 +292,24 @@ export function PublicProposalView({
                   {recurringItems.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+                      className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-sm"
                     >
-                      <div>
+                      <div className="space-y-0.5">
                         <p className="font-medium text-foreground">{item.description}</p>
+                        {item.detailedDescription ? (
+                          <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+                            {item.detailedDescription}
+                          </p>
+                        ) : null}
                         <p className="text-xs text-muted-foreground">
                           {item.quantity} {item.unit} × {formatCurrency(item.unitPrice)}
+                          {item.billingCycle
+                            ? ` · ${CRM_PROPOSAL_CYCLE_LABELS[item.billingCycle] ?? item.billingCycle}`
+                            : ""}
+                          {item.discount > 0 ? ` · desc. -${formatCurrency(item.discount)}` : ""}
                         </p>
                       </div>
-                      <span className="font-mono font-semibold text-primary tabular-nums">
+                      <span className="shrink-0 font-mono font-semibold text-primary tabular-nums">
                         {formatCurrency(item.totalPrice)}/mês
                       </span>
                     </div>
@@ -264,7 +319,13 @@ export function PublicProposalView({
             ) : null}
 
             {/* Totais */}
-            <div className="rounded-lg bg-muted/40 p-4 space-y-2">
+            <div className="space-y-2 rounded-lg bg-muted/40 p-4">
+              {proposal.freightAmount > 0 ? (
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Frete / Deslocamento</span>
+                  <span className="font-mono">{formatCurrency(proposal.freightAmount)}</span>
+                </div>
+              ) : null}
               {proposal.discountAmount > 0 ? (
                 <div className="flex justify-between text-xs text-muted-foreground">
                   <span>Desconto aplicado</span>
@@ -272,11 +333,20 @@ export function PublicProposalView({
                 </div>
               ) : null}
               {proposal.totalOneTimeAmount > 0 ? (
-                <div className="flex justify-between text-base font-bold text-foreground">
-                  <span>Investimento Avulso</span>
-                  <span className="font-mono tabular-nums">
-                    {formatCurrency(proposal.totalOneTimeAmount)}
-                  </span>
+                <div>
+                  <div className="flex justify-between text-base font-bold text-foreground">
+                    <span>Investimento Avulso</span>
+                    <span className="font-mono tabular-nums">
+                      {formatCurrency(proposal.totalOneTimeAmount)}
+                    </span>
+                  </div>
+                  {installments ? (
+                    <p className="text-right text-xs text-muted-foreground">
+                      {proposal.installmentsCount}x de {formatCurrency(installments[0] ?? 0)} no{" "}
+                      {CRM_PROPOSAL_PAYMENT_LABELS[proposal.paymentMethod] ??
+                        proposal.paymentMethod}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               {proposal.totalMrrAmount > 0 ? (
@@ -289,10 +359,34 @@ export function PublicProposalView({
               ) : null}
             </div>
 
-            <div className="space-y-2 text-xs text-muted-foreground border-t pt-4">
+            {/* Prazos, Garantia e Condições */}
+            <div className="space-y-2.5 border-t pt-4 text-xs text-muted-foreground">
+              {proposal.deliveryTerms || proposal.warrantyTerms ? (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {proposal.deliveryTerms ? (
+                    <div className="flex items-start gap-2 rounded-md border bg-card p-2.5">
+                      <TruckIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <div>
+                        <p className="font-semibold text-foreground">Prazo de entrega / execução</p>
+                        <p>{proposal.deliveryTerms}</p>
+                      </div>
+                    </div>
+                  ) : null}
+                  {proposal.warrantyTerms ? (
+                    <div className="flex items-start gap-2 rounded-md border bg-card p-2.5">
+                      <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <div>
+                        <p className="font-semibold text-foreground">Garantia</p>
+                        <p>{proposal.warrantyTerms}</p>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
               <p>
                 <strong className="text-foreground">Condição de pagamento:</strong>{" "}
-                {PAYMENT_LABELS[proposal.paymentMethod] ?? proposal.paymentMethod} (
+                {CRM_PROPOSAL_PAYMENT_LABELS[proposal.paymentMethod] ?? proposal.paymentMethod} (
                 {proposal.installmentsCount}x)
               </p>
               {proposal.paymentTerms ? (
@@ -302,6 +396,21 @@ export function PublicProposalView({
                 <p className="whitespace-pre-wrap border-t pt-2">{proposal.notes}</p>
               ) : null}
             </div>
+
+            {/* Bloco do Consultor */}
+            {seller?.name || seller?.email ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <UserCheckIcon className="size-4 text-primary" />
+                  <span>
+                    Consultor responsável:{" "}
+                    <strong className="text-foreground">{seller.name || company.name}</strong>
+                    {seller.email ? ` · ${seller.email}` : ""}
+                  </span>
+                </div>
+                {company.phone ? <span className="text-muted-foreground">{company.phone}</span> : null}
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
