@@ -18,6 +18,7 @@ import {
   PenLineIcon,
   PlusIcon,
   SaveIcon,
+  ScaleIcon,
   SendIcon,
   ShieldCheckIcon,
   Trash2Icon,
@@ -542,6 +543,18 @@ export function DocumentDetailWorkspace({
                 </a>
               </Button>
             ) : null}
+
+            <Button size="sm" variant="outline" asChild>
+              <a
+                href="/verificar/validade-juridica"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Abrir ou baixar a Declaração de Validade Jurídica para enviar ao cliente"
+              >
+                <ScaleIcon className="size-4 text-primary" />
+                Validade Jurídica
+              </a>
+            </Button>
 
             {canManage && isDraft ? (
               <Button size="sm" onClick={handleFreezeAndSend} disabled={isPending}>

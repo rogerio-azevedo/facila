@@ -4,14 +4,13 @@ import { ContractSettingsForm } from "@/components/contracts/contract-settings-f
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { getPlatformCertificateStatus } from "@/server/contracts/pades-signer";
-import { listSignatureProvidersStatus } from "@/server/contracts/signature-provider";
 import { getTsaConfigurationStatus } from "@/server/contracts/tsa-rfc3161";
 import { getCompanyContractSettings } from "@/server/dal/company-contract-settings";
 import { listIssuers } from "@/server/dal/issuers";
 import { requireCompanyPagePermission } from "@/server/policies/page-guard";
 
 export default async function ContractSettingsPage() {
-  await requireCompanyPagePermission("contract-settings:manage");
+  const ctx = await requireCompanyPagePermission("contract-settings:manage");
 
   const [settings, issuersResult] = await Promise.all([
     getCompanyContractSettings(),
@@ -20,7 +19,6 @@ export default async function ContractSettingsPage() {
 
   const platformCertStatus = getPlatformCertificateStatus();
   const tsaStatus = getTsaConfigurationStatus();
-  const providers = listSignatureProvidersStatus();
 
   return (
     <div className="space-y-4">
@@ -35,9 +33,9 @@ export default async function ContractSettingsPage() {
       />
 
       <ContractSettingsForm
+        isSuperAdmin={ctx.role === "super_admin"}
         platformCertStatus={platformCertStatus}
         tsaStatus={tsaStatus}
-        providers={providers}
         initial={{
           codePrefix: settings.codePrefix,
           defaultForumCity: settings.defaultForumCity ?? "",

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
@@ -341,10 +342,28 @@ export function PublicVerificationPortal({
           </>
         ) : null}
 
-        <p className="text-center text-[11px] text-muted-foreground">
-          Conformidade legal: MP nº 2.200-2/2001 (art. 10, § 2º) · Lei nº 14.063/2020 · Lei nº
-          14.620/2023 (art. 784, § 4º do CPC).
-        </p>
+        <div className="space-y-1 text-center text-[11px] text-muted-foreground">
+          <p>
+            Conformidade legal: MP nº 2.200-2/2001 (art. 10, § 2º) · Lei nº 14.063/2020 · Lei nº
+            14.620/2023 (art. 784, § 4º do CPC).
+          </p>
+          <p>
+            <Link
+              href="/verificar/validade-juridica"
+              className="font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Ler Declaração Completa de Validade Jurídica
+            </Link>
+            {" · "}
+            <a
+              href="/api/public/contracts/legal-validity-pdf?download=1"
+              download
+              className="font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Baixar PDF Oficial
+            </a>
+          </p>
+        </div>
       </div>
     </div>
   );

@@ -1,7 +1,16 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { CheckCircle2Icon, ClockIcon, PlugIcon, SaveIcon, ShieldCheckIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  ClockIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  FileDownIcon,
+  SaveIcon,
+  ScaleIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
 
 import { updateCompanyContractSettingsAction } from "@/actions/company-contract-settings";
 import { Button } from "@/components/ui/button";
@@ -17,13 +26,12 @@ import {
 } from "@/components/ui/select";
 
 import type { PlatformCertificateStatus } from "@/server/contracts/pades-signer";
-import type { SignatureProviderCapabilitySummary } from "@/server/contracts/signature-provider";
 import type { TsaConfigurationStatus } from "@/server/contracts/tsa-rfc3161";
 
 type ContractSettingsFormProps = {
+  isSuperAdmin: boolean;
   platformCertStatus: PlatformCertificateStatus;
   tsaStatus: TsaConfigurationStatus;
-  providers: SignatureProviderCapabilitySummary[];
   initial: {
     codePrefix: string;
     defaultForumCity: string;
@@ -41,13 +49,14 @@ type ContractSettingsFormProps = {
 };
 
 export function ContractSettingsForm({
+  isSuperAdmin,
   platformCertStatus,
   tsaStatus,
-  providers,
   initial,
   issuers,
 }: ContractSettingsFormProps) {
   const [isPending, startTransition] = useTransition();
+  const [copiedValidityLink, setCopiedValidityLink] = useState(false);
   const [codePrefix, setCodePrefix] = useState(initial.codePrefix);
   const [defaultForumCity, setDefaultForumCity] = useState(initial.defaultForumCity);
   const [defaultForumState, setDefaultForumState] = useState(initial.defaultForumState);
@@ -242,11 +251,18 @@ export function ContractSettingsForm({
               <p className="text-destructive">
                 <strong>Certificado A1 da Plataforma com erro:</strong> {platformCertStatus.error}
               </p>
-            ) : (
+            ) : isSuperAdmin ? (
               <p>
                 <strong>Certificado A1 Institucional da Plataforma:</strong> ainda não configurado no
-                ambiente (defina <code className="font-mono">FACILA_PLATFORM_SIGNING_CERT_PFX_BASE64</code> e{" "}
-                <code className="font-mono">FACILA_PLATFORM_SIGNING_CERT_PASSWORD</code> ou selecione um Emissor com A1 acima).
+                ambiente (defina{" "}
+                <code className="font-mono">FACILA_PLATFORM_SIGNING_CERT_PFX_BASE64</code> e{" "}
+                <code className="font-mono">FACILA_PLATFORM_SIGNING_CERT_PASSWORD</code> ou selecione
+                um Emissor com A1 acima).
+              </p>
+            ) : (
+              <p>
+                <strong>Selagem PAdES ICP-Brasil:</strong> você pode selecionar um Emissor da sua
+                empresa com Certificado A1 acima para selar os contratos finalizados com ICP-Brasil.
               </p>
             )}
           </div>
@@ -310,77 +326,109 @@ export function ContractSettingsForm({
         </CardContent>
       </Card>
 
-      {/* Status de Carimbo do Tempo (ACT RFC 3161) e Provedores Plugáveis */}
+      {/* Validade Jurídica, Conformidade & Carimbo do Tempo */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base text-navy">
-            <PlugIcon className="size-4 text-primary" />
-            Carimbo do Tempo (ACT RFC 3161) &amp; Provedores de Assinatura
+            <ScaleIcon className="size-4 text-primary" />
+            Validade Jurídica &amp; Documentação para Clientes
           </CardTitle>
           <p className="text-xs text-muted-foreground">
-            Camada de integridade temporal oficial e conectores plugáveis de assinatura eletrônica.
+            Seu cliente ou departamento jurídico questionou a validade da assinatura eletrônica?
+            Compartilhe nossa Declaração Técnica e Base Legal pronta em página pública ou PDF.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div
-            className={
-              tsaStatus.configured
-                ? "rounded-lg border border-success/40 bg-success-soft px-3.5 py-2.5 text-xs text-success"
-                : "rounded-lg border bg-muted/30 px-3.5 py-2.5 text-xs text-muted-foreground"
-            }
-          >
-            <div className="flex items-start gap-2">
-              <ClockIcon className="mt-0.5 size-4 shrink-0" />
-              {tsaStatus.configured ? (
-                <p>
-                  <strong>Carimbo do Tempo RFC 3161 ativo:</strong>{" "}
-                  <span>{tsaStatus.providerLabel}</span>{" "}
-                  {tsaStatus.endpointHost ? (
-                    <span className="font-mono">({tsaStatus.endpointHost})</span>
-                  ) : null}
-                  . Todo contrato finalizado receberá token binário <code className="font-mono">.tsr</code>{" "}
-                  verificável offline e no portal público.
+          <div className="rounded-lg border border-primary/25 bg-sky/15 p-4 text-xs">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="max-w-2xl space-y-1.5">
+                <p className="flex items-center gap-1.5 font-semibold text-navy">
+                  <CheckCircle2Icon className="size-4 text-success" />
+                  Assinatura Eletrônica Avançada Nativa — Fácila ERP
                 </p>
-              ) : (
-                <p>
-                  <strong>Carimbo do Tempo RFC 3161 (ACT ICP-Brasil):</strong> opcional — não
-                  configurado no ambiente. Para ativar, defina{" "}
-                  <code className="font-mono">FACILA_TSA_URL</code> (e opcionalmente{" "}
-                  <code className="font-mono">FACILA_TSA_PROVIDER_LABEL</code> / credenciais Basic ou
-                  Bearer) nas variáveis de ambiente.
+                <p className="leading-relaxed text-muted-foreground">
+                  Fundamentada na <strong className="text-foreground">MP nº 2.200-2/2001</strong>{" "}
+                  (art. 10, § 2º), <strong className="text-foreground">Lei nº 14.063/2020</strong>{" "}
+                  e <strong className="text-foreground">Lei nº 14.620/2023</strong> (art. 784, § 4º
+                  do CPC — dispensa 2 testemunhas em títulos executivos eletrônicos). Inclui hash
+                  SHA-256, OTP por e-mail, trilha de auditoria encadeada (Hash Chain), KYC opcional
+                  (Selfie + RG/CNH), Selo PAdES ICP-Brasil A1 e validador público com QR Code.
                 </p>
-              )}
+              </div>
+              <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-success">
+                Ativo
+              </span>
+            </div>
+
+            <div className="mt-3.5 flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" asChild>
+                <a href="/api/public/contracts/legal-validity-pdf?download=1" download>
+                  <FileDownIcon className="size-4" />
+                  Baixar Declaração de Validade (PDF)
+                </a>
+              </Button>
+              <Button type="button" size="sm" variant="outline" className="bg-card" asChild>
+                <a
+                  href="/verificar/validade-juridica"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLinkIcon className="size-4" />
+                  Abrir Página Pública
+                </a>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="bg-card"
+                onClick={async () => {
+                  try {
+                    const url = `${window.location.origin}/verificar/validade-juridica`;
+                    await navigator.clipboard.writeText(url);
+                    setCopiedValidityLink(true);
+                    setTimeout(() => setCopiedValidityLink(false), 2500);
+                  } catch {
+                    // ignore clipboard fallback
+                  }
+                }}
+              >
+                <CopyIcon className="size-4" />
+                {copiedValidityLink ? "Link copiado!" : "Copiar Link para Cliente"}
+              </Button>
             </div>
           </div>
 
-          <div className="grid gap-2.5 md:grid-cols-2">
-            {providers.map((provider) => (
-              <div
-                key={provider.id}
-                className={
-                  provider.active
-                    ? "rounded-lg border border-primary/40 bg-sky/15 p-3 text-xs"
-                    : "rounded-lg border bg-background/60 p-3 text-xs"
-                }
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-semibold text-navy">{provider.displayName}</p>
-                  {provider.active ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success">
-                      <CheckCircle2Icon className="size-3" />
-                      Ativo
-                    </span>
-                  ) : (
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                      {provider.configured ? "Configurado" : "Opcional"}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">{provider.description}</p>
-                <p className="mt-1.5 font-mono text-[10px] text-foreground">{provider.statusNote}</p>
+          {tsaStatus.configured || isSuperAdmin ? (
+            <div
+              className={
+                tsaStatus.configured
+                  ? "rounded-lg border border-success/40 bg-success-soft px-3.5 py-2.5 text-xs text-success"
+                  : "rounded-lg border bg-muted/30 px-3.5 py-2.5 text-xs text-muted-foreground"
+              }
+            >
+              <div className="flex items-start gap-2">
+                <ClockIcon className="mt-0.5 size-4 shrink-0" />
+                {tsaStatus.configured ? (
+                  <p>
+                    <strong>Carimbo do Tempo Oficial RFC 3161 ativo:</strong>{" "}
+                    <span>{tsaStatus.providerLabel}</span>{" "}
+                    {tsaStatus.endpointHost ? (
+                      <span className="font-mono">({tsaStatus.endpointHost})</span>
+                    ) : null}
+                    . Todo contrato finalizado recebe token binário{" "}
+                    <code className="font-mono">.tsr</code> verificável offline e no portal público.
+                  </p>
+                ) : (
+                  <p>
+                    <strong>Carimbo do Tempo RFC 3161 (ACT ICP-Brasil):</strong> camada adicional
+                    opcional não configurada no ambiente. Para ativar globalmente, defina{" "}
+                    <code className="font-mono">FACILA_TSA_URL</code> nas variáveis de ambiente.
+                  </p>
+                )}
               </div>
-            ))}
-          </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </form>
