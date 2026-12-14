@@ -25,7 +25,7 @@ export type ContractFormInitial = {
   penaltyTerms: string;
   readjustmentIndex: string;
   readjustmentMonth: string;
-  status: "active" | "inactive" | "suspended" | "ended";
+  status: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
   paymentMethod: "pix" | "boleto" | "transfer" | "cash" | "credit_card" | "debit_card" | "other";
   autoEmitNfse: boolean;
   autoEmitBoleto: boolean;
@@ -56,7 +56,7 @@ export function buildContractFormInitial(contract: {
   penaltyTerms?: string | null;
   readjustmentIndex: "IPCA" | "IGPM" | "INPC" | "FIXED" | null;
   readjustmentMonth: number | null;
-  status: "active" | "inactive" | "suspended" | "ended";
+  status: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
   paymentMethod?: string | null;
   autoEmitNfse?: boolean | null;
   autoEmitBoleto?: boolean | null;

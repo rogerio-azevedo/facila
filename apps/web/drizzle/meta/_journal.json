@@ -197,6 +197,13 @@
       "when": 1797339200000,
       "tag": "0027_crm_proposals_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797425600000,
+      "tag": "0028_contract_management_and_esignature",
+      "breakpoints": true
     }
   ]
 }

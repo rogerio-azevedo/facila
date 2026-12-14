@@ -30,6 +30,12 @@ import {
 } from "@/server/dal/sales-orders";
 import { allocateNextServiceOrderNumber } from "@/server/dal/service-order-sequences";
 import { ensureDefaultStockLocationForCompany } from "@/server/dal/stock-locations";
+import {
+  CONTRACT_DOCUMENT_STATUS_LABELS,
+  type ContractDocumentStatus,
+} from "@/schemas/contract-documents";
+import { listSignersByDocumentIdsInternal } from "@/server/dal/contract-document-signers";
+import { listContractDocumentsByContractIdsInternal } from "@/server/dal/contract-documents";
 import { db } from "@/server/db";
 import {
   accountsReceivable,
@@ -54,6 +60,9 @@ export type ErpLinkedDocumentSummary = {
   amount: number | null;
   invoiceStatus: string | null;
   paymentStatus: string | null;
+  signatureStatus?: ContractDocumentStatus | null;
+  signatureProgressLabel?: string | null;
+  signatureHref?: string | null;
   href: string;
   createdAt: string;
 };
@@ -166,7 +175,7 @@ export async function getOpportunityErpProgress(
     .map((s) => s.activeProductInvoiceId)
     .filter((id): id is string => Boolean(id));
 
-  const [nfeRows, arSalesRows, arContractRows, arServiceRows] = await Promise.all([
+  const [nfeRows, arSalesRows, arContractRows, arServiceRows, contractDocsRows] = await Promise.all([
     productInvoiceIds.length
       ? db
           .select({ id: productInvoices.id, status: productInvoices.status })
@@ -226,7 +235,29 @@ export async function getOpportunityErpProgress(
             ),
           )
       : Promise.resolve([]),
+    contractIds.length
+      ? listContractDocumentsByContractIdsInternal(companyId, contractIds)
+      : Promise.resolve([]),
   ]);
+
+  const latestDocByContractId = new Map<string, (typeof contractDocsRows)[number]>();
+  for (const docRow of contractDocsRows) {
+    if (docRow.contractId && !latestDocByContractId.has(docRow.contractId)) {
+      latestDocByContractId.set(docRow.contractId, docRow);
+    }
+  }
+  const latestDocIds = [...latestDocByContractId.values()].map((d) => d.id);
+  const latestDocSigners =
+    latestDocIds.length > 0
+      ? await listSignersByDocumentIdsInternal(companyId, latestDocIds)
+      : [];
+  const signerCountByDocId = new Map<string, { signed: number; total: number }>();
+  for (const s of latestDocSigners) {
+    const entry = signerCountByDocId.get(s.documentId) ?? { signed: 0, total: 0 };
+    entry.total += 1;
+    if (s.status === "signed") entry.signed += 1;
+    signerCountByDocId.set(s.documentId, entry);
+  }
 
   const salesById = new Map(salesRows.map((s) => [s.id, s] as const));
   const contractById = new Map(contractRows.map((c) => [c.id, c] as const));
@@ -288,6 +319,14 @@ export async function getOpportunityErpProgress(
       if (invoiceStatus === "authorized") hasAuthorizedInvoice = true;
       if (paymentStatus === "paid") hasPaidReceivable = true;
 
+      const latestDoc = latestDocByContractId.get(contract.id);
+      const docCounts = latestDoc ? signerCountByDocId.get(latestDoc.id) : undefined;
+      const signatureProgressLabel = latestDoc
+        ? `${CONTRACT_DOCUMENT_STATUS_LABELS[latestDoc.status]}${
+            docCounts && docCounts.total > 0 ? ` (${docCounts.signed}/${docCounts.total})` : ""
+          }`
+        : null;
+
       summaries.push({
         linkId: link.id,
         targetType: "contract",
@@ -298,6 +337,9 @@ export async function getOpportunityErpProgress(
         amount: Number(contract.amount),
         invoiceStatus,
         paymentStatus,
+        signatureStatus: latestDoc?.status ?? null,
+        signatureProgressLabel,
+        signatureHref: latestDoc ? `/contracts/documents/${latestDoc.id}` : null,
         href: `/contracts/${contract.id}`,
         createdAt: link.createdAt.toISOString(),
       });

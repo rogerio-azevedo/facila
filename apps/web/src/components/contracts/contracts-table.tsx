@@ -21,7 +21,7 @@ export type ContractTableRow = {
   name: string;
   originalAmount: string;
   amount: string;
-  status: "active" | "inactive" | "suspended" | "ended";
+  status: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
   dueDay: number;
   billingCycle?: BillingCycle;
   hasPenalty?: boolean;
@@ -32,6 +32,8 @@ export type ContractTableRow = {
 };
 
 const statusBadgeStyles: Record<ContractTableRow["status"], string> = {
+  draft: "bg-muted text-muted-foreground",
+  pending_signature: "bg-sky text-navy",
   active: "bg-success-soft text-success",
   inactive: "bg-muted text-muted-foreground",
   suspended: "bg-warning-soft text-warning",

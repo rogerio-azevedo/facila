@@ -726,6 +726,9 @@ export function OpportunityDetailClient({
                         <p className="font-semibold text-foreground">{doc.codeOrName}</p>
                         <p className="text-[11px] text-muted-foreground">
                           Status: {doc.status}
+                          {doc.signatureProgressLabel
+                            ? ` · Assinatura: ${doc.signatureProgressLabel}`
+                            : ""}
                           {doc.invoiceStatus ? ` · Fiscal: ${doc.invoiceStatus}` : ""}
                           {doc.paymentStatus ? ` · Pagamento: ${doc.paymentStatus}` : ""}
                         </p>
@@ -735,6 +738,11 @@ export function OpportunityDetailClient({
                           <span className="font-mono font-semibold">
                             {formatCurrency(doc.amount)}
                           </span>
+                        ) : null}
+                        {doc.signatureHref ? (
+                          <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
+                            <Link href={doc.signatureHref}>Acompanhar Assinatura</Link>
+                          </Button>
                         ) : null}
                         <Button size="sm" variant="ghost" className="h-7 text-xs" asChild>
                           <Link href={doc.href}>Abrir →</Link>

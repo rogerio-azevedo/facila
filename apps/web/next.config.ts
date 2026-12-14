@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
     "undici",
     "xml-crypto",
     "@xmldom/xmldom",
+    "@signpdf/signpdf",
+    "@signpdf/placeholder-pdf-lib",
+    "@signpdf/signer-p12",
   ],
   experimental: {
     authInterrupts: true,

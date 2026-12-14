@@ -20,6 +20,7 @@ import {
   LogOutIcon,
   MapIcon,
   PackageIcon,
+  PenLineIcon,
   ReceiptIcon,
   ReceiptTextIcon,
   ShieldCheckIcon,
@@ -104,6 +105,11 @@ const companyNavigationGroups = [
         href: "/contracts",
         label: "Contratos",
         icon: FileTextIcon,
+      },
+      {
+        href: "/contracts/documents",
+        label: "Assinaturas Digitais",
+        icon: PenLineIcon,
       },
       {
         href: "/sales",

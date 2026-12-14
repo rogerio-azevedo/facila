@@ -98,6 +98,8 @@ export function ContractsFilters({ query }: ContractsFiltersProps) {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos os status</SelectItem>
+            <SelectItem value="draft">Rascunho</SelectItem>
+            <SelectItem value="pending_signature">Aguardando assinatura</SelectItem>
             <SelectItem value="active">Ativo</SelectItem>
             <SelectItem value="inactive">Inativo</SelectItem>
             <SelectItem value="suspended">Suspenso</SelectItem>

@@ -20,7 +20,7 @@ export type ContractListItem = {
   name: string;
   originalAmount: string;
   amount: string;
-  status: "active" | "inactive" | "suspended" | "ended";
+  status: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
   dueDay: number;
   billingCycle: BillingCycle;
   autoRenew: boolean;
@@ -656,5 +656,36 @@ export async function getContractByIdInternal(
       isNull(contracts.archivedAt),
     ),
   });
+  return row ?? null;
+}
+
+export async function updateContractDocumentLinkInternal(
+  companyId: string,
+  contractId: string,
+  data: {
+    status?: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
+    activeDocumentId?: string | null;
+    fileKey?: string | null;
+    fileName?: string | null;
+    fileSize?: number | null;
+    fileMime?: string | null;
+    fileUploadedAt?: Date | null;
+  },
+  tx?: DbTransaction,
+): Promise<ContractRecord | null> {
+  const [row] = await dbOrTx(tx)
+    .update(contracts)
+    .set({
+      ...(data.status !== undefined ? { status: data.status } : {}),
+      ...(data.activeDocumentId !== undefined ? { activeDocumentId: data.activeDocumentId } : {}),
+      ...(data.fileKey !== undefined ? { fileKey: data.fileKey } : {}),
+      ...(data.fileName !== undefined ? { fileName: data.fileName } : {}),
+      ...(data.fileSize !== undefined ? { fileSize: data.fileSize } : {}),
+      ...(data.fileMime !== undefined ? { fileMime: data.fileMime } : {}),
+      ...(data.fileUploadedAt !== undefined ? { fileUploadedAt: data.fileUploadedAt } : {}),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contracts.id, contractId), eq(contracts.companyId, companyId)))
+    .returning();
   return row ?? null;
 }

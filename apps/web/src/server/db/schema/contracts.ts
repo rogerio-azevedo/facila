@@ -22,6 +22,8 @@ import { issuerServiceProfiles } from "./issuer-service-profiles";
 import { issuers } from "./issuers";
 
 export const contractStatusEnum = pgEnum("contract_status", [
+  "draft",
+  "pending_signature",
   "active",
   "inactive",
   "suspended",
@@ -87,6 +89,7 @@ export const contracts = pgTable(
     fileSize: integer("file_size"),
     fileMime: text("file_mime"),
     fileUploadedAt: timestamp("file_uploaded_at", { mode: "date" }),
+    activeDocumentId: uuid("active_document_id"),
     archivedAt: timestamp("archived_at", { mode: "date", withTimezone: true }),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),

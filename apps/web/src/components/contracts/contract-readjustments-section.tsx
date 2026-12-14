@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { History, Plus, TrendingUp, Undo2 } from "lucide-react";
+import { FilePlus2, History, Plus, TrendingUp, Undo2 } from "lucide-react";
 
 import {
   applyContractReadjustmentAction,
@@ -458,21 +459,29 @@ export function ContractReadjustmentsSection({
                         {row.notes ?? "-"}
                       </TableCell>
                       <TableCell className="py-2 text-right whitespace-nowrap">
-                        {isLatest ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            disabled={isDeleting}
-                            onClick={() => handleUndoLatest(row.id)}
-                          >
-                            <Undo2 className="mr-1 size-3.5" aria-hidden="true" />
-                            {isDeleting ? "Desfazendo..." : "Desfazer"}
+                        <div className="flex items-center justify-end gap-1">
+                          <Button type="button" variant="outline" size="xs" asChild>
+                            <Link
+                              href={`/contracts/documents/new?contractId=${encodeURIComponent(contractId)}&readjustmentId=${encodeURIComponent(row.id)}&kind=addendum`}
+                            >
+                              <FilePlus2 className="mr-1 size-3.5" aria-hidden="true" />
+                              Aditivo
+                            </Link>
                           </Button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">-</span>
-                        )}
+                          {isLatest ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              disabled={isDeleting}
+                              onClick={() => handleUndoLatest(row.id)}
+                            >
+                              <Undo2 className="mr-1 size-3.5" aria-hidden="true" />
+                              {isDeleting ? "Desfazendo..." : "Desfazer"}
+                            </Button>
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   );

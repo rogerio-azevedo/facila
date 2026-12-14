@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ClientAssetsSection } from "@/components/assets/client-assets-section";
+import { ContractDocumentsSection } from "@/components/contracts/contract-documents-section";
 import { ContractForm } from "@/components/contracts/contract-form";
 import { ContractReadjustmentsSection } from "@/components/contracts/contract-readjustments-section";
 import { PageHeader } from "@/components/page-header";
@@ -12,6 +13,8 @@ import { listAssetUnitsByContractId } from "@/server/dal/asset-units";
 import { listBankAccountOptions } from "@/server/dal/bank-accounts";
 import { listClientOptions } from "@/server/dal/clients";
 import { listContractReadjustments } from "@/server/dal/contract-readjustments";
+import { listSignersByDocumentIdsInternal } from "@/server/dal/contract-document-signers";
+import { listContractDocumentsByContractIdsInternal } from "@/server/dal/contract-documents";
 import { getContractById } from "@/server/dal/contracts";
 import { listCostCenterOptions } from "@/server/dal/cost-centers";
 import { listFinancialCategoryOptions } from "@/server/dal/financial-categories";
@@ -28,7 +31,7 @@ export default async function EditContractPage({
   params,
   searchParams,
 }: EditContractPageProps) {
-  await requireCompanyPagePermission("contracts:read");
+  const ctx = await requireCompanyPagePermission("contracts:read");
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const uploadError =
     typeof query.uploadError === "string" ? query.uploadError : undefined;
@@ -46,6 +49,7 @@ export default async function EditContractPage({
     costCenters,
     readjustments,
     contractAssets,
+    contractDocs,
   ] = await Promise.all([
     getContractById(id),
     listClientOptions(),
@@ -56,10 +60,23 @@ export default async function EditContractPage({
     listCostCenterOptions(),
     listContractReadjustments(id),
     listAssetUnitsByContractId(id),
+    listContractDocumentsByContractIdsInternal(ctx.companyId, [id]),
   ]);
 
   if (!contract) {
     notFound();
+  }
+
+  const docSigners = await listSignersByDocumentIdsInternal(
+    ctx.companyId,
+    contractDocs.map((d) => d.id),
+  );
+  const signerStatsByDoc = new Map<string, { signed: number; total: number }>();
+  for (const s of docSigners) {
+    const entry = signerStatsByDoc.get(s.documentId) ?? { signed: 0, total: 0 };
+    entry.total += 1;
+    if (s.status === "signed") entry.signed += 1;
+    signerStatsByDoc.set(s.documentId, entry);
   }
 
   return (
@@ -72,6 +89,26 @@ export default async function EditContractPage({
             <Link href={backHref}>Voltar</Link>
           </Button>
         }
+      />
+
+      <ContractDocumentsSection
+        contractId={contract.id}
+        clientId={contract.clientId}
+        contractName={contract.name}
+        documents={contractDocs.map((d) => {
+          const stats = signerStatsByDoc.get(d.id) ?? { signed: 0, total: 0 };
+          return {
+            id: d.id,
+            code: d.code,
+            title: d.title,
+            kind: d.kind,
+            status: d.status,
+            signedCount: stats.signed,
+            totalSigners: stats.total,
+            verificationCode: d.verificationCode,
+            createdAt: d.createdAt,
+          };
+        })}
       />
 
       <ContractReadjustmentsSection

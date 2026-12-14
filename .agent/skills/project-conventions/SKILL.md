@@ -181,6 +181,12 @@ Consulte antes de criar ou mover arquivos. Cada linha = quatro arquivos com o **
 | `crm_proposal_items` | `db/schema/crm-proposal-items.ts` | `schemas/crm-proposal-items.ts` | `dal/crm-proposal-items.ts` | `actions/crm-proposal-items.ts` |
 | `crm_proposal_communications` | `db/schema/crm-proposal-communications.ts` | `schemas/crm-proposal-communications.ts` | `dal/crm-proposal-communications.ts` | `actions/crm-proposal-communications.ts` |
 | `crm_opportunity_links` | `db/schema/crm-opportunity-links.ts` | `schemas/crm-opportunity-links.ts` | `dal/crm-opportunity-links.ts` | `actions/crm-opportunity-links.ts` |
+| `company_contract_settings` | `db/schema/company-contract-settings.ts` | `schemas/company-contract-settings.ts` | `dal/company-contract-settings.ts` | `actions/company-contract-settings.ts` |
+| `contract_templates` | `db/schema/contract-templates.ts` | `schemas/contract-templates.ts` | `dal/contract-templates.ts` | `actions/contract-templates.ts` |
+| `contract_documents` | `db/schema/contract-documents.ts` | `schemas/contract-documents.ts` | `dal/contract-documents.ts` | `actions/contract-documents.ts` |
+| `contract_document_signers` | `db/schema/contract-document-signers.ts` | `schemas/contract-document-signers.ts` | `dal/contract-document-signers.ts` | `actions/contract-document-signers.ts` |
+| `contract_document_events` | `db/schema/contract-document-events.ts` | `schemas/contract-document-events.ts` | `dal/contract-document-events.ts` | `actions/contract-document-events.ts` |
+| `contract_document_communications` | `db/schema/contract-document-communications.ts` | `schemas/contract-document-communications.ts` | `dal/contract-document-communications.ts` | `actions/contract-document-communications.ts` |
 
 Login (sem tabela): `schemas/auth.ts` · Infra: `dal/context.ts`, `dal/session.ts`
 

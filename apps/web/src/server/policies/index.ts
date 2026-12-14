@@ -77,7 +77,14 @@ export type PolicyAction =
   | "crm:handoff:sales-order"
   | "crm:analytics:read"
   | "crm:settings:manage"
-  | "crm:refer-lead";
+  | "crm:refer-lead"
+  // Fase 7 — Gestão de Contratos (CLM), Modelos Inteligentes & Assinatura Digital
+  | "contract-templates:read"
+  | "contract-templates:manage"
+  | "contract-documents:read"
+  | "contract-documents:manage"
+  | "contract-documents:follow-up"
+  | "contract-settings:manage";
 
 export function isCompanyAdmin(ctx: CompanyContext) {
   return ctx.role === "admin" || ctx.role === "super_admin";
@@ -119,6 +126,7 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "issuers:credentials":
     case "ai-settings:manage":
     case "crm:settings:manage":
+    case "contract-settings:manage":
       if (ctx.kind === "platform") {
         return false;
       }
@@ -143,6 +151,7 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "crm:handoff:sales-order":
     case "crm:analytics:read":
     case "clients:read":
+    case "contract-documents:follow-up":
       return isCompanyCommercial(ctx);
 
     // Gestão de equipe CRM / revisão cadastral (admin, super_admin, member)
@@ -156,6 +165,10 @@ export function can(ctx: AppContext, action: PolicyAction): boolean {
     case "contracts:read":
     case "contract-readjustments:manage":
     case "contract-readjustments:read":
+    case "contract-templates:read":
+    case "contract-templates:manage":
+    case "contract-documents:read":
+    case "contract-documents:manage":
     case "accounts-receivable:manage":
     case "accounts-receivable:read":
     case "accounts-payable:manage":
