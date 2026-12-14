@@ -79,4 +79,32 @@ describe("contract document PDF & certificate", () => {
       origLoaded.getPageCount() + certLoaded.getPageCount(),
     );
   });
+
+  it("não cria páginas em branco ao pintar cabeçalho, rodapé e marca d'água", async () => {
+    const shortPdf = await renderContractContentPdfBuffer({
+      title: "Termo Curto",
+      code: "CTR-2026-0002",
+      verificationCode: "FCL-1111-2222-3333",
+      companyName: "Empresa Teste Ltda",
+      contentJson: {
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 1, textAlign: "center" },
+            content: [{ type: "text", text: "TERMO SIMPLES" }],
+          },
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Apenas um parágrafo curto para validar paginação exata." }],
+          },
+        ],
+      },
+      pageSettings: { showHeader: true, showFooter: true, showPageNumbers: true },
+      isDraftWatermark: true,
+    });
+
+    const loaded = await PDFDocument.load(shortPdf);
+    expect(loaded.getPageCount()).toBe(1);
+  });
 });

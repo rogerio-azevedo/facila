@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   CheckCircle2Icon,
-  FileDownIcon,
   HelpCircleIcon,
   LockIcon,
   ScaleIcon,
@@ -10,6 +9,7 @@ import {
   ShieldCheckIcon,
 } from "lucide-react";
 
+import { LegalValidityActions } from "@/components/contracts/legal-validity-actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -34,34 +34,33 @@ export const metadata: Metadata = {
 export default function LegalValidityGuidePage() {
   const platformCert = getPlatformCertificateStatus();
   const tsa = getTsaConfigurationStatus();
+  const issuedDate = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date());
 
   return (
-    <div className="min-h-screen bg-background px-4 py-8">
-      <div className="mx-auto max-w-4xl space-y-6">
+    <div className="min-h-screen bg-background px-4 py-8 print:min-h-0 print:bg-white print:p-0">
+      <style>{`
+        @media print {
+          @page { size: A4; margin: 14mm; }
+          body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+      `}</style>
+
+      <div className="mx-auto max-w-4xl space-y-6 print:max-w-none print:space-y-4">
         {/* Cabeçalho institucional */}
-        <header className="rounded-xl bg-navy p-6 text-primary-foreground shadow-sm sm:p-8">
+        <header className="rounded-xl bg-navy p-6 text-primary-foreground shadow-sm sm:p-8 print:rounded-lg print:p-5 print:shadow-none">
           <p className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-sky">
             <ScaleIcon className="size-4" />
             Documentação Técnico-Jurídica Oficial · Fácila ERP
           </p>
-          <h1 className="mt-2 text-2xl font-bold sm:text-3xl">
+          <h1 className="mt-2 text-2xl font-bold sm:text-3xl print:text-xl">
             {LEGAL_VALIDITY_DOCUMENT_META.title}
           </h1>
-          <p className="mt-2 text-sm text-primary-foreground/85">
+          <p className="mt-2 text-sm text-primary-foreground/85 print:text-xs">
             {LEGAL_VALIDITY_DOCUMENT_META.intro}
           </p>
 
-          <div className="mt-5 flex flex-wrap gap-2.5">
-            <Button
-              size="sm"
-              className="bg-primary text-primary-foreground hover:bg-primary/90"
-              asChild
-            >
-              <a href="/api/public/contracts/legal-validity-pdf?download=1" download>
-                <FileDownIcon className="size-4" />
-                Baixar Declaração Oficial em PDF
-              </a>
-            </Button>
+          <div className="mt-5 flex flex-wrap gap-2.5 print:hidden">
+            <LegalValidityActions variant="header" />
             <Button
               size="sm"
               variant="outline"
@@ -78,7 +77,7 @@ export default function LegalValidityGuidePage() {
 
         {/* Selos adicionais ativos no ambiente */}
         {platformCert.valid || tsa.configured ? (
-          <Card className="border-success/40 bg-success-soft">
+          <Card className="break-inside-avoid border-success/40 bg-success-soft print:shadow-none">
             <CardContent className="space-y-1.5 p-4 text-xs text-success">
               <p className="flex items-center gap-1.5 font-semibold uppercase tracking-wide">
                 <CheckCircle2Icon className="size-4" />
@@ -94,7 +93,8 @@ export default function LegalValidityGuidePage() {
               {tsa.configured ? (
                 <p className="text-foreground">
                   • <strong>Carimbo do Tempo Oficial RFC 3161 (ACT):</strong> {tsa.providerLabel} —
-                  prova temporal independente com token binário <code className="font-mono">.tsr</code>.
+                  prova temporal independente com token binário{" "}
+                  <code className="font-mono">.tsr</code>.
                 </p>
               ) : null}
             </CardContent>
@@ -105,17 +105,24 @@ export default function LegalValidityGuidePage() {
         <section className="space-y-3">
           <div className="flex items-center gap-2">
             <ScaleIcon className="size-5 text-primary" />
-            <h2 className="text-lg font-bold text-navy">1. Fundamentação Legal no Brasil</h2>
+            <h2 className="text-lg font-bold text-navy print:text-base">
+              1. Fundamentação Legal no Brasil
+            </h2>
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
             {LEGAL_PILLARS.map((pillar) => (
-              <Card key={pillar.code} className="border-l-4 border-l-primary">
+              <Card
+                key={pillar.code}
+                className="break-inside-avoid border-l-4 border-l-primary print:shadow-none"
+              >
                 <CardHeader className="pb-2">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">
                     {pillar.law}
                   </p>
-                  <CardTitle className="text-base text-navy">{pillar.title}</CardTitle>
+                  <CardTitle className="text-base text-navy print:text-sm">
+                    {pillar.title}
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5 text-xs leading-relaxed">
                   <p className="text-foreground">{pillar.summary}</p>
@@ -133,14 +140,14 @@ export default function LegalValidityGuidePage() {
         <section className="space-y-3">
           <div className="flex items-center gap-2">
             <LockIcon className="size-5 text-primary" />
-            <h2 className="text-lg font-bold text-navy">
+            <h2 className="text-lg font-bold text-navy print:text-base">
               2. Arquitetura Técnica de Prova e Integridade
             </h2>
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
             {TECHNICAL_SAFEGUARDS.map((item) => (
-              <Card key={item.title}>
+              <Card key={item.title} className="break-inside-avoid print:shadow-none">
                 <CardHeader className="pb-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="text-sm text-navy">{item.title}</CardTitle>
@@ -158,15 +165,15 @@ export default function LegalValidityGuidePage() {
         </section>
 
         {/* 3. Auditoria Independente */}
-        <section className="space-y-3">
+        <section className="break-inside-avoid space-y-3">
           <div className="flex items-center gap-2">
             <ShieldCheckIcon className="size-5 text-primary" />
-            <h2 className="text-lg font-bold text-navy">
+            <h2 className="text-lg font-bold text-navy print:text-base">
               3. Como Auditar um Documento de Forma Independente
             </h2>
           </div>
 
-          <Card>
+          <Card className="print:shadow-none">
             <CardContent className="divide-y p-0">
               {INDEPENDENT_AUDIT_STEPS.map((step) => (
                 <div key={step.step} className="flex items-start gap-3.5 p-4">
@@ -187,14 +194,14 @@ export default function LegalValidityGuidePage() {
         <section className="space-y-3">
           <div className="flex items-center gap-2">
             <HelpCircleIcon className="size-5 text-primary" />
-            <h2 className="text-lg font-bold text-navy">
+            <h2 className="text-lg font-bold text-navy print:text-base">
               4. Perguntas Frequentes de Clientes e Departamentos Jurídicos
             </h2>
           </div>
 
           <div className="space-y-2.5">
             {LEGAL_FAQ.map((faq) => (
-              <Card key={faq.question}>
+              <Card key={faq.question} className="break-inside-avoid print:shadow-none">
                 <CardContent className="space-y-1.5 p-4 text-xs">
                   <p className="font-semibold text-navy">{faq.question}</p>
                   <p className="leading-relaxed text-muted-foreground">{faq.answer}</p>
@@ -205,20 +212,17 @@ export default function LegalValidityGuidePage() {
         </section>
 
         {/* Nota de transparência + CTA final */}
-        <Card className="bg-muted/30">
+        <Card className="break-inside-avoid bg-muted/30 print:shadow-none">
           <CardContent className="space-y-3 p-4 text-xs text-muted-foreground">
             <p className="leading-relaxed">{LEGAL_TRANSPARENCY_NOTE}</p>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
               <span className="text-[11px]">
                 {LEGAL_VALIDITY_DOCUMENT_META.classification} ·{" "}
-                {LEGAL_VALIDITY_DOCUMENT_META.version}
+                {LEGAL_VALIDITY_DOCUMENT_META.version} · {issuedDate}
               </span>
-              <Button size="sm" variant="outline" asChild>
-                <a href="/api/public/contracts/legal-validity-pdf?download=1" download>
-                  <FileDownIcon className="size-3.5 text-primary" />
-                  Baixar versão em PDF
-                </a>
-              </Button>
+              <div className="print:hidden">
+                <LegalValidityActions variant="footer" />
+              </div>
             </div>
           </CardContent>
         </Card>

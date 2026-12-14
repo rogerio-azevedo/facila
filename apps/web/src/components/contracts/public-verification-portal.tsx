@@ -354,14 +354,6 @@ export function PublicVerificationPortal({
             >
               Ler Declaração Completa de Validade Jurídica
             </Link>
-            {" · "}
-            <a
-              href="/api/public/contracts/legal-validity-pdf?download=1"
-              download
-              className="font-medium text-primary underline-offset-2 hover:underline"
-            >
-              Baixar PDF Oficial
-            </a>
           </p>
         </div>
       </div>

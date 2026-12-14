@@ -883,14 +883,6 @@ export function PublicSigningPortal({
             >
               Consulte nossa Declaração Técnica e Base Legal
             </Link>
-            {" · "}
-            <a
-              href="/api/public/contracts/legal-validity-pdf?download=1"
-              download
-              className="font-medium text-primary underline-offset-2 hover:underline"
-            >
-              Baixar PDF
-            </a>
           </p>
           {session.document.originalSha256 ? (
             <p className="font-mono text-[10px]">

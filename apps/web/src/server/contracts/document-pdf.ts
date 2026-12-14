@@ -387,6 +387,11 @@ export async function renderContractContentPdfBuffer(params: {
 
     for (let i = 0; i < totalPages; i += 1) {
       doc.switchToPage(range.start + i);
+      // Zera temporariamente margens top/bottom para evitar auto-paginação em branco ao pintar cabeçalho/rodapé
+      const prevTopMargin = doc.page.margins.top;
+      const prevBottomMargin = doc.page.margins.bottom;
+      doc.page.margins.top = 0;
+      doc.page.margins.bottom = 0;
 
       if (params.isDraftWatermark) {
         doc.save();
@@ -399,6 +404,7 @@ export async function renderContractContentPdfBuffer(params: {
           .text("MINUTA — RASCUNHO", 40, doc.page.height / 2 - 30, {
             width: doc.page.width - 80,
             align: "center",
+            lineBreak: false,
           });
         doc.restore();
         doc.opacity(1);
@@ -411,13 +417,21 @@ export async function renderContractContentPdfBuffer(params: {
           .fillColor("#ffffff")
           .font("Helvetica-Bold")
           .fontSize(12)
-          .text(params.companyName, leftMargin, 16, { width: contentWidth - 140 });
+          .text(params.companyName, leftMargin, 16, {
+            width: contentWidth - 140,
+            lineBreak: false,
+            ellipsis: true,
+          });
         const subtitle = params.pageSettings?.headerSubtitle || params.companySubtitle || params.title;
         doc
           .fillColor("#b3e5fc")
           .font("Helvetica")
           .fontSize(8)
-          .text(subtitle, leftMargin, 34, { width: contentWidth - 140 });
+          .text(subtitle, leftMargin, 34, {
+            width: contentWidth - 140,
+            lineBreak: false,
+            ellipsis: true,
+          });
 
         doc
           .fillColor("#ffffff")
@@ -426,6 +440,7 @@ export async function renderContractContentPdfBuffer(params: {
           .text(params.code, doc.page.width - leftMargin - 135, 18, {
             width: 135,
             align: "right",
+            lineBreak: false,
           });
         if (params.verificationCode) {
           doc
@@ -435,6 +450,7 @@ export async function renderContractContentPdfBuffer(params: {
             .text(`Cód.: ${params.verificationCode}`, doc.page.width - leftMargin - 135, 34, {
               width: 135,
               align: "right",
+              lineBreak: false,
             });
         }
       }
@@ -458,15 +474,23 @@ export async function renderContractContentPdfBuffer(params: {
           .fillColor(BRAND_MUTED)
           .font("Helvetica")
           .fontSize(7.5)
-          .text(footerLeft, leftMargin, footerY, { width: contentWidth - 90 });
+          .text(footerLeft, leftMargin, footerY, {
+            width: contentWidth - 90,
+            lineBreak: false,
+            ellipsis: true,
+          });
 
         if (showPageNumbers) {
           doc.text(`Página ${i + 1} de ${totalPages}`, doc.page.width - leftMargin - 85, footerY, {
             width: 85,
             align: "right",
+            lineBreak: false,
           });
         }
       }
+
+      doc.page.margins.top = prevTopMargin;
+      doc.page.margins.bottom = prevBottomMargin;
     }
 
     doc.end();

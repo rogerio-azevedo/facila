@@ -6,7 +6,6 @@ import {
   ClockIcon,
   CopyIcon,
   ExternalLinkIcon,
-  FileDownIcon,
   SaveIcon,
   ScaleIcon,
   ShieldCheckIcon,
@@ -335,7 +334,8 @@ export function ContractSettingsForm({
           </CardTitle>
           <p className="text-xs text-muted-foreground">
             Seu cliente ou departamento jurídico questionou a validade da assinatura eletrônica?
-            Compartilhe nossa Declaração Técnica e Base Legal pronta em página pública ou PDF.
+            Abra ou compartilhe nossa página pública oficial — com opção de impressão e salvamento em
+            PDF.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -362,19 +362,13 @@ export function ContractSettingsForm({
 
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" asChild>
-                <a href="/api/public/contracts/legal-validity-pdf?download=1" download>
-                  <FileDownIcon className="size-4" />
-                  Baixar Declaração de Validade (PDF)
-                </a>
-              </Button>
-              <Button type="button" size="sm" variant="outline" className="bg-card" asChild>
                 <a
                   href="/verificar/validade-juridica"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   <ExternalLinkIcon className="size-4" />
-                  Abrir Página Pública
+                  Abrir Declaração de Validade Jurídica
                 </a>
               </Button>
               <Button
