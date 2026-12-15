@@ -348,7 +348,7 @@ export function UnitMapCanvas({
 
   return (
     <div
-      className={`relative overflow-hidden bg-muted/20 ${className ?? "h-[580px] w-full"} ${
+      className={`relative isolate overflow-hidden bg-muted/20 ${className ?? "h-[580px] w-full"} ${
         pickLocationMode ? "cursor-crosshair" : ""
       }`}
     >

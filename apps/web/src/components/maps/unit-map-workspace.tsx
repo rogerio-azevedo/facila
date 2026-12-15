@@ -679,7 +679,7 @@ export function UnitMapWorkspace({
       {/* ==================== MODO APRESENTAÇÃO (FULLSCREEN OVERLAY) ==================== */}
       {presentationMode ? (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-background"
+          className="fixed inset-0 z-[60] flex flex-col bg-background"
           role="dialog"
           aria-modal="true"
           aria-label="Modo apresentação do mapa de cobertura"
@@ -1508,7 +1508,7 @@ export function UnitMapWorkspace({
               pins={mapVisiblePins}
               defaultCenter={data.defaultCenter}
               focusAnchor={focusAnchor}
-              selectedPin={popupOpen ? selectedPin : null}
+              selectedPin={!presentationMode && popupOpen ? selectedPin : null}
               nearbyClientIds={nearbyClientIds}
               radiusKm={radiusKm}
               proximityEnabled={proximityEnabled}
