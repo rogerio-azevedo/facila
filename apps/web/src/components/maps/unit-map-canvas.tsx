@@ -2,17 +2,27 @@
 
 import "mapbox-gl/dist/mapbox-gl.css";
 
+import Link from "next/link";
 import {
+  AlertTriangleIcon,
+  CalendarIcon,
   CrosshairIcon,
+  ExternalLinkIcon,
+  FileCheck2Icon,
   LocateFixedIcon,
+  MapPinIcon,
   MapPinOffIcon,
   MaximizeIcon,
+  NavigationIcon,
+  StarIcon,
+  XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Map, {
   Layer,
   Marker,
   NavigationControl,
+  Popup,
   ScaleControl,
   Source,
   type MapMouseEvent,
@@ -25,12 +35,15 @@ import {
   PIN_CATEGORY_STYLES,
   type MapBasemapStyleId,
 } from "@/components/maps/pin-styles";
+import { buildGoogleMapsDirectionsUrl } from "@/lib/crm-helpers";
 import {
+  classifyNpsScore,
   clusterMapPins,
   computeBoundsForCircle,
   computeBoundsForPoints,
   createGeodesicCircleGeoJson,
   createProximityLinesGeoJson,
+  formatClientTenureLabel,
   isValidCoordinatePair,
   type GeoCoordinates,
   type UnitMapPin,
@@ -49,6 +62,7 @@ export type UnitMapCanvasProps = {
   pins: UnitMapPin[];
   defaultCenter: GeoCoordinates | null;
   focusAnchor: MapFocusAnchor | null;
+  selectedPin?: UnitMapPin | null;
   nearbyClientIds: ReadonlySet<string>;
   radiusKm: number;
   proximityEnabled: boolean;
@@ -58,6 +72,7 @@ export type UnitMapCanvasProps = {
   basemap: MapBasemapStyleId;
   onBasemapChange: (style: MapBasemapStyleId) => void;
   onSelectPin: (pin: UnitMapPin) => void;
+  onClosePopup?: () => void;
   onPickCoordinates: (coords: GeoCoordinates) => void;
   fitRequestKey: number;
   className?: string;
@@ -102,6 +117,7 @@ export function UnitMapCanvas({
   pins,
   defaultCenter,
   focusAnchor,
+  selectedPin = null,
   nearbyClientIds,
   radiusKm,
   proximityEnabled,
@@ -111,6 +127,7 @@ export function UnitMapCanvas({
   basemap,
   onBasemapChange,
   onSelectPin,
+  onClosePopup,
   onPickCoordinates,
   fitRequestKey,
   className,
@@ -445,10 +462,11 @@ export function UnitMapCanvas({
               const isHovered = hoveredPinId === pin.id;
               const displayName =
                 presentationMode && privacyMode && pin.layer === "client"
-                  ? pin.hasActiveContract
-                    ? "Cliente com contrato ativo"
-                    : "Cliente ativo"
+                  ? pin.neighborhood
+                    ? `${PIN_CATEGORY_STYLES[pin.category].shortLabel} · ${pin.neighborhood}`
+                    : PIN_CATEGORY_STYLES[pin.category].label
                   : pin.name;
+              const isPopupOpen = selectedPin?.id === pin.id;
 
               return (
                 <Marker
@@ -467,8 +485,8 @@ export function UnitMapCanvas({
                     onMouseEnter={() => setHoveredPinId(pin.id)}
                     onMouseLeave={() => setHoveredPinId((cur) => (cur === pin.id ? null : cur))}
                   >
-                    {/* Etiqueta flutuante no foco ou hover */}
-                    {isFocused || isHovered ? (
+                    {/* Etiqueta leve apenas no hover (quando clicado, abre o card rico em Popup) */}
+                    {isHovered && !isPopupOpen ? (
                       <div className="pointer-events-none absolute -top-9 z-50 whitespace-nowrap rounded-md border border-border bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-md backdrop-blur-sm">
                         {displayName}
                       </div>
@@ -513,6 +531,252 @@ export function UnitMapCanvas({
               );
             })
           : null}
+
+        {/* Card rico ancorado no pino clicado */}
+        {mapLoaded &&
+        selectedPin &&
+        isValidCoordinatePair(selectedPin.latitude, selectedPin.longitude) ? (
+          (() => {
+            const style = PIN_CATEGORY_STYLES[selectedPin.category];
+            const Icon = style.icon;
+            const hideClientIdentity =
+              presentationMode && privacyMode && selectedPin.layer === "client";
+            const popupTitle = hideClientIdentity
+              ? selectedPin.neighborhood
+                ? `Cliente · ${selectedPin.neighborhood}`
+                : style.label
+              : selectedPin.name;
+            const locationShort = [
+              selectedPin.neighborhood,
+              selectedPin.city && selectedPin.state
+                ? `${selectedPin.city}/${selectedPin.state}`
+                : selectedPin.city,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const tenureLabel =
+              selectedPin.layer === "client"
+                ? formatClientTenureLabel(selectedPin.clientSinceIso, {
+                    isOnboarding: selectedPin.category === "client_onboarding",
+                  })
+                : null;
+            const nps = classifyNpsScore(selectedPin.npsScore);
+            const npsBadgeClass =
+              nps?.zone === "promoter"
+                ? "bg-success-soft text-success"
+                : nps?.zone === "passive"
+                  ? "bg-warning-soft text-warning"
+                  : "bg-destructive/10 text-destructive";
+            const popupDirectionsUrl = !presentationMode
+              ? buildGoogleMapsDirectionsUrl({
+                  latitude: selectedPin.latitude,
+                  longitude: selectedPin.longitude,
+                  addressLabel: selectedPin.addressLabel,
+                })
+              : null;
+
+            return (
+              <Popup
+                key={`popup:${selectedPin.id}`}
+                longitude={selectedPin.longitude!}
+                latitude={selectedPin.latitude!}
+                offset={24}
+                closeButton={false}
+                closeOnClick={false}
+                maxWidth="316px"
+                className="facila-map-popup z-50"
+                onClose={() => onClosePopup?.()}
+              >
+                <div
+                  className="w-[300px] overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-xl"
+                  onClick={(ev) => ev.stopPropagation()}
+                >
+                  {/* Cabeçalho */}
+                  <div className="flex items-start justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <span
+                        className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full shadow-xs ${style.pinClass}`}
+                        aria-hidden="true"
+                      >
+                        <Icon className="size-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-bold leading-snug text-navy">
+                          {popupTitle}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${style.badgeClass}`}
+                          >
+                            {style.label}
+                          </span>
+                          {selectedPin.hasActiveContract && selectedPin.activeContractCount > 1 ? (
+                            <span className="rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                              {selectedPin.activeContractCount} contratos
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                    {onClosePopup ? (
+                      <button
+                        type="button"
+                        onClick={onClosePopup}
+                        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        aria-label="Fechar detalhes do pino"
+                        title="Fechar"
+                      >
+                        <XIcon className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {/* Corpo */}
+                  <div className="space-y-2 px-3.5 py-2.5 text-[11px]">
+                    {/* Serviços / Contratos */}
+                    {selectedPin.contractServices.length > 0 ? (
+                      <div className="flex items-start gap-2">
+                        <FileCheck2Icon
+                          className="mt-0.5 size-3.5 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                          {selectedPin.contractServices.slice(0, 3).map((service) => (
+                            <span
+                              key={service}
+                              className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground"
+                            >
+                              {service}
+                            </span>
+                          ))}
+                          {selectedPin.contractServices.length > 3 ? (
+                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                              +{selectedPin.contractServices.length - 3}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* Tempo de casa / implantação */}
+                    {tenureLabel ? (
+                      <div className="flex items-center gap-2 text-muted-foreground">
+                        <CalendarIcon className="size-3.5 shrink-0 text-navy/70" aria-hidden="true" />
+                        <span className="font-medium text-foreground">{tenureLabel}</span>
+                      </div>
+                    ) : null}
+
+                    {/* Localização */}
+                    {locationShort || (!hideClientIdentity && selectedPin.addressLabel) ? (
+                      <div className="flex items-start gap-2 text-muted-foreground">
+                        <MapPinIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                        <div className="min-w-0 leading-snug">
+                          {locationShort ? (
+                            <p className="truncate font-medium text-foreground">{locationShort}</p>
+                          ) : null}
+                          {!hideClientIdentity && !presentationMode && selectedPin.street ? (
+                            <p className="truncate text-[10px] text-muted-foreground">
+                              {selectedPin.addressLabel}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* Alerta contextual quando sem contrato */}
+                    {selectedPin.category === "client_no_contract" ? (
+                      <div className="flex items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-2 py-1.5 text-[10px] text-destructive">
+                        <AlertTriangleIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {selectedPin.hasSuspendedContract
+                            ? "Contrato suspenso — sem contrato ativo vigente."
+                            : selectedPin.hasDraftContract
+                              ? "Apenas contrato em rascunho."
+                              : "Cliente ativo sem contrato cadastrado."}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {/* Oportunidade aberta no CRM */}
+                    {selectedPin.openOpportunityTitle && !presentationMode ? (
+                      <div className="rounded-md border border-warning/30 bg-warning-soft/50 px-2 py-1.5 text-[10px]">
+                        <p className="truncate font-semibold text-foreground">
+                          {selectedPin.openOpportunityTitle}
+                        </p>
+                        {selectedPin.openOpportunityStageName ? (
+                          <p className="text-muted-foreground">
+                            Etapa: {selectedPin.openOpportunityStageName}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {/* NPS do cliente (preparado para o módulo de Pesquisa NPS) */}
+                    {selectedPin.layer === "client" ? (
+                      <div className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/35 px-2.5 py-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
+                          <StarIcon
+                            className={`size-3.5 ${nps ? "fill-warning text-warning" : "text-muted-foreground/70"}`}
+                            aria-hidden="true"
+                          />
+                          NPS do cliente
+                        </span>
+                        {nps ? (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${npsBadgeClass}`}
+                          >
+                            {nps.formatted} · {nps.label}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            Sem avaliação
+                          </span>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {/* Ações rápidas no modo operacional */}
+                  {!presentationMode ? (
+                    <div className="flex items-center justify-between gap-2 border-t border-border/70 bg-muted/20 px-3.5 py-2 text-[11px]">
+                      {selectedPin.clientId ? (
+                        <Link
+                          href={`/clients/${selectedPin.clientId}`}
+                          className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                        >
+                          Abrir cliente
+                          <ExternalLinkIcon className="size-3" />
+                        </Link>
+                      ) : selectedPin.accountId ? (
+                        <Link
+                          href={`/crm/accounts/${selectedPin.accountId}`}
+                          className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                        >
+                          Ficha CRM
+                          <ExternalLinkIcon className="size-3" />
+                        </Link>
+                      ) : (
+                        <span />
+                      )}
+
+                      {popupDirectionsUrl ? (
+                        <a
+                          href={popupDirectionsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-navy"
+                        >
+                          <NavigationIcon className="size-3" />
+                          Rota
+                        </a>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              </Popup>
+            );
+          })()
+        ) : null}
 
         {/* Marcador de endereço simulado / ponto personalizado clicado no mapa */}
         {mapLoaded && focusAnchor?.isCustomPoint ? (

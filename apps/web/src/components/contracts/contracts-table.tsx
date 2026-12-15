@@ -12,7 +12,11 @@ import {
 import { calculateAccumulatedReadjustment, type BillingCycle } from "@/lib/billing";
 import { formatCurrency, formatDateRange } from "@/lib/format-currency";
 import { appendReturnTo } from "@/lib/return-to";
-import { BILLING_CYCLE_LABELS, CONTRACT_STATUS_LABELS } from "@/schemas/contracts";
+import {
+  BILLING_CYCLE_LABELS,
+  CONTRACT_STATUS_LABELS,
+  type ContractStatus,
+} from "@/schemas/contracts";
 
 export type ContractTableRow = {
   id: string;
@@ -21,7 +25,7 @@ export type ContractTableRow = {
   name: string;
   originalAmount: string;
   amount: string;
-  status: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
+  status: ContractStatus;
   dueDay: number;
   billingCycle?: BillingCycle;
   hasPenalty?: boolean;
@@ -31,13 +35,14 @@ export type ContractTableRow = {
   endDate: Date | null;
 };
 
-const statusBadgeStyles: Record<ContractTableRow["status"], string> = {
+const statusBadgeStyles: Record<ContractStatus, string> = {
   draft: "bg-muted text-muted-foreground",
-  pending_signature: "bg-sky text-navy",
+  pending_signature: "bg-warning-soft text-warning",
+  pending_activation: "bg-primary/10 text-primary",
   active: "bg-success-soft text-success",
   inactive: "bg-muted text-muted-foreground",
-  suspended: "bg-warning-soft text-warning",
-  ended: "bg-destructive/10 text-destructive",
+  suspended: "bg-destructive/10 text-destructive",
+  ended: "bg-muted text-muted-foreground",
 };
 
 type ContractsTableProps = {

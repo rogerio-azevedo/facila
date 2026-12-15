@@ -361,4 +361,5 @@ export type IssuerFormState = {
   message?: string;
   success?: boolean;
   issuerId?: string;
+  coordinates?: { latitude: number; longitude: number } | null;
 };

@@ -1,5 +1,6 @@
 import type { BillingCycle } from "@/lib/billing";
 import { toDateInputValue } from "@/lib/format-currency";
+import type { ContractStatus } from "@/schemas/contracts";
 
 export type TriStateOverride = "inherit" | "true" | "false";
 
@@ -25,7 +26,7 @@ export type ContractFormInitial = {
   penaltyTerms: string;
   readjustmentIndex: string;
   readjustmentMonth: string;
-  status: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
+  status: ContractStatus;
   paymentMethod: "pix" | "boleto" | "transfer" | "cash" | "credit_card" | "debit_card" | "other";
   autoEmitNfse: boolean;
   autoEmitBoleto: boolean;
@@ -56,7 +57,7 @@ export function buildContractFormInitial(contract: {
   penaltyTerms?: string | null;
   readjustmentIndex: "IPCA" | "IGPM" | "INPC" | "FIXED" | null;
   readjustmentMonth: number | null;
-  status: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
+  status: ContractStatus;
   paymentMethod?: string | null;
   autoEmitNfse?: boolean | null;
   autoEmitBoleto?: boolean | null;

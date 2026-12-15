@@ -124,8 +124,15 @@ describe("loadUnitMapData", () => {
       ],
       // 5. unit reference address
       [{ latitude: -15.6, longitude: -56.09 }],
-      // 6. active contracts
-      [{ clientId: "client-1" }],
+      // 6. unit contracts
+      [
+        {
+          clientId: "client-1",
+          name: "Portaria Remota",
+          status: "active",
+          startDate: new Date("2022-05-01T00:00:00.000Z"),
+        },
+      ],
       // 7. recent sales
       [],
       // 8. crmAccounts (1 own lead, 1 other rep's lead, 1 unassigned lead)
@@ -238,6 +245,9 @@ describe("loadUnitMapData", () => {
     const clientPin = result.pins.find((p) => p.id === "client:client-1")!;
     expect(clientPin.category).toBe("client_contract");
     expect(clientPin.hasActiveContract).toBe(true);
+    expect(clientPin.contractServices).toEqual(["Portaria Remota"]);
+    expect(clientPin.clientSinceIso).toBe("2022-05-01");
+    expect(clientPin.npsScore).toBeNull();
 
     const ownLeadPin = result.pins.find((p) => p.id === "lead:acc-own")!;
     expect(ownLeadPin.category).toBe("lead_negotiation");
@@ -322,6 +332,123 @@ describe("loadUnitMapData", () => {
     expect(result.crmEnabled).toBe(false);
     expect(result.pins).toHaveLength(1);
     expect(result.pins[0]!.id).toBe("client:client-sp");
-    expect(result.pins[0]!.category).toBe("client_active");
+    expect(result.pins[0]!.category).toBe("client_no_contract");
+  });
+
+  it("classifies pending_activation as client_onboarding and pending_signature as lead_negotiation without aging into inactive", async () => {
+    const oldCreatedAt = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
+    tableResults.queue = [
+      [{ name: "Porter Vitória", logoUrl: null }],
+      [{ enabled: true, inactiveClientDays: 90 }],
+      [
+        {
+          id: "client-vizzo",
+          name: "VIZZO EMPREENDIMENTO",
+          tradeName: null,
+          personType: "organization",
+          phone: null,
+          createdAt: oldCreatedAt,
+        },
+        {
+          id: "client-signing",
+          name: "Edifício Assinando",
+          tradeName: null,
+          personType: "organization",
+          phone: null,
+          createdAt: oldCreatedAt,
+        },
+        {
+          id: "client-suspended",
+          name: "Condomínio Suspenso",
+          tradeName: null,
+          personType: "organization",
+          phone: null,
+          createdAt: oldCreatedAt,
+        },
+      ],
+      [
+        {
+          clientOwnerId: "client-vizzo",
+          isPrimary: true,
+          street: "Rua A",
+          number: "35",
+          neighborhood: "Mata da Praia",
+          city: "Vitória",
+          state: "ES",
+          postalCode: "29066150",
+          latitude: -20.27438,
+          longitude: -40.30004,
+        },
+        {
+          clientOwnerId: "client-signing",
+          isPrimary: true,
+          street: "Rua B",
+          number: "10",
+          neighborhood: "Praia do Canto",
+          city: "Vitória",
+          state: "ES",
+          postalCode: "29055000",
+          latitude: -20.295,
+          longitude: -40.295,
+        },
+        {
+          clientOwnerId: "client-suspended",
+          isPrimary: true,
+          street: "Rua C",
+          number: "20",
+          neighborhood: "Centro",
+          city: "Vitória",
+          state: "ES",
+          postalCode: "29010000",
+          latitude: -20.319,
+          longitude: -40.337,
+        },
+      ],
+      [],
+      [
+        {
+          clientId: "client-vizzo",
+          name: "Portaria Remota",
+          status: "pending_activation",
+          startDate: new Date("2026-01-01T00:00:00.000Z"),
+        },
+        {
+          clientId: "client-signing",
+          name: "Controle de Acesso",
+          status: "pending_signature",
+          startDate: new Date("2026-02-01T00:00:00.000Z"),
+        },
+        {
+          clientId: "client-suspended",
+          name: "Manutenção",
+          status: "suspended",
+          startDate: new Date("2024-01-01T00:00:00.000Z"),
+        },
+      ],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ];
+
+    const result = await loadUnitMapData(adminCtx);
+    const byId = new Map(result.pins.map((p) => [p.id, p]));
+
+    expect(byId.get("client:client-vizzo")?.category).toBe("client_onboarding");
+    expect(byId.get("client:client-vizzo")?.isInactiveClient).toBe(false);
+    expect(byId.get("client:client-vizzo")?.hasPendingActivationContract).toBe(true);
+    expect(byId.get("client:client-vizzo")?.contractServices).toEqual(["Portaria Remota"]);
+    expect(byId.get("client:client-vizzo")?.clientSinceIso).toBe("2026-01-01");
+
+    expect(byId.get("client:client-signing")?.category).toBe("lead_negotiation");
+    expect(byId.get("client:client-signing")?.isInactiveClient).toBe(false);
+    expect(byId.get("client:client-signing")?.hasPendingSignatureContract).toBe(true);
+
+    expect(byId.get("client:client-suspended")?.category).toBe("client_no_contract");
+    expect(byId.get("client:client-suspended")?.isInactiveClient).toBe(false);
+    expect(byId.get("client:client-suspended")?.hasSuspendedContract).toBe(true);
   });
 });

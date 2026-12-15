@@ -8,6 +8,7 @@ import {
 } from "@/schemas/addresses";
 import { can } from "@/server/policies";
 import { AuthError, ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import { geocodeBrazilianAddress } from "@/server/maps/geocode-address";
 
 type HereDiscoverItem = {
   title?: string;
@@ -45,42 +46,21 @@ export async function geocodeAddressAction(input: unknown): Promise<AddressFormS
     return { error: "Preencha rua, número, bairro, cidade e UF antes de buscar no mapa" };
   }
 
-  const apiKey = process.env.HERE_API_KEY;
-  if (!apiKey) {
+  const geocoded = await geocodeBrazilianAddress(parsed.data, { timeoutMs: 8000 });
+  if (geocoded.status === "unconfigured") {
     return { error: "Geocoding não configurado (HERE_API_KEY ausente)" };
   }
-
-  const { street, number, neighborhood, city, state, postalCode } = parsed.data;
-  const parts = [street, number, neighborhood, city, state, postalCode?.replace(/\D/g, "")].filter(
-    Boolean,
-  );
-  const query = parts.join(", ");
-
-  const url = new URL("https://discover.search.hereapi.com/v1/geocode");
-  url.searchParams.set("q", query);
-  url.searchParams.set("in", "countryCode:BRA");
-  url.searchParams.set("limit", "1");
-  url.searchParams.set("apiKey", apiKey);
-
-  try {
-    const response = await fetch(url.toString(), {
-      signal: AbortSignal.timeout(8000),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      return { error: "Não foi possível localizar o endereço no mapa" };
-    }
-
-    const data = (await response.json()) as HereDiscoverResponse;
-    const pos = data.items?.[0]?.position;
-    if (!pos) {
-      return { error: "Endereço não encontrado. Ajuste os campos ou clique no mapa." };
-    }
-
-    return { lat: pos.lat, lng: pos.lng };
-  } catch {
+  if (geocoded.status === "incomplete") {
+    return { error: "Preencha rua, número, bairro, cidade e UF antes de buscar no mapa" };
+  }
+  if (geocoded.status === "not_found") {
+    return { error: "Endereço não encontrado. Ajuste os campos ou clique no mapa." };
+  }
+  if (geocoded.status === "error") {
     return { error: "Não foi possível consultar o mapa agora. Tente novamente ou clique no mapa." };
   }
+
+  return { lat: geocoded.lat, lng: geocoded.lng };
 }
 
 export type GeocodeMapQueryResult =

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { addressSchema } from "@/schemas/addresses";
+import { addressSchema, type AddressInput } from "@/schemas/addresses";
 import { issuerServiceProfileSchema } from "@/schemas/issuer-service-profiles";
 import {
   issuerProxyConfigSchema,
@@ -15,7 +15,7 @@ import {
   createIssuerAddress,
   upsertPrimaryAddressForIssuer,
 } from "@/server/dal/addresses";
-import { ForbiddenError } from "@/server/dal/context";
+import { ForbiddenError, requireCompanyContext } from "@/server/dal/context";
 import { createIssuerServiceProfile } from "@/server/dal/issuer-service-profiles";
 import {
   createIssuer,
@@ -26,10 +26,33 @@ import {
 } from "@/server/dal/issuers";
 import { getProxyCertificateById } from "@/server/dal/proxy-certificates";
 import { db } from "@/server/db";
+import { geocodeBrazilianAddress } from "@/server/maps/geocode-address";
 import {
   verifyIssuerProxyReadiness,
   type VerifyIssuerProxyResult,
 } from "@/server/nfse/verify-issuer-proxy";
+import { can } from "@/server/policies";
+
+async function enrichAddressCoordinatesBestEffort(address: AddressInput): Promise<AddressInput> {
+  if (typeof address.latitude === "number" && typeof address.longitude === "number") {
+    return address;
+  }
+
+  const geocoded = await geocodeBrazilianAddress(address, { timeoutMs: 4000 });
+  if (geocoded.status === "ok") {
+    return {
+      ...address,
+      latitude: geocoded.lat,
+      longitude: geocoded.lng,
+    };
+  }
+
+  return {
+    ...address,
+    latitude: undefined,
+    longitude: undefined,
+  };
+}
 
 const PROXY_ERROR_MESSAGES: Record<string, string> = {
   "proxy-self-reference": "Um emissor não pode ser procurador de si mesmo.",
@@ -80,6 +103,11 @@ export async function createIssuerWithAddressAction(input: unknown): Promise<Iss
   }
 
   try {
+    const ctx = await requireCompanyContext();
+    if (!can(ctx, "issuers:manage")) {
+      throw new ForbiddenError();
+    }
+
     if (
       issuerParsed.data.certificateMode === "delegated_issuer" &&
       issuerParsed.data.proxyCertificateId
@@ -93,10 +121,12 @@ export async function createIssuerWithAddressAction(input: unknown): Promise<Iss
       }
     }
 
+    const resolvedAddress = await enrichAddressCoordinatesBestEffort(addressParsed.data);
+
     const issuer = await db.transaction(async (tx) => {
       const created = await createIssuer(issuerParsed.data, tx);
       await createIssuerAddress(
-        { ...addressParsed.data, issuerOwnerId: created.id },
+        { ...resolvedAddress, issuerOwnerId: created.id },
         tx,
       );
 
@@ -113,6 +143,7 @@ export async function createIssuerWithAddressAction(input: unknown): Promise<Iss
     });
 
     revalidatePath("/issuers");
+    revalidatePath("/maps");
     redirect(`/issuers/${issuer.id}`);
   } catch (error) {
     if (isDuplicateIssuerCnpjError(error)) {
@@ -153,13 +184,22 @@ export async function updateIssuerWithAddressAction(
     };
   }
 
+  let resolvedAddress = addressParsed.data;
+
   try {
+    const ctx = await requireCompanyContext();
+    if (!can(ctx, "issuers:manage")) {
+      throw new ForbiddenError();
+    }
+
+    resolvedAddress = await enrichAddressCoordinatesBestEffort(addressParsed.data);
+
     const updated = await db.transaction(async (tx) => {
       const row = await updateIssuer(issuerId, issuerParsed.data, tx);
       if (!row) {
         throw new Error("not-found");
       }
-      await upsertPrimaryAddressForIssuer(issuerId, addressParsed.data, tx);
+      await upsertPrimaryAddressForIssuer(issuerId, resolvedAddress, tx);
       return row;
     });
 
@@ -188,8 +228,15 @@ export async function updateIssuerWithAddressAction(
   }
 
   revalidatePath("/issuers");
+  revalidatePath("/maps");
   revalidatePath(`/issuers/${issuerId}`);
-  return { success: true };
+  return {
+    success: true,
+    coordinates:
+      typeof resolvedAddress.latitude === "number" && typeof resolvedAddress.longitude === "number"
+        ? { latitude: resolvedAddress.latitude, longitude: resolvedAddress.longitude }
+        : null,
+  };
 }
 
 export async function setIssuerEnvironmentAction(

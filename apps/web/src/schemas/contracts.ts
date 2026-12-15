@@ -3,11 +3,13 @@ import { z } from "zod";
 export const contractStatusSchema = z.enum([
   "draft",
   "pending_signature",
+  "pending_activation",
   "active",
   "inactive",
   "suspended",
   "ended",
 ]);
+export type ContractStatus = z.infer<typeof contractStatusSchema>;
 export const readjustmentIndexSchema = z.enum(["IPCA", "IGPM", "INPC", "FIXED"]);
 export const billingCycleSchema = z.enum([
   "monthly",
@@ -237,15 +239,17 @@ export const READJUSTMENT_MONTH_OPTIONS = [
 export const CONTRACT_STATUS_OPTIONS = [
   { label: "Rascunho", value: "draft" },
   { label: "Aguardando assinatura", value: "pending_signature" },
+  { label: "Em implantação", value: "pending_activation" },
   { label: "Ativo", value: "active" },
   { label: "Inativo", value: "inactive" },
   { label: "Suspenso", value: "suspended" },
   { label: "Encerrado", value: "ended" },
 ] as const;
 
-export const CONTRACT_STATUS_LABELS: Record<z.infer<typeof contractStatusSchema>, string> = {
+export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
   draft: "Rascunho",
   pending_signature: "Aguardando assinatura",
+  pending_activation: "Em implantação",
   active: "Ativo",
   inactive: "Inativo",
   suspended: "Suspenso",

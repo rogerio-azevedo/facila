@@ -40,10 +40,11 @@ export const PROXIMITY_RADIUS_OPTIONS_KM = [0.5, 1, 2, 5, 10, 25] as const;
 
 export type UnitMapPinCategory =
   | "client_contract"
-  | "client_active"
-  | "client_inactive"
+  | "client_onboarding"
   | "lead_negotiation"
-  | "lead_prospect";
+  | "lead_prospect"
+  | "client_no_contract"
+  | "client_inactive";
 
 export type UnitMapPin = {
   id: string;
@@ -59,6 +60,14 @@ export type UnitMapPin = {
   ownerName: string | null;
   hasActiveContract: boolean;
   activeContractCount: number;
+  hasPendingActivationContract: boolean;
+  hasPendingSignatureContract: boolean;
+  hasSuspendedContract: boolean;
+  hasDraftContract: boolean;
+  contractServices: string[];
+  clientSinceIso: string | null;
+  npsScore: number | null;
+  npsUpdatedAtIso: string | null;
   hasOpenOpportunity: boolean;
   openOpportunityId: string | null;
   openOpportunityTitle: string | null;
@@ -91,6 +100,7 @@ export type NearbyClientsSummary = {
   clients: NearbyClientItem[];
   totalCount: number;
   contractCount: number;
+  onboardingCount: number;
   closestDistanceKm: number | null;
   neighborhoods: string[];
 };
@@ -188,19 +198,103 @@ export function formatRadiusLabel(radiusKm: number): string {
   return `${formatted} km`;
 }
 
+export type NpsClassification = {
+  zone: "promoter" | "passive" | "detractor";
+  label: string;
+  formatted: string;
+};
+
+const PT_BR_SHORT_MONTHS = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+] as const;
+
+/**
+ * Formata o tempo de relacionamento do cliente para exibição no card do pino e apresentações.
+ * Ex.: "Desde mar/2020 · 6 anos" ou "Previsão jan/2026" para contratos em implantação.
+ */
+export function formatClientTenureLabel(
+  clientSinceIso: string | null | undefined,
+  options?: { isOnboarding?: boolean; now?: Date },
+): string | null {
+  if (!clientSinceIso) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(clientSinceIso.trim());
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  if (!Number.isInteger(year) || monthIdx < 0 || monthIdx > 11 || day < 1 || day > 31) {
+    return null;
+  }
+
+  const monthLabel = PT_BR_SHORT_MONTHS[monthIdx]!;
+  const dateTag = `${monthLabel}/${year}`;
+  const now = options?.now ?? new Date();
+  const totalMonths = (now.getFullYear() - year) * 12 + (now.getMonth() - monthIdx);
+
+  if (options?.isOnboarding) {
+    return totalMonths < 0 ? `Início previsto: ${dateTag}` : `Contrato desde ${dateTag}`;
+  }
+
+  if (totalMonths < 1) {
+    return `Desde ${dateTag}`;
+  }
+  if (totalMonths < 12) {
+    return `Desde ${dateTag} · ${totalMonths} ${totalMonths === 1 ? "mês" : "meses"}`;
+  }
+  const years = Math.floor(totalMonths / 12);
+  return `Desde ${dateTag} · ${years} ${years === 1 ? "ano" : "anos"}`;
+}
+
+/**
+ * Classifica a nota NPS (0 a 10) em Promotor (9–10), Neutro (7–8) ou Detrator (0–6).
+ */
+export function classifyNpsScore(score: number | null | undefined): NpsClassification | null {
+  if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 10) {
+    return null;
+  }
+
+  const formatted = Number.isInteger(score)
+    ? String(score)
+    : score.toFixed(1).replace(".", ",");
+
+  if (score >= 9) {
+    return { zone: "promoter", label: "Promotor", formatted };
+  }
+  if (score >= 7) {
+    return { zone: "passive", label: "Neutro", formatted };
+  }
+  return { zone: "detractor", label: "Detrator", formatted };
+}
+
 /**
  * Classifica o registro em uma categoria visual única para ícone e cor no mapa.
  */
 export function classifyMapPinCategory(params: {
   layer: "client" | "lead";
   hasActiveContract: boolean;
+  hasPendingActivationContract?: boolean;
+  hasPendingSignatureContract?: boolean;
   isInactiveClient: boolean;
   hasOpenOpportunity: boolean;
 }): UnitMapPinCategory {
   if (params.layer === "client") {
     if (params.hasActiveContract) return "client_contract";
+    if (params.hasPendingActivationContract) return "client_onboarding";
+    if (params.hasPendingSignatureContract) return "lead_negotiation";
     if (params.isInactiveClient) return "client_inactive";
-    return "client_active";
+    return "client_no_contract";
   }
 
   return params.hasOpenOpportunity ? "lead_negotiation" : "lead_prospect";
@@ -365,18 +459,25 @@ export function computeNearbyClients(
   options?: {
     excludeId?: string | null;
     includeInactive?: boolean;
+    onlyContractOrOnboarding?: boolean;
   },
 ): NearbyClientsSummary {
   const includeInactive = options?.includeInactive ?? false;
+  const onlyContractOrOnboarding = options?.onlyContractOrOnboarding ?? false;
   const excludeId = options?.excludeId ?? null;
   const matches: NearbyClientItem[] = [];
   const neighborhoodCounts = new Map<string, number>();
   let contractCount = 0;
+  let onboardingCount = 0;
 
   for (const pin of pins) {
     if (pin.layer !== "client") continue;
     if (excludeId && pin.id === excludeId) continue;
-    if (!includeInactive && pin.isInactiveClient) continue;
+    if (onlyContractOrOnboarding) {
+      if (pin.category !== "client_contract" && pin.category !== "client_onboarding") continue;
+    } else if (!includeInactive && pin.isInactiveClient) {
+      continue;
+    }
     if (!isValidCoordinatePair(pin.latitude, pin.longitude)) continue;
 
     const distanceKm = haversineDistanceKm(
@@ -389,6 +490,7 @@ export function computeNearbyClients(
     if (distanceKm <= radiusKm) {
       matches.push({ pin, distanceKm });
       if (pin.hasActiveContract) contractCount += 1;
+      else if (pin.hasPendingActivationContract) onboardingCount += 1;
       if (pin.neighborhood && pin.neighborhood.trim()) {
         const key = pin.neighborhood.trim();
         neighborhoodCounts.set(key, (neighborhoodCounts.get(key) ?? 0) + 1);
@@ -407,6 +509,7 @@ export function computeNearbyClients(
     clients: matches,
     totalCount: matches.length,
     contractCount,
+    onboardingCount,
     closestDistanceKm: matches[0]?.distanceKm ?? null,
     neighborhoods,
   };

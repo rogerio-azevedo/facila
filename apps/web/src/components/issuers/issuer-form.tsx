@@ -177,8 +177,6 @@ const defaultAddress: AddressFields = {
   codMunicipioIbge: "",
 };
 
-const BRAZIL_CENTER = { lat: -15.78, lng: -47.92 };
-
 const OP_SIMP_NAC_LABELS: Record<"1" | "2" | "3", string> = {
   "1": "Regime Normal",
   "2": "MEI",
@@ -268,10 +266,12 @@ export function IssuerForm({
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
   const [editingCnae, setEditingCnae] = useState<CnaeSelection | null>(null);
   const [profileDialogForm, setProfileDialogForm] = useState<ProfileFormState | null>(null);
-  const [coords, setCoords] = useState(() => ({
-    lat: initialAddress?.latitude ?? BRAZIL_CENTER.lat,
-    lng: initialAddress?.longitude ?? BRAZIL_CENTER.lng,
-  }));
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(() =>
+    typeof initialAddress?.latitude === "number" &&
+    typeof initialAddress?.longitude === "number"
+      ? { lat: initialAddress.latitude, lng: initialAddress.longitude }
+      : null,
+  );
   const [flyTarget, setFlyTarget] = useState<{ lat: number; lng: number } | null>(null);
   const [formState, setFormState] = useState<IssuerFormState>({});
   const [cnaeComboboxKey, setCnaeComboboxKey] = useState(0);
@@ -678,8 +678,8 @@ export function IssuerForm({
           ...address,
           postalCode: address.postalCode.replace(/\D/g, ""),
           codMunicipioIbge: address.codMunicipioIbge.replace(/\D/g, "") || resolvedIbge,
-          latitude: coords.lat,
-          longitude: coords.lng,
+          latitude: coords?.lat,
+          longitude: coords?.lng,
           ownerType: "issuer" as const,
           type: "main" as const,
         },
@@ -691,7 +691,14 @@ export function IssuerForm({
         if (result) setFormState(result);
       } else if (issuerId) {
         const result = await updateIssuerWithAddressAction(issuerId, payload);
-        if (result) setFormState(result);
+        if (result) {
+          setFormState(result);
+          if (result.success && result.coordinates) {
+            const next = { lat: result.coordinates.latitude, lng: result.coordinates.longitude };
+            setCoords(next);
+            setFlyTarget(next);
+          }
+        }
       }
     });
   }
@@ -1342,9 +1349,29 @@ export function IssuerForm({
           </div>
 
           <div className="md:col-span-2">
-            <Button type="button" variant="outline" onClick={handleGeocode} disabled={geocoding}>
-              {geocoding ? "Localizando..." : "Localizar no mapa"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" onClick={handleGeocode} disabled={geocoding}>
+                {geocoding ? "Localizando..." : "Localizar no mapa"}
+              </Button>
+              {coords ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setCoords(null);
+                    setFlyTarget(null);
+                  }}
+                >
+                  Limpar ponto
+                </Button>
+              ) : null}
+              <p className="text-xs text-muted-foreground">
+                {coords
+                  ? "Localização marcada. Clique no mapa para ajustar."
+                  : "Sem localização marcada — será buscada automaticamente pelo endereço ao salvar, ou clique no mapa."}
+              </p>
+            </div>
             {geocodeError ? <p className="mt-2 text-sm text-destructive">{geocodeError}</p> : null}
             {addressErrors?.codMunicipioIbge?.map((err) => (
               <p key={err} className="mt-2 text-sm text-destructive">
@@ -1354,10 +1381,13 @@ export function IssuerForm({
           </div>
           <div className="md:col-span-2">
             <AddressMap
-              latitude={coords.lat}
-              longitude={coords.lng}
+              latitude={coords?.lat ?? null}
+              longitude={coords?.lng ?? null}
               flyTarget={flyTarget}
-              onMapClick={(nextCoords) => setCoords(nextCoords)}
+              onMapClick={(nextCoords) => {
+                setCoords(nextCoords);
+                setFlyTarget(null);
+              }}
             />
           </div>
         </CardContent>

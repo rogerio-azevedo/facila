@@ -3,7 +3,7 @@ import "server-only";
 import { and, count, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 
 import type { BillingCycle } from "@/lib/billing";
-import type { ContractInput, ContractListQuery } from "@/schemas/contracts";
+import type { ContractInput, ContractListQuery, ContractStatus } from "@/schemas/contracts";
 import { db, type DbTransaction } from "@/server/db";
 import { contracts } from "@/server/db/schema";
 import {
@@ -20,7 +20,7 @@ export type ContractListItem = {
   name: string;
   originalAmount: string;
   amount: string;
-  status: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
+  status: ContractStatus;
   dueDay: number;
   billingCycle: BillingCycle;
   autoRenew: boolean;
@@ -663,7 +663,7 @@ export async function updateContractDocumentLinkInternal(
   companyId: string,
   contractId: string,
   data: {
-    status?: "draft" | "pending_signature" | "active" | "inactive" | "suspended" | "ended";
+    status?: ContractStatus;
     activeDocumentId?: string | null;
     fileKey?: string | null;
     fileName?: string | null;

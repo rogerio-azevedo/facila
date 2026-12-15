@@ -59,6 +59,35 @@ function formatCityKey(city: string | null | undefined, state: string | null | u
   return s ? `${c}/${s}` : c;
 }
 
+function formatIsoDateOnly(value: Date | null | undefined): string | null {
+  if (!value || Number.isNaN(value.getTime())) return null;
+  const year = value.getUTCFullYear();
+  const month = String(value.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(value.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function addUniqueServiceName(map: Map<string, string[]>, clientId: string, rawName: string | null | undefined) {
+  const name = rawName?.trim();
+  if (!name) return;
+  const existing = map.get(clientId);
+  if (!existing) {
+    map.set(clientId, [name]);
+    return;
+  }
+  if (!existing.some((item) => item.toLowerCase() === name.toLowerCase())) {
+    existing.push(name);
+  }
+}
+
+function recordEarliestDate(map: Map<string, Date>, clientId: string, candidate: Date | null | undefined) {
+  if (!candidate || Number.isNaN(candidate.getTime())) return;
+  const prev = map.get(clientId);
+  if (!prev || candidate.getTime() < prev.getTime()) {
+    map.set(clientId, candidate);
+  }
+}
+
 /**
  * Carrega TODOS os clientes ativos da unidade (ERP) e os leads/prospects do CRM
  * para plotagem no mapa `/maps`, análise de proximidade e modo apresentação comercial.
@@ -91,7 +120,7 @@ export async function loadUnitMapData(ctx: CompanyContext): Promise<UnitMapData>
     clientRows,
     clientAddressRows,
     unitAddressRows,
-    activeContractsRows,
+    contractRows,
     recentSalesRows,
     accountRows,
     locationRows,
@@ -155,15 +184,14 @@ export async function loadUnitMapData(ctx: CompanyContext): Promise<UnitMapData>
       )
       .limit(1),
     db
-      .select({ clientId: contracts.clientId })
+      .select({
+        clientId: contracts.clientId,
+        name: contracts.name,
+        status: contracts.status,
+        startDate: contracts.startDate,
+      })
       .from(contracts)
-      .where(
-        and(
-          eq(contracts.companyId, ctx.companyId),
-          eq(contracts.status, "active"),
-          isNull(contracts.archivedAt),
-        ),
-      ),
+      .where(and(eq(contracts.companyId, ctx.companyId), isNull(contracts.archivedAt))),
     db
       .select({ clientId: salesOrders.clientId, createdAt: salesOrders.createdAt })
       .from(salesOrders)
@@ -261,11 +289,38 @@ export async function loadUnitMapData(ctx: CompanyContext): Promise<UnitMapData>
   const stageNameMap = new Map(stageRows.map((s) => [s.id, s.name] as const));
 
   const activeContractCountByClientId = new Map<string, number>();
-  for (const row of activeContractsRows) {
-    activeContractCountByClientId.set(
-      row.clientId,
-      (activeContractCountByClientId.get(row.clientId) ?? 0) + 1,
-    );
+  const pendingActivationClientIds = new Set<string>();
+  const pendingSignatureClientIds = new Set<string>();
+  const suspendedContractClientIds = new Set<string>();
+  const draftContractClientIds = new Set<string>();
+  const activeServicesByClientId = new Map<string, string[]>();
+  const onboardingServicesByClientId = new Map<string, string[]>();
+  const fallbackServicesByClientId = new Map<string, string[]>();
+  const earliestActiveStartByClientId = new Map<string, Date>();
+  const earliestOnboardingStartByClientId = new Map<string, Date>();
+
+  for (const row of contractRows) {
+    if (row.status === "active") {
+      activeContractCountByClientId.set(
+        row.clientId,
+        (activeContractCountByClientId.get(row.clientId) ?? 0) + 1,
+      );
+      addUniqueServiceName(activeServicesByClientId, row.clientId, row.name);
+      recordEarliestDate(earliestActiveStartByClientId, row.clientId, row.startDate);
+    } else if (row.status === "pending_activation") {
+      pendingActivationClientIds.add(row.clientId);
+      addUniqueServiceName(onboardingServicesByClientId, row.clientId, row.name);
+      recordEarliestDate(earliestOnboardingStartByClientId, row.clientId, row.startDate);
+    } else if (row.status === "pending_signature") {
+      pendingSignatureClientIds.add(row.clientId);
+      addUniqueServiceName(fallbackServicesByClientId, row.clientId, row.name);
+    } else if (row.status === "suspended") {
+      suspendedContractClientIds.add(row.clientId);
+      addUniqueServiceName(fallbackServicesByClientId, row.clientId, row.name);
+    } else if (row.status === "draft") {
+      draftContractClientIds.add(row.clientId);
+      addUniqueServiceName(fallbackServicesByClientId, row.clientId, row.name);
+    }
   }
 
   const primaryAddressByClientId = new Map<string, (typeof clientAddressRows)[number]>();
@@ -373,9 +428,28 @@ export async function loadUnitMapData(ctx: CompanyContext): Promise<UnitMapData>
 
     const activeContractCount = activeContractCountByClientId.get(client.id) ?? 0;
     const hasActiveContract = activeContractCount > 0;
+    const hasPendingActivationContract = pendingActivationClientIds.has(client.id);
+    const hasPendingSignatureContract = pendingSignatureClientIds.has(client.id);
+    const hasSuspendedContract = suspendedContractClientIds.has(client.id);
+    const hasDraftContract = draftContractClientIds.has(client.id);
+    const contractServices =
+      (hasActiveContract
+        ? activeServicesByClientId.get(client.id)
+        : hasPendingActivationContract
+          ? onboardingServicesByClientId.get(client.id)
+          : fallbackServicesByClientId.get(client.id)) ?? [];
+    const clientSinceDate = hasActiveContract
+      ? (earliestActiveStartByClientId.get(client.id) ?? client.createdAt)
+      : hasPendingActivationContract
+        ? (earliestOnboardingStartByClientId.get(client.id) ?? client.createdAt)
+        : client.createdAt;
+    const clientSinceIso = formatIsoDateOnly(clientSinceDate);
     const lastSaleAt = lastSaleByClientId.get(client.id) ?? null;
     const isInactiveClient =
       !hasActiveContract &&
+      !hasPendingActivationContract &&
+      !hasPendingSignatureContract &&
+      !hasSuspendedContract &&
       (!lastSaleAt
         ? client.createdAt.getTime() < inactiveCutoffMs
         : lastSaleAt.getTime() < inactiveCutoffMs);
@@ -401,6 +475,8 @@ export async function loadUnitMapData(ctx: CompanyContext): Promise<UnitMapData>
       category: classifyMapPinCategory({
         layer: "client",
         hasActiveContract,
+        hasPendingActivationContract,
+        hasPendingSignatureContract,
         isInactiveClient,
         hasOpenOpportunity: Boolean(openOpp),
       }),
@@ -414,6 +490,14 @@ export async function loadUnitMapData(ctx: CompanyContext): Promise<UnitMapData>
       ownerName,
       hasActiveContract,
       activeContractCount,
+      hasPendingActivationContract,
+      hasPendingSignatureContract,
+      hasSuspendedContract,
+      hasDraftContract,
+      contractServices,
+      clientSinceIso,
+      npsScore: null,
+      npsUpdatedAtIso: null,
       hasOpenOpportunity: Boolean(openOpp),
       openOpportunityId: openOpp?.id ?? null,
       openOpportunityTitle: openOpp?.title ?? null,
@@ -486,6 +570,14 @@ export async function loadUnitMapData(ctx: CompanyContext): Promise<UnitMapData>
         ownerName,
         hasActiveContract: false,
         activeContractCount: 0,
+        hasPendingActivationContract: false,
+        hasPendingSignatureContract: false,
+        hasSuspendedContract: false,
+        hasDraftContract: false,
+        contractServices: [],
+        clientSinceIso: null,
+        npsScore: null,
+        npsUpdatedAtIso: null,
         hasOpenOpportunity: Boolean(openOpp),
         openOpportunityId: openOpp?.id ?? null,
         openOpportunityTitle: openOpp?.title ?? null,

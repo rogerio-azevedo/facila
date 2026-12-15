@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   classifyMapPinCategory,
+  classifyNpsScore,
   clusterMapPins,
   computeBoundsForCircle,
   computeBoundsForPoints,
   computeNearbyClients,
   createGeodesicCircleGeoJson,
   createProximityLinesGeoJson,
+  formatClientTenureLabel,
   formatDistanceKm,
   formatRadiusLabel,
   haversineDistanceKm,
@@ -18,6 +20,10 @@ import {
 function makePin(overrides: Partial<UnitMapPin>): UnitMapPin {
   const layer = overrides.layer ?? "client";
   const hasActiveContract = overrides.hasActiveContract ?? false;
+  const hasPendingActivationContract = overrides.hasPendingActivationContract ?? false;
+  const hasPendingSignatureContract = overrides.hasPendingSignatureContract ?? false;
+  const hasSuspendedContract = overrides.hasSuspendedContract ?? false;
+  const hasDraftContract = overrides.hasDraftContract ?? false;
   const isInactiveClient = overrides.isInactiveClient ?? false;
   const hasOpenOpportunity = overrides.hasOpenOpportunity ?? false;
 
@@ -29,6 +35,8 @@ function makePin(overrides: Partial<UnitMapPin>): UnitMapPin {
       classifyMapPinCategory({
         layer,
         hasActiveContract,
+        hasPendingActivationContract,
+        hasPendingSignatureContract,
         isInactiveClient,
         hasOpenOpportunity,
       }),
@@ -42,6 +50,14 @@ function makePin(overrides: Partial<UnitMapPin>): UnitMapPin {
     ownerName: null,
     hasActiveContract,
     activeContractCount: hasActiveContract ? 1 : 0,
+    hasPendingActivationContract,
+    hasPendingSignatureContract,
+    hasSuspendedContract,
+    hasDraftContract,
+    contractServices: overrides.contractServices ?? [],
+    clientSinceIso: overrides.clientSinceIso ?? null,
+    npsScore: overrides.npsScore ?? null,
+    npsUpdatedAtIso: overrides.npsUpdatedAtIso ?? null,
     hasOpenOpportunity,
     openOpportunityId: null,
     openOpportunityTitle: null,
@@ -84,6 +100,24 @@ describe("geo-helpers", () => {
     expect(formatRadiusLabel(2.5)).toBe("2,5 km");
   });
 
+  it("formats client tenure and classifies NPS scores accurately", () => {
+    const refNow = new Date(2026, 11, 15); // dez/2026
+    expect(formatClientTenureLabel("2020-03-16", { now: refNow })).toBe("Desde mar/2020 · 6 anos");
+    expect(formatClientTenureLabel("2025-11-01", { now: refNow })).toBe("Desde nov/2025 · 1 ano");
+    expect(formatClientTenureLabel("2026-08-10", { now: refNow })).toBe("Desde ago/2026 · 4 meses");
+    expect(
+      formatClientTenureLabel("2027-02-01", { isOnboarding: true, now: refNow }),
+    ).toBe("Início previsto: fev/2027");
+    expect(formatClientTenureLabel(null, { now: refNow })).toBeNull();
+
+    expect(classifyNpsScore(9.5)).toEqual({ zone: "promoter", label: "Promotor", formatted: "9,5" });
+    expect(classifyNpsScore(10)).toEqual({ zone: "promoter", label: "Promotor", formatted: "10" });
+    expect(classifyNpsScore(8)).toEqual({ zone: "passive", label: "Neutro", formatted: "8" });
+    expect(classifyNpsScore(5)).toEqual({ zone: "detractor", label: "Detrator", formatted: "5" });
+    expect(classifyNpsScore(null)).toBeNull();
+    expect(classifyNpsScore(11)).toBeNull();
+  });
+
   it("validates coordinate ranges strictly", () => {
     expect(isValidCoordinatePair(-15.6, -56.1)).toBe(true);
     expect(isValidCoordinatePair(null, -56.1)).toBe(false);
@@ -106,10 +140,30 @@ describe("geo-helpers", () => {
       classifyMapPinCategory({
         layer: "client",
         hasActiveContract: false,
+        hasPendingActivationContract: true,
+        isInactiveClient: false,
+        hasOpenOpportunity: false,
+      }),
+    ).toBe("client_onboarding");
+
+    expect(
+      classifyMapPinCategory({
+        layer: "client",
+        hasActiveContract: false,
+        hasPendingSignatureContract: true,
+        isInactiveClient: false,
+        hasOpenOpportunity: false,
+      }),
+    ).toBe("lead_negotiation");
+
+    expect(
+      classifyMapPinCategory({
+        layer: "client",
+        hasActiveContract: false,
         isInactiveClient: false,
         hasOpenOpportunity: true,
       }),
-    ).toBe("client_active");
+    ).toBe("client_no_contract");
 
     expect(
       classifyMapPinCategory({
@@ -232,6 +286,29 @@ describe("geo-helpers", () => {
     const withInactive = computeNearbyClients(leadOrigin, pins, 2, { includeInactive: true });
     expect(withInactive.totalCount).toBe(3);
     expect(withInactive.clients[0]!.pin.id).toBe("client:near-inactive");
+
+    // Presentation mode with contracts includes contract + onboarding and excludes no-contract alerts
+    const presentationPins: UnitMapPin[] = [
+      ...pins,
+      makePin({
+        id: "client:onboarding",
+        name: "Vizzo Empreendimento",
+        hasPendingActivationContract: true,
+        neighborhood: "Centro",
+        latitude: -15.604,
+        longitude: -56.0979,
+      }),
+    ];
+    const presentationSummary = computeNearbyClients(leadOrigin, presentationPins, 2, {
+      onlyContractOrOnboarding: true,
+    });
+    expect(presentationSummary.totalCount).toBe(2);
+    expect(presentationSummary.contractCount).toBe(1);
+    expect(presentationSummary.onboardingCount).toBe(1);
+    expect(presentationSummary.clients.map((item) => item.pin.id)).toEqual([
+      "client:near-contract",
+      "client:onboarding",
+    ]);
   });
 
   it("computes non-degenerate bounds for points and circles", () => {

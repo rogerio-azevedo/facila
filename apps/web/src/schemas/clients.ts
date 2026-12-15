@@ -216,4 +216,5 @@ export type ClientFormState = {
   };
   message?: string;
   success?: boolean;
+  coordinates?: { latitude: number; longitude: number } | null;
 };

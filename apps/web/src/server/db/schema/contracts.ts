@@ -24,6 +24,7 @@ import { issuers } from "./issuers";
 export const contractStatusEnum = pgEnum("contract_status", [
   "draft",
   "pending_signature",
+  "pending_activation",
   "active",
   "inactive",
   "suspended",

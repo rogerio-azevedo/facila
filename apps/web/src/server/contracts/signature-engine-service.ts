@@ -48,7 +48,10 @@ import {
   updateContractDocumentInternal,
   type ContractDocumentRecord,
 } from "@/server/dal/contract-documents";
-import { updateContractDocumentLinkInternal } from "@/server/dal/contracts";
+import {
+  getContractByIdInternal,
+  updateContractDocumentLinkInternal,
+} from "@/server/dal/contracts";
 import { db } from "@/server/db";
 import { companies } from "@/server/db/schema";
 import { getMailTransportStatus, sendTransactionalEmail } from "@/server/email/smtp-sender";
@@ -906,11 +909,24 @@ async function finalizeCompletedContractDocumentInternal(
     );
 
     if (doc.contractId) {
+      const currentContract = !doc.autoActivateContractOnSign
+        ? await getContractByIdInternal(doc.contractId, companyId, tx)
+        : null;
+      const shouldMoveToImplementation = Boolean(
+        !doc.autoActivateContractOnSign &&
+          currentContract &&
+          (currentContract.status === "draft" || currentContract.status === "pending_signature"),
+      );
+
       await updateContractDocumentLinkInternal(
         companyId,
         doc.contractId,
         {
-          ...(doc.autoActivateContractOnSign ? { status: "active" as const } : {}),
+          ...(doc.autoActivateContractOnSign
+            ? { status: "active" as const }
+            : shouldMoveToImplementation
+              ? { status: "pending_activation" as const }
+              : {}),
           ...(doc.kind === "main"
             ? {
                 activeDocumentId: doc.id,

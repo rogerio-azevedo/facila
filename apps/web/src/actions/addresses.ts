@@ -10,6 +10,7 @@ import {
   upsertPrimaryAddressForClient,
 } from "@/server/dal/addresses";
 import { AuthError, ForbiddenError, requireCompanyContext } from "@/server/dal/context";
+import { geocodeBrazilianAddress } from "@/server/maps/geocode-address";
 import { can } from "@/server/policies";
 
 const uuidSchema = z.string().uuid();
@@ -65,70 +66,51 @@ export async function geocodeClientPrimaryAddressAction(
     throw error;
   }
 
-  const apiKey = process.env.HERE_API_KEY;
-  if (!apiKey) {
-    return { success: false, error: "Geocodificação automática não configurada (HERE_API_KEY)." };
-  }
-
   const address = await getPrimaryAddressForClient(parsedId.data);
   if (!address) {
     return { success: false, error: "Cliente não possui endereço principal cadastrado." };
   }
 
-  const parts = [
-    address.street,
-    address.number,
-    address.neighborhood,
-    address.city,
-    address.state,
-    address.postalCode?.replace(/\D/g, ""),
-  ].filter((part) => part && part.trim().length > 0);
+  const geocoded = await geocodeBrazilianAddress(
+    {
+      street: address.street,
+      number: address.number,
+      neighborhood: address.neighborhood,
+      city: address.city,
+      state: address.state,
+      postalCode: address.postalCode,
+    },
+    { timeoutMs: 8000 },
+  );
 
-  if (parts.length < 2) {
+  if (geocoded.status === "unconfigured") {
+    return { success: false, error: "Geocodificação automática não configurada (HERE_API_KEY)." };
+  }
+  if (geocoded.status === "incomplete") {
     return { success: false, error: "Endereço incompleto para geocodificação automática." };
   }
-
-  const url = new URL("https://discover.search.hereapi.com/v1/geocode");
-  url.searchParams.set("q", parts.join(", "));
-  url.searchParams.set("in", "countryCode:BRA");
-  url.searchParams.set("limit", "1");
-  url.searchParams.set("apiKey", apiKey);
-
-  try {
-    const response = await fetch(url.toString(), {
-      signal: AbortSignal.timeout(8000),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      return { success: false, error: "Não foi possível localizar o endereço agora." };
-    }
-
-    const data = (await response.json()) as {
-      items?: Array<{ position?: { lat: number; lng: number } }>;
+  if (geocoded.status === "not_found") {
+    return {
+      success: false,
+      error: "Endereço não encontrado automaticamente. Ajuste no cadastro do cliente.",
     };
-    const pos = data.items?.[0]?.position;
-    if (!pos) {
-      return {
-        success: false,
-        error: "Endereço não encontrado automaticamente. Ajuste no cadastro do cliente.",
-      };
-    }
-
-    const updated = await updatePrimaryAddressCoordinatesForClient(parsedId.data, {
-      latitude: pos.lat,
-      longitude: pos.lng,
-    });
-    if (!updated) {
-      return { success: false, error: "Não foi possível salvar as coordenadas do cliente." };
-    }
-
-    revalidatePath(`/clients/${parsedId.data}`);
-    revalidatePath("/clients");
-    revalidatePath("/crm");
-    revalidatePath("/maps");
-
-    return { success: true, latitude: pos.lat, longitude: pos.lng };
-  } catch {
-    return { success: false, error: "Erro ao consultar o serviço de geocodificação." };
   }
+  if (geocoded.status === "error") {
+    return { success: false, error: "Não foi possível localizar o endereço agora." };
+  }
+
+  const updated = await updatePrimaryAddressCoordinatesForClient(parsedId.data, {
+    latitude: geocoded.lat,
+    longitude: geocoded.lng,
+  });
+  if (!updated) {
+    return { success: false, error: "Não foi possível salvar as coordenadas do cliente." };
+  }
+
+  revalidatePath(`/clients/${parsedId.data}`);
+  revalidatePath("/clients");
+  revalidatePath("/crm");
+  revalidatePath("/maps");
+
+  return { success: true, latitude: geocoded.lat, longitude: geocoded.lng };
 }

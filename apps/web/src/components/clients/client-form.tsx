@@ -133,8 +133,6 @@ const defaultAddress: AddressFields = {
   codMunicipioIbge: "",
 };
 
-const BRAZIL_CENTER = { lat: -15.78, lng: -47.92 };
-
 function isNextControlFlowError(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -175,10 +173,12 @@ export function ClientForm({
     ...initialAddress,
     postalCode: initialAddress?.postalCode ? formatCep(initialAddress.postalCode) : "",
   });
-  const [coords, setCoords] = useState<{ lat: number; lng: number }>(() => ({
-    lat: initialAddress?.latitude ?? BRAZIL_CENTER.lat,
-    lng: initialAddress?.longitude ?? BRAZIL_CENTER.lng,
-  }));
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(() =>
+    typeof initialAddress?.latitude === "number" &&
+    typeof initialAddress?.longitude === "number"
+      ? { lat: initialAddress.latitude, lng: initialAddress.longitude }
+      : null,
+  );
   const [flyTarget, setFlyTarget] = useState<{ lat: number; lng: number } | null>(null);
   const [formState, setFormState] = useState<ClientFormState>({});
   const [geocodeError, setGeocodeError] = useState<string | null>(null);
@@ -420,8 +420,8 @@ export function ClientForm({
           ...address,
           postalCode: address.postalCode.replace(/\D/g, ""),
           codMunicipioIbge: address.codMunicipioIbge.replace(/\D/g, ""),
-          latitude: coords.lat,
-          longitude: coords.lng,
+          latitude: coords?.lat,
+          longitude: coords?.lng,
           ownerType: "client" as const,
           type: "main" as const,
         },
@@ -433,7 +433,14 @@ export function ClientForm({
           if (result?.errors) setFormState(result);
         } else if (clientId) {
           const result = await updateClientWithAddressAction(clientId, payload);
-          if (result) setFormState(result);
+          if (result) {
+            setFormState(result);
+            if (result.success && result.coordinates) {
+              const next = { lat: result.coordinates.latitude, lng: result.coordinates.longitude };
+              setCoords(next);
+              setFlyTarget(next);
+            }
+          }
         }
       } catch (error) {
         if (isNextControlFlowError(error)) throw error;
@@ -991,15 +998,30 @@ export function ClientForm({
             <Button type="button" variant="outline" onClick={handleGeocode} disabled={geocoding}>
               {geocoding ? "Buscando..." : "Buscar no mapa"}
             </Button>
+            {coords ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCoords(null);
+                  setFlyTarget(null);
+                }}
+              >
+                Limpar ponto
+              </Button>
+            ) : null}
             <p className="text-xs text-muted-foreground">
-              Clique no mapa para ajustar a localização.
+              {coords
+                ? "Localização marcada. Clique no mapa para ajustar."
+                : "Sem localização marcada — será buscada automaticamente pelo endereço ao salvar, ou clique no mapa."}
             </p>
           </div>
           {geocodeError && <p className="text-sm text-destructive">{geocodeError}</p>}
 
           <AddressMap
-            latitude={coords.lat}
-            longitude={coords.lng}
+            latitude={coords?.lat ?? null}
+            longitude={coords?.lng ?? null}
             flyTarget={flyTarget}
             onMapClick={(next) => {
               setCoords(next);

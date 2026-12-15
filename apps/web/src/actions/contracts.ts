@@ -31,6 +31,7 @@ export async function createContractAction(input: unknown): Promise<ContractForm
     revalidatePath(`/clients/${contract.clientId}`);
     revalidatePath("/billing");
     revalidatePath("/dashboard");
+    revalidatePath("/maps");
     return { success: true, contractId: contract.id };
   } catch (error) {
     if (error instanceof Error && error.message === "client-not-found") {
@@ -73,6 +74,7 @@ export async function updateContractAction(
     revalidatePath(`/clients/${contract.clientId}`);
     revalidatePath("/billing");
     revalidatePath("/dashboard");
+    revalidatePath("/maps");
 
     return { success: true };
   } catch (error) {
@@ -126,6 +128,7 @@ export async function deleteContractAction(
   revalidatePath("/clients");
   revalidatePath(`/clients/${existing.clientId}`);
   revalidatePath("/dashboard");
+  revalidatePath("/maps");
 
   const candidate = resolveReturnTo(returnTo, "/contracts");
   const redirectTarget =

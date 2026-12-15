@@ -215,6 +215,30 @@ html.lenis {
   scroll-behavior: auto;
 }
 
+/* Mapbox Popup estilizado com tokens da marca Facila */
+.facila-map-popup .mapboxgl-popup-content {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0.75rem;
+}
+
+.facila-map-popup.mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip {
+  border-top-color: var(--card);
+}
+
+.facila-map-popup.mapboxgl-popup-anchor-top .mapboxgl-popup-tip {
+  border-bottom-color: var(--card);
+}
+
+.facila-map-popup.mapboxgl-popup-anchor-left .mapboxgl-popup-tip {
+  border-right-color: var(--card);
+}
+
+.facila-map-popup.mapboxgl-popup-anchor-right .mapboxgl-popup-tip {
+  border-left-color: var(--card);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

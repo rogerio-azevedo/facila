@@ -26,8 +26,8 @@ export const addressSchema = z
       .min(1, { error: "Código IBGE obrigatório (preencha o CEP)" })
       .transform(digitsOnly)
       .refine((v) => v.length === 7, { message: "Código IBGE inválido" }),
-    latitude: z.number().optional(),
-    longitude: z.number().optional(),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
     type: addressTypeSchema.default("main"),
     ownerType: addressOwnerTypeSchema.default("client"),
   })

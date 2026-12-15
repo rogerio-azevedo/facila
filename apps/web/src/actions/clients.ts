@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { addressSchema } from "@/schemas/addresses";
+import { addressSchema, type AddressInput } from "@/schemas/addresses";
 import { clientSchema, type ClientFormState } from "@/schemas/clients";
 import { createAddress, upsertPrimaryAddressForClient } from "@/server/dal/addresses";
 import {
@@ -11,9 +11,32 @@ import {
   isDuplicateClientDocumentError,
   updateClient,
 } from "@/server/dal/clients";
-import { AuthError, ForbiddenError } from "@/server/dal/context";
+import { AuthError, ForbiddenError, requireCompanyContext } from "@/server/dal/context";
 import { db } from "@/server/db";
 import { extractPgError, isPgForeignKeyViolation } from "@/server/db/pg-errors";
+import { geocodeBrazilianAddress } from "@/server/maps/geocode-address";
+import { can } from "@/server/policies";
+
+async function enrichAddressCoordinatesBestEffort(address: AddressInput): Promise<AddressInput> {
+  if (typeof address.latitude === "number" && typeof address.longitude === "number") {
+    return address;
+  }
+
+  const geocoded = await geocodeBrazilianAddress(address, { timeoutMs: 4000 });
+  if (geocoded.status === "ok") {
+    return {
+      ...address,
+      latitude: geocoded.lat,
+      longitude: geocoded.lng,
+    };
+  }
+
+  return {
+    ...address,
+    latitude: undefined,
+    longitude: undefined,
+  };
+}
 
 function mapClientMutationError(
   error: unknown,
@@ -90,10 +113,17 @@ export async function createClientWithAddressAction(input: unknown): Promise<Cli
   }
 
   try {
+    const ctx = await requireCompanyContext();
+    if (!can(ctx, "clients:manage")) {
+      throw new ForbiddenError();
+    }
+
+    const resolvedAddress = await enrichAddressCoordinatesBestEffort(addressParsed.data);
+
     await db.transaction(async (tx) => {
       const client = await createClient(clientParsed.data, tx);
       await createAddress(
-        { ...addressParsed.data, clientOwnerId: client.id },
+        { ...resolvedAddress, clientOwnerId: client.id },
         tx,
       );
     });
@@ -126,13 +156,22 @@ export async function updateClientWithAddressAction(
     };
   }
 
+  let resolvedAddress = addressParsed.data;
+
   try {
+    const ctx = await requireCompanyContext();
+    if (!can(ctx, "clients:manage")) {
+      throw new ForbiddenError();
+    }
+
+    resolvedAddress = await enrichAddressCoordinatesBestEffort(addressParsed.data);
+
     await db.transaction(async (tx) => {
       const updated = await updateClient(clientId, clientParsed.data, tx);
       if (!updated) {
         throw new Error("not-found");
       }
-      await upsertPrimaryAddressForClient(clientId, addressParsed.data, tx);
+      await upsertPrimaryAddressForClient(clientId, resolvedAddress, tx);
     });
   } catch (error) {
     if (error instanceof Error && error.message === "not-found") {
@@ -144,5 +183,11 @@ export async function updateClientWithAddressAction(
   revalidatePath("/clients");
   revalidatePath("/maps");
   revalidatePath(`/clients/${clientId}`);
-  return { success: true };
+  return {
+    success: true,
+    coordinates:
+      typeof resolvedAddress.latitude === "number" && typeof resolvedAddress.longitude === "number"
+        ? { latitude: resolvedAddress.latitude, longitude: resolvedAddress.longitude }
+        : null,
+  };
 }

@@ -5,17 +5,24 @@ import Map, { Marker, type MapRef } from "react-map-gl/mapbox";
 import "mapbox-gl/dist/mapbox-gl.css";
 
 type AddressMapProps = {
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   flyTarget?: { lat: number; lng: number } | null;
   onMapClick: (coords: { lat: number; lng: number }) => void;
 };
 
+const BRAZIL_CENTER = { lat: -15.78, lng: -47.92 };
 const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN ?? "";
 
 export function AddressMap({ latitude, longitude, flyTarget, onMapClick }: AddressMapProps) {
   const mapRef = useRef<MapRef>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
+
+  const hasCoords =
+    typeof latitude === "number" &&
+    typeof longitude === "number" &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude);
 
   useEffect(() => {
     if (flyTarget && mapRef.current) {
@@ -41,9 +48,9 @@ export function AddressMap({ latitude, longitude, flyTarget, onMapClick }: Addre
         ref={mapRef}
         mapboxAccessToken={mapboxToken}
         initialViewState={{
-          latitude,
-          longitude,
-          zoom: 15,
+          latitude: hasCoords ? latitude : BRAZIL_CENTER.lat,
+          longitude: hasCoords ? longitude : BRAZIL_CENTER.lng,
+          zoom: hasCoords ? 15 : 4,
         }}
         mapStyle="mapbox://styles/mapbox/streets-v12"
         style={{ width: "100%", height: "100%" }}
@@ -52,7 +59,7 @@ export function AddressMap({ latitude, longitude, flyTarget, onMapClick }: Addre
           onMapClick({ lat: event.lngLat.lat, lng: event.lngLat.lng });
         }}
       >
-        {mapLoaded ? (
+        {mapLoaded && hasCoords ? (
           <Marker latitude={latitude} longitude={longitude} anchor="bottom" />
         ) : null}
       </Map>

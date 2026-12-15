@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Building2Icon,
+  AlertTriangleIcon,
   CalendarIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -12,6 +12,7 @@ import {
   ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
+  FileCheck2Icon,
   Loader2Icon,
   MapPinIcon,
   Maximize2Icon,
@@ -21,9 +22,11 @@ import {
   PresentationIcon,
   RadarIcon,
   RefreshCwIcon,
+  RocketIcon,
   SearchIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  StarIcon,
   TargetIcon,
   UsersIcon,
   XIcon,
@@ -53,12 +56,15 @@ import {
 } from "@/components/ui/select";
 import { buildGoogleMapsDirectionsUrl, buildWhatsappUrl } from "@/lib/crm-helpers";
 import {
+  classifyNpsScore,
   computeNearbyClients,
+  formatClientTenureLabel,
   formatDistanceKm,
   formatRadiusLabel,
   PROXIMITY_RADIUS_OPTIONS_KM,
   type GeoCoordinates,
   type UnitMapPin,
+  type UnitMapPinCategory,
 } from "@/lib/geo-helpers";
 import type { GeocodeCandidate } from "@/schemas/addresses";
 import type { UnitMapData } from "@/server/maps/unit-map";
@@ -171,6 +177,7 @@ export function UnitMapWorkspace({
 
   const [searchQuery, setSearchQuery] = useState("");
   const [layerFilter, setLayerFilter] = useState<"all" | "client" | "lead">("all");
+  const [categoryFilter, setCategoryFilter] = useState<UnitMapPinCategory | null>(null);
   const [onlyActiveContracts, setOnlyActiveContracts] = useState(false);
   const [onlyOpenOpportunities, setOnlyOpenOpportunities] = useState(false);
   const [onlyVisitsToday, setOnlyVisitsToday] = useState(false);
@@ -179,6 +186,7 @@ export function UnitMapWorkspace({
   const [ownerFilter, setOwnerFilter] = useState("all");
 
   const [selectedPinId, setSelectedPinId] = useState<string | null>(resolvedInitialPinId);
+  const [popupOpen, setPopupOpen] = useState<boolean>(Boolean(resolvedInitialPinId));
   const [customFocus, setCustomFocus] = useState<CustomFocusPoint | null>(null);
   const [proximityEnabled, setProximityEnabled] = useState<boolean>(
     Boolean(resolvedInitialPinId || initialPresentation),
@@ -188,7 +196,7 @@ export function UnitMapWorkspace({
   const [fitRequestKey, setFitRequestKey] = useState(0);
 
   const [presentationMode, setPresentationMode] = useState(initialPresentation);
-  const [privacyMode, setPrivacyMode] = useState(true);
+  const [privacyMode, setPrivacyMode] = useState(false);
   const [hideOtherLeads, setHideOtherLeads] = useState(true);
   const [presentationCardOpen, setPresentationCardOpen] = useState(true);
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
@@ -277,6 +285,9 @@ export function UnitMapWorkspace({
   const stats = useMemo(() => {
     let activeClientsPlotted = 0;
     let contractClientsPlotted = 0;
+    let onboardingClientsPlotted = 0;
+    let noContractClientsPlotted = 0;
+    let pendingSignatureClientsPlotted = 0;
     let leadsPlotted = 0;
     let negotiationLeadsPlotted = 0;
 
@@ -284,6 +295,9 @@ export function UnitMapWorkspace({
       if (pin.layer === "client") {
         if (!pin.isInactiveClient) activeClientsPlotted += 1;
         if (pin.hasActiveContract) contractClientsPlotted += 1;
+        else if (pin.hasPendingActivationContract) onboardingClientsPlotted += 1;
+        else if (pin.hasPendingSignatureContract) pendingSignatureClientsPlotted += 1;
+        else if (!pin.isInactiveClient) noContractClientsPlotted += 1;
       } else {
         leadsPlotted += 1;
         if (pin.hasOpenOpportunity) negotiationLeadsPlotted += 1;
@@ -297,6 +311,14 @@ export function UnitMapWorkspace({
     return {
       activeClientsPlotted,
       contractClientsPlotted,
+      onboardingClientsPlotted,
+      noContractClientsPlotted,
+      pendingSignatureClientsPlotted,
+      hasUnitContracts: contractClientsPlotted > 0 || onboardingClientsPlotted > 0,
+      presentationClientsPlotted:
+        contractClientsPlotted > 0 || onboardingClientsPlotted > 0
+          ? contractClientsPlotted + onboardingClientsPlotted
+          : activeClientsPlotted,
       leadsPlotted,
       negotiationLeadsPlotted,
       totalPlotted: pinsState.length,
@@ -312,9 +334,19 @@ export function UnitMapWorkspace({
   const filteredPins = useMemo(() => {
     return pinsState.filter((pin) => {
       if (layerFilter !== "all" && pin.layer !== layerFilter) return false;
-      if (!includeInactiveClients && pin.layer === "client" && pin.isInactiveClient) return false;
+      if (categoryFilter && pin.category !== categoryFilter) return false;
+      if (
+        !includeInactiveClients &&
+        categoryFilter !== "client_inactive" &&
+        pin.layer === "client" &&
+        pin.isInactiveClient
+      ) {
+        return false;
+      }
       if (onlyActiveContracts && !pin.hasActiveContract) return false;
-      if (onlyOpenOpportunities && !pin.hasOpenOpportunity) return false;
+      if (onlyOpenOpportunities && !pin.hasOpenOpportunity && pin.category !== "lead_negotiation") {
+        return false;
+      }
       if (onlyVisitsToday && !pin.hasVisitToday) return false;
       if (cityFilter !== "all" && formatCityKey(pin) !== cityFilter) return false;
       if (ownerFilter === "unassigned" && pin.ownerUserId !== null) return false;
@@ -325,6 +357,7 @@ export function UnitMapWorkspace({
       return true;
     });
   }, [
+    categoryFilter,
     cityFilter,
     includeInactiveClients,
     layerFilter,
@@ -339,9 +372,19 @@ export function UnitMapWorkspace({
   const filteredMissing = useMemo(() => {
     return missingState.filter((pin) => {
       if (layerFilter !== "all" && pin.layer !== layerFilter) return false;
-      if (!includeInactiveClients && pin.layer === "client" && pin.isInactiveClient) return false;
+      if (categoryFilter && pin.category !== categoryFilter) return false;
+      if (
+        !includeInactiveClients &&
+        categoryFilter !== "client_inactive" &&
+        pin.layer === "client" &&
+        pin.isInactiveClient
+      ) {
+        return false;
+      }
       if (onlyActiveContracts && !pin.hasActiveContract) return false;
-      if (onlyOpenOpportunities && !pin.hasOpenOpportunity) return false;
+      if (onlyOpenOpportunities && !pin.hasOpenOpportunity && pin.category !== "lead_negotiation") {
+        return false;
+      }
       if (onlyVisitsToday && !pin.hasVisitToday) return false;
       if (cityFilter !== "all" && formatCityKey(pin) !== cityFilter) return false;
       if (ownerFilter === "unassigned" && pin.ownerUserId !== null) return false;
@@ -352,6 +395,7 @@ export function UnitMapWorkspace({
       return true;
     });
   }, [
+    categoryFilter,
     cityFilter,
     includeInactiveClients,
     layerFilter,
@@ -385,7 +429,9 @@ export function UnitMapWorkspace({
         id: selectedPin.id,
         label:
           presentationMode && privacyMode && selectedPin.layer === "client"
-            ? "Cliente ativo selecionado"
+            ? selectedPin.neighborhood
+              ? `Cliente · ${selectedPin.neighborhood}`
+              : "Cliente selecionado"
             : selectedPin.name,
         latitude: selectedPin.latitude,
         longitude: selectedPin.longitude,
@@ -401,16 +447,20 @@ export function UnitMapWorkspace({
     if (!presentationMode) return filteredPins;
     return pinsState.filter((pin) => {
       if (pin.layer === "client") {
-        return !pin.isInactiveClient;
+        if (focusAnchor?.id === pin.id) return true;
+        if (stats.hasUnitContracts) {
+          return pin.category === "client_contract" || pin.category === "client_onboarding";
+        }
+        return !pin.isInactiveClient && pin.category !== "lead_negotiation";
       }
       if (hideOtherLeads) {
         return focusAnchor?.id === pin.id;
       }
       return true;
     });
-  }, [filteredPins, focusAnchor, hideOtherLeads, pinsState, presentationMode]);
+  }, [filteredPins, focusAnchor, hideOtherLeads, pinsState, presentationMode, stats.hasUnitContracts]);
 
-  // Cálculo de clientes ativos ao redor do ponto em foco (sempre contra TODOS os clientes ativos da unidade!)
+  // Cálculo de clientes ativos ao redor do ponto em foco
   const nearbySummary = useMemo(() => {
     if (!focusAnchor) return null;
     return computeNearbyClients(
@@ -420,9 +470,10 @@ export function UnitMapWorkspace({
       {
         excludeId: focusAnchor.id,
         includeInactive: false,
+        onlyContractOrOnboarding: presentationMode && stats.hasUnitContracts,
       },
     );
-  }, [focusAnchor, pinsState, radiusKm]);
+  }, [focusAnchor, pinsState, presentationMode, radiusKm, stats.hasUnitContracts]);
 
   const nearbyClientIds = useMemo(
     () => new Set(nearbySummary?.clients.map((item) => item.pin.id) ?? []),
@@ -438,13 +489,19 @@ export function UnitMapWorkspace({
   const handleSelectPin = useCallback((pin: UnitMapPin) => {
     setCustomFocus(null);
     setSelectedPinId(pin.id);
+    setPopupOpen(true);
     setProximityEnabled(true);
     setPickLocationMode(false);
     setSideTab("details");
   }, []);
 
+  const handleClosePopup = useCallback(() => {
+    setPopupOpen(false);
+  }, []);
+
   const handlePickCoordinates = useCallback((coords: GeoCoordinates) => {
     setSelectedPinId(null);
+    setPopupOpen(false);
     setCustomFocus({
       label: `Ponto selecionado (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)})`,
       latitude: coords.latitude,
@@ -457,6 +514,7 @@ export function UnitMapWorkspace({
 
   const handleClearFocus = useCallback(() => {
     setSelectedPinId(null);
+    setPopupOpen(false);
     setCustomFocus(null);
     setProximityEnabled(false);
     setFitRequestKey((k) => k + 1);
@@ -795,6 +853,7 @@ export function UnitMapWorkspace({
               pins={mapVisiblePins}
               defaultCenter={data.defaultCenter}
               focusAnchor={focusAnchor}
+              selectedPin={popupOpen ? selectedPin : null}
               nearbyClientIds={nearbyClientIds}
               radiusKm={radiusKm}
               proximityEnabled={proximityEnabled}
@@ -804,6 +863,7 @@ export function UnitMapWorkspace({
               basemap={basemap}
               onBasemapChange={setBasemap}
               onSelectPin={handleSelectPin}
+              onClosePopup={handleClosePopup}
               onPickCoordinates={handlePickCoordinates}
               fitRequestKey={fitRequestKey}
               className="h-full w-full"
@@ -839,6 +899,25 @@ export function UnitMapWorkspace({
                       <CardTitle className="mt-0.5 truncate text-base text-navy">
                         {focusAnchor ? focusAnchor.label : data.companyName}
                       </CardTitle>
+                      {selectedPin ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              PIN_CATEGORY_STYLES[selectedPin.category].badgeClass
+                            }`}
+                          >
+                            {PIN_CATEGORY_STYLES[selectedPin.category].label}
+                          </span>
+                          {selectedPin.contractServices.slice(0, 2).map((service) => (
+                            <span
+                              key={service}
+                              className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-secondary-foreground"
+                            >
+                              {service}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                     <Button
                       size="icon"
@@ -954,14 +1033,20 @@ export function UnitMapWorkspace({
                                 <div className="flex min-w-0 items-center gap-2">
                                   <span
                                     className={`size-2 shrink-0 rounded-full ${
-                                      item.pin.hasActiveContract ? "bg-success" : "bg-navy"
+                                      PIN_CATEGORY_STYLES[item.pin.category].dotClass
                                     }`}
                                     aria-hidden="true"
                                   />
                                   <div className="min-w-0">
                                     <p className="truncate font-medium text-foreground">
                                       {privacyMode
-                                        ? `${item.pin.hasActiveContract ? "Cliente c/ contrato" : "Cliente ativo"} #${idx + 1}`
+                                        ? `${
+                                            item.pin.hasActiveContract
+                                              ? "Cliente c/ contrato"
+                                              : item.pin.hasPendingActivationContract
+                                                ? "Em implantação"
+                                                : "Cliente ativo"
+                                          } #${idx + 1}`
                                         : item.pin.name}
                                     </p>
                                     {item.pin.neighborhood || item.pin.city ? (
@@ -986,14 +1071,18 @@ export function UnitMapWorkspace({
                         <div className="rounded-lg border border-primary/20 bg-accent/55 p-3.5">
                           <div className="flex items-baseline gap-2">
                             <span className="text-4xl font-extrabold tracking-tight text-navy">
-                              {stats.activeClientsPlotted}
+                              {stats.presentationClientsPlotted}
                             </span>
                             <div className="leading-tight">
                               <p className="text-sm font-semibold text-foreground">
                                 clientes ativos no mapa
                               </p>
                               <p className="text-xs text-muted-foreground">
-                                {stats.contractClientsPlotted} com contrato · {stats.citiesCount}{" "}
+                                {stats.contractClientsPlotted} com contrato
+                                {stats.onboardingClientsPlotted > 0
+                                  ? ` · ${stats.onboardingClientsPlotted} em implantação`
+                                  : ""}{" "}
+                                · {stats.citiesCount}{" "}
                                 {stats.citiesCount === 1 ? "cidade" : "cidades"}
                               </p>
                             </div>
@@ -1018,10 +1107,10 @@ export function UnitMapWorkspace({
                           Contrato
                         </span>
                         <span className="inline-flex items-center gap-1.5">
-                          <span className="flex size-4 items-center justify-center rounded-full bg-navy text-primary-foreground">
-                            <Building2Icon className="size-2.5" />
+                          <span className="flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                            <RocketIcon className="size-2.5" />
                           </span>
-                          Ativo
+                          Em implantação
                         </span>
                         <span className="inline-flex items-center gap-1.5">
                           <span className="flex size-4 items-center justify-center rounded-full bg-warning text-primary-foreground">
@@ -1068,8 +1157,20 @@ export function UnitMapWorkspace({
               <div>
                 <p className="text-xs font-medium text-muted-foreground">Clientes ativos no mapa</p>
                 <p className="mt-1 text-2xl font-bold text-navy">{stats.activeClientsPlotted}</p>
-                <p className="mt-0.5 text-[11px] text-success">
-                  {stats.contractClientsPlotted} com contrato ativo
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px]">
+                  <span className="text-success">
+                    {stats.contractClientsPlotted} com contrato ativo
+                  </span>
+                  {stats.onboardingClientsPlotted > 0 ? (
+                    <span className="text-primary">
+                      · {stats.onboardingClientsPlotted} em implantação
+                    </span>
+                  ) : null}
+                  {stats.noContractClientsPlotted > 0 ? (
+                    <span className="text-destructive">
+                      · {stats.noContractClientsPlotted} sem contrato
+                    </span>
+                  ) : null}
                 </p>
               </div>
               <div className="flex size-10 items-center justify-center rounded-lg bg-success-soft text-success">
@@ -1278,19 +1379,30 @@ export function UnitMapWorkspace({
               </div>
             </div>
 
-            {/* Legenda de Ícones e Cores */}
+            {/* Legenda de Ícones e Cores (clicável para filtrar) */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
-                {PIN_CATEGORY_ORDER.filter((cat) =>
-                  data.crmEnabled ? true : !cat.startsWith("lead_"),
-                ).map((cat) => {
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                {PIN_CATEGORY_ORDER.filter((cat) => {
+                  if (cat === "lead_prospect") return data.crmEnabled;
+                  if (cat === "lead_negotiation") {
+                    return data.crmEnabled || stats.pendingSignatureClientsPlotted > 0;
+                  }
+                  return true;
+                }).map((cat) => {
                   const style = PIN_CATEGORY_STYLES[cat];
                   const Icon = style.icon;
+                  const isActive = categoryFilter === cat;
                   return (
-                    <span
+                    <button
                       key={cat}
-                      title={style.description}
-                      className="inline-flex items-center gap-1.5"
+                      type="button"
+                      title={`${style.description} — clique para filtrar`}
+                      onClick={() => setCategoryFilter((cur) => (cur === cat ? null : cat))}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 transition-colors ${
+                        isActive
+                          ? "border-primary bg-accent text-navy ring-1 ring-primary/30"
+                          : "border-transparent hover:border-border hover:bg-muted/50"
+                      }`}
                     >
                       <span
                         className={`flex size-4.5 items-center justify-center rounded-full shadow-xs ${style.pinClass}`}
@@ -1299,9 +1411,19 @@ export function UnitMapWorkspace({
                         <Icon className="size-2.5" />
                       </span>
                       <span className="font-medium text-foreground">{style.label}</span>
-                    </span>
+                    </button>
                   );
                 })}
+                {categoryFilter ? (
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter(null)}
+                    className="ml-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium text-primary hover:underline"
+                  >
+                    <XIcon className="size-3" />
+                    Limpar filtro
+                  </button>
+                ) : null}
               </div>
 
               <span className="text-[11px] text-muted-foreground">
@@ -1386,6 +1508,7 @@ export function UnitMapWorkspace({
               pins={mapVisiblePins}
               defaultCenter={data.defaultCenter}
               focusAnchor={focusAnchor}
+              selectedPin={popupOpen ? selectedPin : null}
               nearbyClientIds={nearbyClientIds}
               radiusKm={radiusKm}
               proximityEnabled={proximityEnabled}
@@ -1395,6 +1518,7 @@ export function UnitMapWorkspace({
               basemap={basemap}
               onBasemapChange={setBasemap}
               onSelectPin={handleSelectPin}
+              onClosePopup={handleClosePopup}
               onPickCoordinates={handlePickCoordinates}
               fitRequestKey={fitRequestKey}
               className="h-[540px] w-full lg:h-[640px]"
@@ -1687,12 +1811,114 @@ export function UnitMapWorkspace({
                         </span>
                       </p>
 
+                      {selectedPin.contractServices.length > 0 ? (
+                        <div className="flex items-start gap-1.5">
+                          <FileCheck2Icon
+                            className="mt-0.5 size-3.5 shrink-0 text-primary"
+                            aria-hidden="true"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {selectedPin.contractServices.map((service) => (
+                              <span
+                                key={service}
+                                className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground"
+                              >
+                                {service}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {selectedPin.layer === "client" && selectedPin.clientSinceIso ? (
+                        (() => {
+                          const tenure = formatClientTenureLabel(selectedPin.clientSinceIso, {
+                            isOnboarding: selectedPin.category === "client_onboarding",
+                          });
+                          return tenure ? (
+                            <p className="flex items-center gap-1.5 text-[11px] text-foreground">
+                              <CalendarIcon
+                                className="size-3.5 shrink-0 text-navy/70"
+                                aria-hidden="true"
+                              />
+                              <span className="font-medium">{tenure}</span>
+                            </p>
+                          ) : null;
+                        })()
+                      ) : null}
+
+                      {selectedPin.layer === "client" ? (
+                        (() => {
+                          const nps = classifyNpsScore(selectedPin.npsScore);
+                          const npsClass =
+                            nps?.zone === "promoter"
+                              ? "bg-success-soft text-success"
+                              : nps?.zone === "passive"
+                                ? "bg-warning-soft text-warning"
+                                : "bg-destructive/10 text-destructive";
+                          return (
+                            <div className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/35 px-2.5 py-1.5 text-[11px]">
+                              <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
+                                <StarIcon
+                                  className={`size-3.5 ${nps ? "fill-warning text-warning" : "text-muted-foreground/70"}`}
+                                  aria-hidden="true"
+                                />
+                                NPS do cliente
+                              </span>
+                              {nps ? (
+                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${npsClass}`}>
+                                  {nps.formatted} · {nps.label}
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  Sem avaliação
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()
+                      ) : null}
+
                       {selectedPin.ownerName || selectedPin.segment ? (
                         <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                           {selectedPin.ownerName ? (
                             <span>Responsável: {selectedPin.ownerName}</span>
                           ) : null}
                           {selectedPin.segment ? <span>Segmento: {selectedPin.segment}</span> : null}
+                        </div>
+                      ) : null}
+
+                      {selectedPin.category === "client_onboarding" ? (
+                        <div className="flex items-start gap-2 rounded-md border border-primary/25 bg-accent/60 p-2 text-navy">
+                          <RocketIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                          <p className="text-[11px]">
+                            Contrato ganho em fase de <strong>implantação</strong> (ainda não
+                            ativado para faturamento).
+                          </p>
+                        </div>
+                      ) : null}
+
+                      {selectedPin.layer === "client" &&
+                      selectedPin.category === "lead_negotiation" &&
+                      selectedPin.hasPendingSignatureContract ? (
+                        <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning-soft/50 p-2 text-foreground">
+                          <TargetIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                          <p className="text-[11px]">
+                            Contrato <strong>aguardando assinatura</strong> das partes.
+                          </p>
+                        </div>
+                      ) : null}
+
+                      {selectedPin.category === "client_no_contract" ? (
+                        <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-destructive">
+                          <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
+                          <p className="text-[11px]">
+                            {selectedPin.hasSuspendedContract
+                              ? "Cliente com contrato suspenso (sem contrato ativo vigente)."
+                              : selectedPin.hasDraftContract
+                                ? "Cliente possui apenas contrato em rascunho."
+                                : "Cliente ativo na base sem contrato cadastrado."}
+                          </p>
                         </div>
                       ) : null}
 
